@@ -1,0 +1,26 @@
+# Claude Code harness — TRACK it (agents, hooks, settings.json, .state markers
+# are the pipeline machinery and the live "where are we" pointers; they must
+# travel with the repo so another account/machine can resume a build).
+# Ignore ONLY personal / per-machine noise inside it. Filenames below are a
+# best guess — after first bootstrap, run `git status`, see what lands, and
+# add anything clearly machine-local (tokens, caches, session logs) here.
+.claude/*.local.json
+.claude/**/credentials*
+.claude/sessions/
+.claude/cache/
+.claude/.credentials.json
+
+# Private strategy docs (not part of the pipeline)
+docs/
+
+# Private working notes / improvement backlog (for the maintainer, not the public repo)
+PIPELINE_IMPROVEMENT_CRITIQUE/visual_dream.md
+PIPELINE_IMPROVEMENT_CRITIQUE/agent_Feedback_regarding_tests.txt
+PIPELINE_IMPROVEMENT_CRITIQUE/field-run-feedback-2026-06-11.md
+
+# Local planning / TODO files
+TODO.md
+
+# Throwaway compatibility spikes (stage 04.7) — disposable by design, never
+# committed. Only specs/[feature]/stack-spike.md (the report) is kept.
+spikes/

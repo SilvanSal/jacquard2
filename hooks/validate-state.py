@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""validate-state.py — deterministic check that the pipeline's own bookkeeping
+is internally consistent. The one part of the rigor framework that was left on
+the honor system (the orchestrator deciding in prose whether state is sane);
+this makes it code that fails loudly.
+
+Design rules:
+- Pure standard library. No jq, no pip installs. Runs on a bare machine.
+- Checks ONLY invariants that must hold AT REST, between stages. It must never
+  fire during a legitimate mid-write transition, or it will get disabled. When
+  in doubt it stays silent rather than risk a false positive.
+- Ground truth is the filesystem (handoff.md / touched-files.txt existence and
+  the .claude/.state markers), NOT a prose 'status:' field — the slice-plan
+  template has no status field, so completion is inferred from artifacts.
+- Output is human-readable and grouped: ERROR (real desync, exit 1),
+  WARN (worth a look, exit 0). Missing/permissive markers are neither.
+
+Usage:
+  python3 .claude/hooks/validate-state.py [--feature <slug>] [--repo <path>]
+Exit codes: 0 = consistent (warnings allowed), 1 = at least one ERROR.
+"""
+from __future__ import annotations
+import argparse, os, re, sys
+from pathlib import Path
+
+ROLE_SLUGS = {
+    "scope-assessor", "context-mapper", "domain-context-mapper",
+    "schema-drafter", "spec-author",
+    "phase-planner", "walking-skeleton", "slice-planner",
+    "step-researcher", "coder",
+    "code-reviewer", "security-reviewer", "browser-verifier", "system-verifier",
+    "handoff-writer", "pipeline-critic", "orchestrator",
+}
+
+errors: list[str] = []
+warns: list[str] = []
+def err(m): errors.append(m)
+def warn(m): warns.append(m)
+
+def read_line(p: Path) -> str | None:
+    try:
+        return p.read_text(encoding="utf-8", errors="replace").strip()
+    except FileNotFoundError:
+        return None
+
+def slice_ids_in_plan(plan_text: str) -> list[str]:
+    # Slice headings look like '### S01: ...' / '### S02a: ...'
+    return re.findall(r"^###\s+(S\d+[a-z]?)\s*:", plan_text, flags=re.MULTILINE)
+
+def slice_order_key(sid: str):
+    m = re.match(r"S(\d+)([a-z]?)", sid)
+    return (int(m.group(1)), m.group(2)) if m else (9999, sid)
+
+def find_features(specs: Path) -> list[Path]:
+    if not specs.is_dir():
+        return []
+    out = []
+    for d in sorted(specs.iterdir()):
+        if d.is_dir() and (d / "slice-plan.md").exists():
+            out.append(d)
+    return out
+
+def check_markers(repo: Path):
+    state = repo / ".claude" / ".state"
+    stage = read_line(state / "current-stage")
+    if stage and stage not in ROLE_SLUGS:
+        warn(f"current-stage marker is '{stage}', not a known role slug "
+             f"(permissive, but check for a typo).")
+    # active-slice is allowed to be stale/missing by design; only sanity-check form
+    active = read_line(state / "active-slice")
+    if active and not re.fullmatch(r"S\d+[a-z]?", active):
+        warn(f"active-slice marker '{active}' is not in S0N form (e.g. S01, S02a).")
+    return stage, active
+
+def check_feature(feat: Path, active_marker: str | None):
+    plan = feat / "slice-plan.md"
+    text = plan.read_text(encoding="utf-8", errors="replace")
+    ids = slice_ids_in_plan(text)
+    if not ids:
+        warn(f"{feat.name}: slice-plan.md has no '### S0N:' slice headings yet "
+             f"(fine before slice planning completes).")
+        return
+    if len(ids) != len(set(ids)):
+        dupes = sorted({i for i in ids if ids.count(i) > 1})
+        err(f"{feat.name}: duplicate slice IDs in slice-plan.md: {', '.join(dupes)}")
+
+    # Ordering invariant: eval-spec must exist once a slice-plan exists.
+    if not (feat / "eval-spec.md").exists():
+        err(f"{feat.name}: slice-plan.md exists but eval-spec.md does not "
+            f"(eval-spec must precede slice planning).")
+
+    ordered = sorted(set(ids), key=slice_order_key)
+    # Infer completion from artifacts (ground truth), not a prose status field.
+    def done(sid: str) -> bool:
+        sd = feat / "slices" / sid
+        return (sd / "handoff.md").exists()
+
+    # A 'completed' slice (handoff exists) must also have touched-files.txt.
+    for sid in ordered:
+        sd = feat / "slices" / sid
+        if (sd / "handoff.md").exists() and not (sd / "touched-files.txt").exists():
+            err(f"{feat.name}/{sid}: handoff.md exists but touched-files.txt is "
+                f"missing (incomplete slice finalization / drift check will break).")
+
+    # No completed slice may sit behind an earlier not-completed one (out-of-order build).
+    seen_incomplete = None
+    for sid in ordered:
+        if done(sid):
+            if seen_incomplete is not None:
+                err(f"{feat.name}: {sid} is completed (handoff present) but earlier "
+                    f"{seen_incomplete} is not — slices built out of order.")
+        else:
+            if seen_incomplete is None:
+                seen_incomplete = sid
+
+    # active-slice, if set, should name a slice that exists in THIS feature's plan
+    # (only meaningful when there is a single active feature; otherwise skip).
+    if active_marker and active_marker not in set(ids):
+        warn(f"active-slice marker '{active_marker}' is not a slice in "
+             f"{feat.name}/slice-plan.md (may belong to another feature).")
+
+    # A slice directory that isn't in the plan at all is suspicious.
+    sdir = feat / "slices"
+    if sdir.is_dir():
+        for d in sorted(sdir.iterdir()):
+            if d.is_dir() and re.fullmatch(r"S\d+[a-z]?", d.name) and d.name not in set(ids):
+                err(f"{feat.name}: slice directory '{d.name}/' exists but is not in "
+                    f"slice-plan.md.")
+
+def check_stage_ladder(repo: Path, specs: Path):
+    # Deterministic prerequisite ladder for the pre-slice stages (00 -> 03). If a LATER
+    # stage's artifacts exist while an EARLIER stage's required outputs are missing, a
+    # stage was skipped (the real failure: design.md exists but no schema.md, i.e. Stage 02
+    # was skipped). This is the deterministic guard for the case where the orchestrator
+    # pattern-matches "done" and advances without producing a stage's outputs. It can only
+    # fire when a gap is real: mid-writing an early stage, no later stage is reached yet,
+    # so it stays silent.
+    #
+    # Note: the Stage-01 context maps (context-map.md / domain-context.md) are NOT in the
+    # ladder — scope may legitimately set a dimension to `none`, so their absence is not a
+    # skip. scope-assessment.md + feedback-brief.md ARE always produced, so they anchor 01.
+    def all_exist(*rel: str) -> bool:
+        return all((repo / r).exists() for r in rel)
+
+    def any_feature(name: str) -> bool:
+        return specs.is_dir() and any(
+            (d / name).exists() for d in specs.iterdir() if d.is_dir()
+        )
+
+    ladder = [
+        ("00 constitution",    all_exist("specs/constitution.md")),
+        ("01 feedback+scope",  all_exist("specs/feedback-brief.md",
+                                         "specs/scope-assessment.md")),
+        ("02 schema",          any_feature("schema.md")),
+        ("03 design",          any_feature("design.md")),
+    ]
+    reached = [i for i, (_, ok) in enumerate(ladder) if ok]
+    if not reached:
+        return
+    top_label = ladder[max(reached)][0]
+    for label, ok in ladder[:max(reached)]:
+        if not ok:
+            err(f"stage ladder: '{top_label}' artifacts exist but earlier '{label}' "
+                f"outputs are missing — a stage was skipped. Produce the missing "
+                f"stage's outputs before advancing.")
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", default=".", help="target project root")
+    ap.add_argument("--feature", default=None, help="limit to one feature slug")
+    args = ap.parse_args()
+    repo = Path(args.repo).resolve()
+    specs = repo / "specs"
+
+    active_stage, active_slice = check_markers(repo)
+    check_stage_ladder(repo, specs)
+
+    feats = find_features(specs)
+    if args.feature:
+        feats = [f for f in feats if f.name == args.feature]
+    if not feats:
+        # Not an error: pre-slice-plan stages legitimately have no feature yet.
+        print("validate-state: no feature with a slice-plan.md found "
+              "(fine before stage 05). Markers checked.")
+    # active-slice cross-check only when exactly one feature is present.
+    single = active_slice if len(feats) == 1 else None
+    for f in feats:
+        check_feature(f, single)
+
+    for w in warns:
+        print(f"WARN  {w}")
+    for e in errors:
+        print(f"ERROR {e}")
+    if errors:
+        print(f"\nvalidate-state: {len(errors)} error(s), {len(warns)} warning(s). "
+              f"State is inconsistent — resolve before continuing.")
+        return 1
+    print(f"validate-state: ok ({len(warns)} warning(s)). State is consistent.")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
