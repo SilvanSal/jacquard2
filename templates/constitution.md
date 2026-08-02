@@ -34,7 +34,7 @@ What software does this run act on? Sets brownfield vs greenfield for Stage 01 (
   - `greenfield` — net-new software; no code yet. The `context-mapper` works from reference docs in `input/`, and `tech-stack.md` is researched at Stage 03.
 - **Target repo path:** _[path, or "n/a — greenfield"]_
 - **Domain knowledge sources:** _[where the business/domain context lives — e.g. "Notion workspace X (connector configured)", "exported into `input/`", or "none — code only"]. See `bootstrap/domain-source-adapters.md`._
-- **Product / functionality map:** _[external artifact path if the operator provides one, or "n/a"] — jacquard_sober does not generate this; the operator supplies it when scope calls for it._
+- **Product / functionality map:** _[if the operator has their own product map, its path in `input/product/`, or "n/a"]_ — when scope marks product `needed`, the built-in `product-mapper` (see `product-map/`) maps it; an operator-provided map is normalized instead of crawled. For deep browser capture, note whether the browser capability is available (same opt-in as the Browser-Verifier).
 
 ## Non-negotiables (project-specific)
 

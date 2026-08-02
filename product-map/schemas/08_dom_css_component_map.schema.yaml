@@ -1,0 +1,87 @@
+schema_type: "dom_css_component_map"
+schema_version: "0.3"
+
+map:
+  id: "domcss.page.tasks.list.desktop_1440.v1"
+  page_id: "page.tasks.list"
+  layout_id: "layout.page.tasks.list.profile.desktop_1440.project_admin.de_DE.light.v1"
+  capture_profile_id: "profile.desktop_1440.project_admin.de_DE.light"
+
+nodes:
+  - node_id: "domnode.page_header"
+    region_id: "region.page.header"
+    dom:
+      tag: "header"
+      attributes:
+        data-testid: "tasks-page-header"
+        class: "..."
+    accessibility:
+      role: "region"
+      name: "Aufgaben"
+    component:
+      name: "PageHeader"
+      source_file: "apps/web/src/components/PageHeader.tsx"
+      usage_file: "apps/web/src/features/tasks/TaskListPage.tsx"
+      props_observed:
+        title: "Aufgaben"
+        primaryAction: "Neue Aufgabe"
+    css:
+      source_type: "tailwind | css_module | styled_components | plain_css"
+      source_files:
+        - "apps/web/src/components/PageHeader.module.css"
+      design_tokens:
+        spacing_x: "space.8"
+        spacing_y: "space.6"
+        gap: "space.4"
+      class_tokens: [flex, items-center, justify-between]
+    computed_style_subset:
+      display: "flex"
+      position: "static"
+      justify_content: "space-between"
+      align_items: "center"
+      width: "1116px"
+      height: "72px"
+  - node_id: "domnode.tasks.create_button"
+    element_id: "element.tasks.create_button"
+    region_id: "region.page.header.primary_action_area"
+    dom:
+      tag: "button"
+      attributes:
+        data-testid: "create-task-button"
+        type: "button"
+    accessibility:
+      role: "button"
+      name: "Neue Aufgabe"
+    component:
+      name: "Button"
+      variant: "primary"
+      source_file: "apps/web/src/components/Button.tsx"
+      usage_file: "apps/web/src/features/tasks/TaskListPage.tsx"
+    css:
+      design_tokens:
+        color: "color.primary"
+        radius: "radius.md"
+        height: "control.md"
+        padding_inline: "space.4"
+      class_tokens: [btn, btn-primary]
+    computed_box:
+      border_box: {x: 1230, y: 32, width: 178, height: 48}
+      content_box: {x: 1246, y: 44, width: 146, height: 20}
+      padding: {top: 10, right: 16, bottom: 10, left: 16}
+    computed_style_subset:
+      display: "inline-flex"
+      position: "static"
+      min_height: "40px"
+      border_radius: "8px"
+      font_weight: "500"
+
+storage_policy:
+  raw_dom_snapshot_uri: "internal://dom/tasks-list-v1.json"
+  raw_css_dump_uri: "internal://css/tasks-list-v1.json"
+  store_full_html_in_llm_context: false
+  store_full_css_in_llm_context: false
+  llm_context_uses:
+    - summarized_nodes
+    - relevant_regions
+    - computed_boxes
+    - component_pointers

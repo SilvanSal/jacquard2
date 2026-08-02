@@ -1,0 +1,55 @@
+schema_version: "0.3"
+system_name: "UX Intelligence Map"
+
+core_object_types:
+  - product_ontology
+  - mapping_job
+  - capture_profile
+  - doc_source
+  - page_map
+  - layout_map
+  - screenshot_map
+  - dom_css_component_map
+  - ui_element
+  - ui_action
+  - page_state
+  - workflow_map
+  - pattern_rule
+  - docs_app_code_alignment
+  - verification_assertion
+  - test_environment_profile
+  - qa_run
+  - generation_context_packet
+  - ergonomic_diff
+  - governance_record
+
+id_conventions:
+  page: "page.{domain}.{name}"
+  workflow: "workflow.{domain}.{goal}"
+  pattern: "pattern.{area}.{rule}"
+  element: "element.{page_or_domain}.{name}"
+  action: "action.{domain}.{verb_object}"
+  state: "state.{page}.{state_name}"
+  screenshot: "shot.{page}.{profile}.{state}.v{n}"
+  layout: "layout.{page}.{profile}.v{n}"
+  component: "component.{name}"
+
+layering_principle:
+  raw_evidence:
+    description: "Screenshots, DOM snapshots, accessibility trees, computed CSS/layout, traces, console/network metadata."
+  extracted_structure:
+    description: "Pages, regions, elements, actions, states, workflows, source files."
+  approved_conventions:
+    description: "Human-reviewed ergonomic rules that coding and QA agents follow."
+
+relationship_model:
+  doc_source: "describes workflow_map"
+  workflow_map: "uses page_map, page_state, and ui_action"
+  page_map: "contains layout_map, screenshot_map, and dom_css_component_map"
+  ui_element: "lives in a region and triggers a ui_action"
+  region: "has computed geometry, screenshot bbox, and component source mapping"
+  component: "comes from code file, style file, and design tokens"
+  pattern_rule: "generalizes many workflow/page examples"
+  generation_context_packet: "retrieves only relevant workflows, pages, patterns, and components"
+  qa_run: "verifies changed workflows, pages, and patterns"
+  ergonomic_diff: "compares before/after against approved patterns"

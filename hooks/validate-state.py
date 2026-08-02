@@ -24,7 +24,7 @@ import argparse, os, re, sys
 from pathlib import Path
 
 ROLE_SLUGS = {
-    "scope-assessor", "context-mapper", "domain-context-mapper",
+    "scope-assessor", "context-mapper", "domain-context-mapper", "product-mapper",
     "schema-drafter", "spec-author",
     "phase-planner", "walking-skeleton", "slice-planner",
     "step-researcher", "coder",

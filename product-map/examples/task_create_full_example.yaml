@@ -1,0 +1,18 @@
+example_name: "Create task workflow, compact linked example"
+includes:
+  product_ontology: "schemas/01_product_ontology.schema.yaml"
+  doc_source: "doc.tasks.create_task"
+  page_map: "page.tasks.list"
+  layout_map: "layout.page.tasks.list.profile.desktop_1440.project_admin.de_DE.light.v1"
+  screenshot_map: "shot.page.tasks.list.desktop_1440.populated.v1"
+  dom_css_component_map: "domcss.page.tasks.list.desktop_1440.v1"
+  ui_element: "element.tasks.create_button"
+  ui_action: "action.tasks.open_create_task"
+  page_state: "state.tasks.create.modal_open"
+  workflow_map: "workflow.tasks.create_task"
+  pattern_rules:
+    - "pattern.list_page.global_create_action"
+    - "pattern.form.footer_save_cancel"
+  verification_assertions:
+    - "assert.workflow.tasks.create_task.happy_path"
+    - "assert.layout.tasks.create_button_in_primary_action_area"

@@ -19,6 +19,7 @@ One-screen map of the stages. For rules, read `pipeline/00-constitution.md` and 
       01.2 mappers (per scope):
            context-mapper     (Context-Mapper)      → specs/context-map.md + CLAUDE triad
            domain-context-mapper (Domain-Context-Mapper) → specs/domain-context.md
+           product-mapper     (Product-Mapper)      → specs/product-map.md + specs/product-map/** (via product-map/)
                                       │
                                       ▼
   02  schema-definition       (Schema-Drafter ↔ user)
@@ -90,6 +91,7 @@ specs/
 ├── scope-assessment.md                  ← stage 01.0 (+ operator-confirmed depths)
 ├── context-map.md                       ← stage 01.2 (if code scope > none)
 ├── domain-context.md                    ← stage 01.2 (if domain scope > none)
+├── product-map.md + product-map/        ← stage 01.2 (if product scope = needed; via product-map/)
 ├── error-registry.md                    ← seeded 01, appended at 07
 ├── research/hallucination-traps.md      ← optional, appended at 07
 └── [feature]/

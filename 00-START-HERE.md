@@ -46,8 +46,8 @@ Run in strict order. Each stage has a stop condition. Do not skip, merge, or reo
 ```
 00    constitution         (orchestrator)          → specs/constitution.md
 01    ingest-context       (orchestrator + mappers)→ specs/feedback-brief.md, scope-assessment.md,
-        01.0 scope-assessor (Scope-Assessor)          + context-map.md and/or domain-context.md
-        01.2 mappers        (Context/Domain mappers)  (+ CLAUDE triad)                ◄── USER GATE (confirm scope)
+        01.0 scope-assessor (Scope-Assessor)          + context-map.md / domain-context.md / product-map.md
+        01.2 mappers        (Context/Domain/Product)  (+ CLAUDE triad)                ◄── USER GATE (confirm scope)
 02    schema-definition    (Schema-Drafter ↔ user) → specs/[feature]/schema.md + assumptions.md  ◄── USER GATE (elicitation loop → "Go")
 03    spec-authoring       (Spec-Author)           → specs/[feature]/{requirements,design,eval-spec}.md + contracts/  ◄── USER GATE (fidelity "Go")
 04.5  phase-planning       (Phase-Planner)         → specs/[feature]/phase-plan.md   ◄── USER GATE
@@ -97,9 +97,9 @@ the subagent in incorporate-answers mode (fresh context, reads the answered arti
 mechanism behind Stage 02's assumption-elicitation loop and any Stage-03 fidelity clarification.
 
 Before each subagent dispatch, `Write(.claude/.state/current-stage)` with the agent's role slug
-(`scope-assessor`, `context-mapper`, `domain-context-mapper`, `schema-drafter`, `spec-author`,
-`phase-planner`, `walking-skeleton`, `slice-planner`, `step-researcher`, `coder`, `reviewer`,
-`system-verifier`, `handoff-writer`, `pipeline-critic`). During slice execution also write
+(`scope-assessor`, `context-mapper`, `domain-context-mapper`, `product-mapper`, `schema-drafter`,
+`spec-author`, `phase-planner`, `walking-skeleton`, `slice-planner`, `step-researcher`, `coder`,
+`reviewer`, `system-verifier`, `handoff-writer`, `pipeline-critic`). During slice execution also write
 `active-slice`. `restrict-reads.sh` reads these markers.
 
 ## Operator-facing behavior

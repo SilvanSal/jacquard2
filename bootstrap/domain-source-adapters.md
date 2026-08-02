@@ -45,9 +45,14 @@ Do not copy secrets, credentials, API keys, or personal customer data into `doma
 reference that such data exists and where, without reproducing it. Decline connector scopes broader
 than read access to the pages the run needs.
 
-## Product / functionality sources (deferred)
+## Product / functionality sources
 
-The product/functionality dimension (how the SaaS actually works) is **not** ingested by
-jacquard_sober today. When scope marks it `needed`, the operator supplies their own product-mapping
-artifact into `input/`, and Stage 02 reads it directly. A native product adapter (crawling a docs
-site or walking the running app) is a future addition here.
+The product/functionality dimension (how the SaaS actually works) is ingested by the built-in
+`product-mapper` (`agents/product-mapper.md`) using the `product-map/` module — the UX Intelligence
+Map schemas. When scope marks it `needed`, the mapper crawls the product's docs (base URL from
+`constitution.md` § "Target context"), matches them to app routes, and — browser capability
+permitting (same opt-in as the Browser-Verifier) — captures the affected pages. If the operator
+already has a product map from their own tooling, they drop it in `input/product/` and the mapper
+**normalizes** it instead of crawling. Parameterize the module by filling three records
+(`product-map/schemas/{01_product_ontology,03_mapping_job,16_test_environment_profile}`); see
+`product-map/README.md`.

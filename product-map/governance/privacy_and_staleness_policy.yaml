@@ -1,0 +1,30 @@
+privacy_and_staleness_policy:
+  pii:
+    screenshots: "redact_before_storage"
+    dom_snapshots: "redact_user_content"
+    network_logs: "metadata_only"
+    test_data: "pii_free_seed_data"
+
+storage:
+  full_screenshots: "internal_only"
+  raw_dom: "internal_only"
+  raw_css: "internal_only"
+  llm_context: "summaries_and_relevant_extracts_only"
+
+freshness:
+  stale_after_days: 90
+  reobserve_when:
+    - route_changed
+    - component_changed
+    - design_system_updated
+    - docs_updated
+    - major_release
+    - permission_model_changed
+    - after_90_days
+
+approval:
+  agent_generation_allowed_statuses:
+    - human_reviewed
+    - approved
+  draft_usage_allowed: true
+  draft_usage_condition: "Agent must label context as unverified."

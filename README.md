@@ -39,8 +39,11 @@ and how deep. Then isolated subagents ingest only what scope calls for:
 - **Domain / business** — what the business is, the customer roles, and their workflows — pulled
   from wherever that knowledge lives (a Notion workspace, exported docs) and consolidated into one
   structured, sourced map. This is the knowledge the code doesn't contain and your feedback assumes.
-- **Product / functionality** *(optional, operator-supplied)* — how the SaaS actually works, when
-  the change can't be specified without it.
+- **Product / functionality** *(optional, built-in)* — how the SaaS actually works: pages,
+  workflows, UI regions, and approved ergonomic patterns, mapped by the `product-mapper` via the
+  UX Intelligence Map (`product-map/`). Its pattern rules and verification assertions flow into the
+  specs and the end-of-feature browser QA. Runs when the change can't be specified without it; a map
+  you already have is normalized instead of re-crawled.
 
 ### Phase 2 — Make the implicit explicit (the centerpiece)
 Customer feedback is chronically under-specified. A **schema-drafter** interprets your request

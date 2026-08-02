@@ -1,0 +1,89 @@
+schema_type: "workflow_map"
+schema_version: "0.3"
+
+workflow:
+  id: "workflow.tasks.create_task"
+  name: "Aufgabe erstellen"
+  workflow_type: "create"
+  status: "observed | approved | deprecated"
+  approved_for_agent_use: true
+
+intent:
+  user_goal: "Create a task inside a project."
+  user_value: "Track follow-up work and responsibilities."
+  primary_entity: "task"
+  related_entities: [project, responsible_person, protocol_entry]
+
+source_docs:
+  - "doc.tasks.create_task"
+
+entry_points:
+  - id: "entry.tasks.list.global_create"
+    type: "global"
+    page_id: "page.tasks.list"
+    action_id: "action.tasks.open_create_task"
+    recommended_for: [standalone_task_creation]
+  - id: "entry.protocol_entry.contextual_task"
+    type: "contextual"
+    page_id: "page.protocol.detail"
+    action_id: "action.protocol_entry.create_task"
+    recommended_for: [follow_up_from_protocol_entry]
+
+sequence:
+  - step_id: "step.open_tasks"
+    page_id: "page.project.workspace"
+    user_intent: "Move to the task area."
+    action:
+      element_id: "element.nav.tasks"
+      event: "click"
+    expected_result:
+      page_id: "page.tasks.list"
+  - step_id: "step.open_create_form"
+    page_id: "page.tasks.list"
+    user_intent: "Start creating a task."
+    action:
+      element_id: "element.tasks.create_button"
+      event: "click"
+    expected_result:
+      state_id: "state.tasks.create.modal_open"
+  - step_id: "step.fill_form"
+    state_id: "state.tasks.create.modal_open"
+    user_intent: "Provide task information."
+    required_fields: ["field.task.title"]
+    optional_fields: ["field.task.description", "field.task.assignee", "field.task.due_date"]
+  - step_id: "step.save_task"
+    state_id: "state.tasks.create.modal_open"
+    user_intent: "Confirm creation."
+    action:
+      element_id: "element.tasks.save_button"
+      event: "click"
+    expected_result:
+      - "modal closes"
+      - "task appears in list"
+      - "success feedback appears"
+
+failure_paths:
+  - id: "failure.missing_title"
+    trigger: "save_without_required_title"
+    expected_feedback: ["inline validation near title field"]
+    forbidden_feedback: ["silent failure", "generic toast only"]
+  - id: "failure.permission_denied"
+    trigger: "user_lacks_create_permission"
+    expected_feedback: ["create action hidden or disabled with explanation"]
+    forbidden_feedback: ["visible CTA that fails after click"]
+
+linked_pages:
+  - "page.project.workspace"
+  - "page.tasks.list"
+  - "page.protocol.detail"
+linked_states:
+  - "state.tasks.create.modal_open"
+linked_patterns:
+  - "pattern.list_page.global_create_action"
+  - "pattern.form.footer_save_cancel"
+  - "pattern.contextual_action.near_source_entity"
+
+verification_assertions:
+  - "assert.workflow.tasks.create_task.happy_path"
+  - "assert.form.tasks.title_required"
+  - "assert.layout.tasks.create_button_in_primary_action_area"

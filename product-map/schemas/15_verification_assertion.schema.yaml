@@ -1,0 +1,86 @@
+schema_type: "verification_assertion"
+schema_version: "0.3"
+
+assertion:
+  id: "assert.layout.tasks.create_button_in_primary_action_area"
+  name: "Create task button is in primary action area"
+  assertion_type: "layout_region"
+  severity: "error"
+
+scope:
+  page_id: "page.tasks.list"
+  element_id: "element.tasks.create_button"
+  layout_profile_ids:
+    - "profile.desktop_1440.project_admin.de_DE.light"
+    - "profile.mobile_390.project_admin.de_DE.light"
+
+expected:
+  region_id: "region.page.header.primary_action_area"
+  visible_without_scroll: true
+  primary_cta_conflicts: 0
+
+methods:
+  - computed_bbox_region_match
+  - accessibility_tree_query
+  - screenshot_overlay_check
+
+failure_message: "Neue Aufgabe is not placed in the approved primary action region."
+
+---
+schema_type: "verification_assertion"
+schema_version: "0.3"
+
+assertion:
+  id: "assert.workflow.tasks.create_task.happy_path"
+  name: "User can create a task"
+  assertion_type: "browser_workflow"
+  severity: "error"
+
+scope:
+  workflow_id: "workflow.tasks.create_task"
+
+steps:
+  - action: "click"
+    target: "element.nav.tasks"
+  - action: "click"
+    target: "element.tasks.create_button"
+  - action: "fill"
+    target: "field.task.title"
+    value: "QA test task"
+  - action: "click"
+    target: "element.tasks.save_button"
+  - assert: "task appears in list"
+
+methods:
+  - playwright
+  - accessibility_snapshot
+  - dom_query
+  - screenshot_after_completion
+
+failure_message: "Task creation workflow failed."
+
+---
+schema_type: "verification_assertion"
+schema_version: "0.3"
+
+assertion:
+  id: "assert.form.tasks.field_order"
+  name: "Task form fields appear in approved order"
+  assertion_type: "dom_order"
+  severity: "warning"
+
+scope:
+  state_id: "state.tasks.create.modal_open"
+
+expected_order:
+  - "field.task.title"
+  - "field.task.description"
+  - "field.task.assignee"
+  - "field.task.due_date"
+
+methods:
+  - dom_query
+  - accessibility_tree_order
+  - screenshot_optional
+
+failure_message: "Task form field order differs from approved ergonomic order."

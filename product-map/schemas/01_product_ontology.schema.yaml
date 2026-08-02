@@ -1,0 +1,67 @@
+schema_type: "product_ontology"
+schema_version: "0.3"
+
+product:
+  id: "product"
+  name: "the product"
+  default_locale: "de-DE"
+  supported_locales:
+    - de-DE
+    - en-US
+
+entities:
+  - id: "project"
+    labels:
+      de-DE: "Projekt"
+      en-US: "Project"
+    description: "Container for protocols, tasks, documents, participants, and settings."
+  - id: "protocol_series"
+    labels:
+      de-DE: "Besprechungsreihe"
+      en-US: "Meeting series"
+  - id: "protocol"
+    labels:
+      de-DE: "Protokoll"
+      en-US: "Protocol"
+  - id: "protocol_topic"
+    labels:
+      de-DE: "Thema"
+      en-US: "Topic"
+  - id: "protocol_entry"
+    labels:
+      de-DE: "Eintrag"
+      en-US: "Entry"
+  - id: "task"
+    labels:
+      de-DE: "Aufgabe"
+      en-US: "Task"
+  - id: "responsible_person"
+    labels:
+      de-DE: "Verantwortlicher"
+      en-US: "Responsible person"
+  - id: "participant"
+    labels:
+      de-DE: "Beteiligter"
+      en-US: "Participant"
+
+canonical_actions:
+  create:
+    de-DE: "Erstellen"
+    en-US: "Create"
+  save:
+    de-DE: "Speichern"
+    en-US: "Save"
+  cancel:
+    de-DE: "Abbrechen"
+    en-US: "Cancel"
+  delete:
+    de-DE: "Löschen"
+    en-US: "Delete"
+  edit:
+    de-DE: "Bearbeiten"
+    en-US: "Edit"
+
+label_patterns:
+  global_create:
+    de-DE: "Neue {entity}"
+    en-US: "New {entity}"

@@ -1,0 +1,97 @@
+schema_type: "generation_context_packet"
+schema_version: "0.3"
+
+generation_context:
+  id: "genctx.task_reminders.v1"
+  user_request: "Add reminders to tasks."
+  target_feature:
+    name: "Task reminders"
+    entity: "task"
+    action_type: "create_or_edit_metadata"
+    likely_pages:
+      - "page.tasks.list"
+      - "state.tasks.create.modal_open"
+      - "page.tasks.detail"
+
+retrieval:
+  strategy: "hybrid_structured_and_semantic"
+  ranking_signals:
+    entity_match: 0.30
+    workflow_action_match: 0.25
+    page_type_match: 0.15
+    component_match: 0.10
+    docs_semantic_similarity: 0.10
+    human_approved_recency: 0.05
+    app_version_match: 0.05
+  hard_filters:
+    - "approved_for_agent_use == true"
+    - "status != deprecated"
+    - "role permissions compatible"
+    - "layout profile matches when layout-sensitive"
+
+included_context:
+  ontology:
+    entities: [task, responsible_person, project, protocol_entry]
+  workflows:
+    - workflow_id: "workflow.tasks.create_task"
+      include: [intent, sequence, ergonomic_rules, failure_paths]
+    - workflow_id: "workflow.tasks.edit_task"
+      include: [intent, sequence, ergonomic_rules]
+  pages:
+    - page_id: "page.tasks.list"
+      include: [purpose, regions, actions, relevant_layout_regions, source_files]
+    - state_id: "state.tasks.create.modal_open"
+      include: [form_model, field_groups, footer_actions, source_files]
+  patterns:
+    - "pattern.form.footer_save_cancel"
+    - "pattern.contextual_action.near_source_entity"
+    - "pattern.list_page.global_create_action"
+    - "pattern.responsive.primary_action_discoverable"
+  design_components:
+    - "Button"
+    - "DatePicker"
+    - "TaskForm"
+    - "Modal"
+    - "Drawer"
+  local_layout_packet:
+    page_id: "page.tasks.list"
+    relevant_regions:
+      - region_id: "region.page.header.primary_action_area"
+        current_primary_actions: ["element.tasks.create_button"]
+        primary_slots_remaining: 0
+        instruction: "Do not add another primary CTA here."
+      - region_id: "region.table.row_actions"
+        instruction: "Suitable for task-specific reminder action."
+      - region_id: "region.form.metadata_group"
+        instruction: "Suitable for reminder field during create/edit."
+
+agent_instructions:
+  before_coding_required_output:
+    - "Relevant workflow records used"
+    - "Relevant page and layout records used"
+    - "Chosen placement"
+    - "Why placement follows existing the product ergonomics"
+    - "Components reused"
+    - "Files likely to change"
+    - "States covered"
+    - "Tests to add"
+  implementation_constraints:
+    - "Do not add a second page-level primary CTA to task list."
+    - "Reminder field belongs in task metadata group, not above title."
+    - "Save remains in form footer."
+    - "Existing task reminder action belongs in task detail or row actions."
+    - "Add stable accessible selectors."
+  required_verification:
+    - "Create task with reminder."
+    - "Edit reminder."
+    - "Remove reminder."
+    - "Verify mobile layout."
+    - "Check accessibility snapshot."
+    - "Check console/network errors."
+
+excluded_by_default:
+  - full_raw_dom
+  - full_raw_css
+  - full_screenshot_images
+  - unrelated_workflows
+  - unrelated_pages

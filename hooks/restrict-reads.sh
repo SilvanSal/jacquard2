@@ -40,6 +40,13 @@ code-style.md
 best-practices.md
 specs/context-map.md"
     ;;
+  product-mapper)
+    # Maps the PRODUCT/UX only — reads context-map.md to link components to source, but
+    # not the business map or the code triad.
+    deny_patterns="specs/domain-context.md
+code-style.md
+best-practices.md"
+    ;;
   schema-drafter)
     # Reasons from the MAPS, not raw substrate — must not read the code triad.
     deny_patterns="tech-stack.md

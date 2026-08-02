@@ -21,6 +21,10 @@ model: sonnet
 
 ## Reads
 - `specs/[feature]/eval-spec.md` — all criteria whose evaluator is `browser verifier`.
+- `specs/product-map.md` + `specs/product-map/**` (if the product was mapped) — the **verification
+  assertions** and **pattern rules** the change must satisfy; plus `product-map/qa/release_gate.yaml`
+  (pass/fail/needs-human thresholds) and `product-map/prompts/evaluator_agent_prompt.md` (the
+  ergonomic-evaluation method).
 - The running app at its dev URL.
 
 ## Does not read
@@ -28,6 +32,9 @@ model: sonnet
 
 ## Writes
 - `specs/[feature]/ui-verification.md`.
+- If a product-map exists: `specs/[feature]/ergonomic-diff.md` — the before/after ergonomic
+  evaluation (per `product-map/schemas/19_ergonomic_diff.schema.yaml`), with the release-gate
+  verdict (`pass` / `fail` / `needs_human`) and concrete evidence.
 
 ## Job
 - Golden path for every UI-evaluator criterion — does the app do what the criterion says?

@@ -1,0 +1,43 @@
+release_gate_policy:
+  auto_promote_allowed: true
+
+allowed_when:
+  - all_required_workflows_passed
+  - all_error_severity_assertions_passed
+  - no_console_errors
+  - no_failed_network_requests
+  - no_critical_accessibility_issues
+  - no_layout_rule_violations
+  - no_untested_required_scope
+
+human_required_when:
+  - design_pattern_changed
+  - navigation_changed
+  - permission_model_changed
+  - destructive_actions_changed
+  - ai_generated_protocol_output_changed
+  - customer_data_migration_changed
+  - external_notifications_changed
+  - billing_or_payment_changed
+  - docs_app_code_mismatch_detected
+
+blocked_when:
+  - required_workflow_failed
+  - critical_console_error
+  - critical_accessibility_failure
+  - destructive_action_without_confirmation
+  - primary_cta_conflict_on_core_page
+  - permission_leak_detected
+
+report_sections:
+  - summary
+  - trigger
+  - environment
+  - change_analysis
+  - impacted_workflows
+  - verified
+  - bugs_found
+  - not_tested
+  - console_network
+  - artifacts
+  - release_recommendation

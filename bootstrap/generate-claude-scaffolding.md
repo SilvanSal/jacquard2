@@ -24,6 +24,7 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
     │   ├── scope-assessor.md
     │   ├── context-mapper.md
     │   ├── domain-context-mapper.md
+    │   ├── product-mapper.md
     │   ├── schema-drafter.md
     │   ├── spec-author.md
     │   ├── phase-planner.md
@@ -53,11 +54,12 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
 
 Subagent definitions live at `agents/[name].md`. **Copy them into `.claude/agents/` in the target project.** Do NOT re-derive them from `pipeline/*.md` — the pre-authored versions are the source of truth and are designed to stay consistent across projects.
 
-### Agents to copy (15)
+### Agents to copy (16)
 ```
 agents/scope-assessor.md
 agents/context-mapper.md
 agents/domain-context-mapper.md
+agents/product-mapper.md
 agents/schema-drafter.md
 agents/spec-author.md
 agents/phase-planner.md
@@ -230,6 +232,7 @@ a missing marker is an orchestrator bug, not a permission bug.
 > 4. Pin Bash allowlist entries in `settings.json` to match `tech-stack.md`. Delete unused entries — do not leave placeholders. Make all hook scripts executable (`chmod +x`). Then run `bash .claude/hooks/test-hooks.sh`; every deny/allow assertion must pass before proceeding (this confirms the copied gate hooks actually fire and didn't lose their stdin wiring in the copy).
 > 5. Copy `hooks/preflight-check.sh` to `.claude/hooks/preflight-check.sh`, make it executable, and run it once. It checks that `jq` and `git` (required by the gate hooks) and `gh` (optional, Stage-10 issue submission) are installed. If it exits non-zero (a required tool is missing), surface its output to the user in plain language and STOP — the hooks will faceplant otherwise. Do not proceed to stage 03 until required tools are present.
 > 6. Copy `hooks/validate-state.py` to `.claude/hooks/validate-state.py`, make it executable. It is a standalone (not a registered Claude Code hook) deterministic state-consistency checker the orchestrator runs at session-start and at each slice boundary; see `00-START-HERE.md`. No need to run it now (no slices exist yet).
+> 7. Copy the pipeline's `product-map/` directory verbatim into the target project root as `product-map/` (the `product-mapper` and `browser-verifier` read its schemas/prompts/governance at runtime). Skip only if the operator has confirmed the product dimension will never be used.
 >
 > Do NOT re-derive agents from `pipeline/*.md`. The `agents/` directory is the source of truth.
 >
@@ -237,4 +240,4 @@ a missing marker is an orchestrator bug, not a permission bug.
 
 ## Stop condition
 
-`.claude/` exists in the target project with settings.json, all 15 agent files, and **8 hook scripts (executable)** — the 5 registered hooks (`require-step-spec.sh`, `require-plan.sh`, `no-bypass-hooks.sh`, `restrict-reads.sh`, `stop-after-handoff.sh`) plus the 3 standalones (`preflight-check.sh`, `validate-state.py`, `test-hooks.sh`) — all copied verbatim from the pipeline repo's `hooks/`, a `.state/` directory, and a final message to the user to start a fresh session so the bootstrapped `.claude/` is active for stage 03. `preflight-check.sh` has been run and reports all **required** tools (`jq`, `git`) present; `test-hooks.sh` has been run and all assertions pass; any missing required tool was surfaced and resolved before proceeding.
+`.claude/` exists in the target project with settings.json, all 16 agent files, and **8 hook scripts (executable)** — the 5 registered hooks (`require-step-spec.sh`, `require-plan.sh`, `no-bypass-hooks.sh`, `restrict-reads.sh`, `stop-after-handoff.sh`) plus the 3 standalones (`preflight-check.sh`, `validate-state.py`, `test-hooks.sh`) — all copied verbatim from the pipeline repo's `hooks/`, a `.state/` directory, and a final message to the user to start a fresh session so the bootstrapped `.claude/` is active for stage 03. `preflight-check.sh` has been run and reports all **required** tools (`jq`, `git`) present; `test-hooks.sh` has been run and all assertions pass; any missing required tool was surfaced and resolved before proceeding.

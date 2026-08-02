@@ -11,7 +11,8 @@ model: opus
 1. `specs/[feature]/schema.md` (the confirmed HAVE + PERFORM — the source of truth)
 2. `specs/[feature]/assumptions.md` (resolved ledger — respect every operator resolution literally)
 3. `specs/context-map.md` and `specs/domain-context.md` (to reference existing contracts/terms)
-4. `specs/constitution.md`, `tech-stack.md` (if filled)
+4. `specs/product-map.md` + `specs/product-map/**` (if the product was mapped — approved pattern rules, page/workflow maps, and verification assertions for any UI work)
+5. `specs/constitution.md`, `tech-stack.md` (if filled)
 
 ## Does not read
 - Raw code or raw domain sources (use the maps).
@@ -41,6 +42,11 @@ consumes, plus the machine-checkable contracts:
   (JSON Schema / OpenAPI / CLI / types / invariants) per `templates/contracts/README.md`. These
   become executable red/green gates. If the change has no typable surface, write an empty
   `contracts/` and say why in `design.md`.
+- **UI work (if `product-map.md` exists):** cite the approved **pattern rules** the change must
+  follow (placement, action hierarchy, mapped components/design tokens) in `design.md`, and turn
+  the relevant **verification assertions** into `eval-spec.md` UI criteria (evaluator: `browser
+  verifier`) so end-of-feature UI verification checks them. Do not invent UI placement the
+  product-map doesn't sanction — that's the discipline the map exists to enforce.
 
 **Greenfield tech-stack:** if `tech-stack.md` is `_TBD_`, RESEARCH the stack (you have
 WebSearch/WebFetch) — honor any constitution locks, verify current stable versions and recent

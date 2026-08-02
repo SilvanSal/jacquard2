@@ -1,0 +1,107 @@
+schema_type: "qa_run"
+schema_version: "0.3"
+
+qa_run:
+  id: "qa.linear.PROJ-1234.v1"
+  status: "planned | running | passed | failed | needs_human"
+  purpose: "Verify a feature change against the product workflows, UI ergonomics, DOM/CSS layout, and release-readiness rules."
+
+trigger:
+  source: "Linear | GitHub | GitLab | manual"
+  event: "ticket_moved_to_testing | pr_opened | staging_deployed | manual_run"
+  ticket:
+    id: "PROJ-1234"
+    title: "Move responsible person field below due date"
+    description: null
+  pull_request:
+    id: null
+    branch: null
+    commit_sha: null
+
+environment:
+  profile_id: "env_profile.isolated_staging_company.v1"
+  lease_id: "qa-env-{run_id}"
+  base_url: "https://staging.example.com"
+  seed_profile_id: "seed.project_with_protocols_tasks_participants.v1"
+
+change_analysis:
+  changed_files:
+    - "apps/web/src/features/tasks/TaskForm.tsx"
+    - "apps/web/src/features/tasks/TaskFormFields.tsx"
+  changed_components:
+    - "TaskForm"
+    - "TaskFormFields"
+  impacted_entities:
+    - task
+    - responsible_person
+  impacted_pages:
+    - "page.tasks.list"
+    - "state.tasks.create.modal_open"
+    - "page.tasks.detail"
+  impacted_workflows:
+    - "workflow.tasks.create_task"
+    - "workflow.tasks.edit_task"
+  impacted_patterns:
+    - "pattern.form.footer_save_cancel"
+    - "pattern.form.field_order"
+  risk_level: "low | medium | high"
+  risk_reasons:
+    - "Core task form changed."
+    - "Field order changed."
+
+test_plan:
+  required_assertions:
+    - "assert.workflow.tasks.create_task.happy_path"
+    - "assert.form.tasks.field_order"
+    - "assert.layout.tasks.create_button_in_primary_action_area"
+  required_profiles:
+    - "profile.desktop_1440.project_admin.de_DE.light"
+    - "profile.mobile_390.project_admin.de_DE.light"
+  methods:
+    - playwright_browser_flow
+    - dom_inspection
+    - accessibility_snapshot
+    - screenshot_comparison
+    - console_log_inspection
+    - network_metadata_inspection
+
+execution:
+  started_at: null
+  finished_at: null
+  browser: "chromium"
+  artifacts:
+    screenshots:
+      - "shot.qa.PROJ-1234.tasks_form.desktop.after.v1"
+    traces:
+      - "internal://traces/qa-PROJ-1234.zip"
+    dom_snapshots:
+      - "internal://dom/qa-PROJ-1234-task-form.json"
+    console_logs:
+      - "internal://logs/qa-PROJ-1234-console.json"
+
+results:
+  verdict: "pass | fail | needs_human"
+  verified:
+    - "Task form opens."
+    - "Field order matches expected DOM order."
+    - "Task can be saved."
+    - "No console errors observed."
+  bugs_found:
+    - id: null
+      severity: null
+      title: null
+      repro_steps: []
+      evidence: []
+  not_tested:
+    - "External email delivery."
+    - "Permission behavior for external participants."
+  console_network:
+    console_errors_count: 0
+    failed_network_requests_count: 0
+
+release_gate:
+  recommended_status: "Release Ready | Needs Human Review | Blocked"
+  auto_promote_allowed: false
+  auto_promoted: false
+  human_required_reasons:
+    - "Form order changed in a core workflow."

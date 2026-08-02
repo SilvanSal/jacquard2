@@ -22,12 +22,13 @@ surface) · `deep` (thorough map of the surrounding structure and its constraint
 |---|---|---|---|
 | **Code** — the codebase the change lands in | none / shallow / deep | [what in the request drives this] | [repo path, or "greenfield → reference docs"] |
 | **Domain / business** — business, customer roles, workflows, rules | none / shallow / deep | [does the change touch a customer-facing workflow or business rule?] | [Notion / Confluence / Docs adapter, or `input/` dump] |
-| **Product / functionality** — how the SaaS product actually works | none / needed | [does understanding the change require knowing existing product flows?] | **external tool (operator-provided)** — not auto-ingested; see below |
+| **Product / functionality** — how the SaaS product actually works | none / needed | [does understanding the change require knowing existing product flows?] | `product-mapper` (built-in, via `product-map/`) — or an operator-provided map in `input/product/`; see below |
 
-> **Product dimension is deferred.** When `product` is `needed`, jacquard_sober does NOT ingest
-> it itself. Flag it to the operator: point the pipeline at the operator's existing
-> product-mapping artifact (drop it in `input/` or reference its path) so Stage 02 can read it.
-> A native product-mapper is a future adapter.
+> **Product dimension.** When `product` is `needed`, the `product-mapper` maps it via the
+> `product-map/` module (UX Intelligence Map schemas) → `specs/product-map.md`. If the operator
+> already has a product map from their own tooling, they drop it in `input/product/` and the mapper
+> normalizes it instead of crawling. Deep browser capture uses the same opt-in browser capability
+> as the Browser-Verifier; without it, the mapper works from docs + any provided map.
 
 ## Rationale summary
 

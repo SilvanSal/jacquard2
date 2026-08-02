@@ -1,0 +1,55 @@
+schema_type: "test_environment_profile"
+schema_version: "0.3"
+
+test_environment:
+  id: "env_profile.isolated_staging_company.v1"
+  name: "Isolated staging company"
+  purpose: "Allow autonomous QA agents to create, edit, and delete data without polluting shared staging."
+
+environment:
+  base_url: "https://staging.example.com"
+  tenant_strategy: "leased_isolated_company"
+  reset_policy: "destroy_after_run | reset_snapshot_after_run"
+  parallel_safe: true
+
+seed_data:
+  profile_id: "seed.project_with_protocols_tasks_participants.v1"
+  includes:
+    - project
+    - protocol_series
+    - protocols
+    - protocol_entries
+    - tasks
+    - participants
+    - documents
+  deterministic_ids: true
+  realistic_data: true
+  pii_free: true
+
+users:
+  - role: "project_admin"
+    email_alias: "qa+admin-{run_id}@example.test"
+    permissions:
+      - can_create_tasks
+      - can_create_protocols
+      - can_manage_project
+  - role: "project_member"
+    email_alias: "qa+member-{run_id}@example.test"
+  - role: "external_participant"
+    email_alias: "qa+external-{run_id}@example.test"
+
+safety:
+  allowed_write_actions:
+    - create_task
+    - edit_task
+    - create_protocol
+    - upload_test_document
+  forbidden_write_actions:
+    - send_real_email
+    - invite_real_external_user
+    - delete_customer_data
+    - modify_billing
+  human_approval_required_for:
+    - destructive_actions
+    - external_notifications
+    - permission_changes

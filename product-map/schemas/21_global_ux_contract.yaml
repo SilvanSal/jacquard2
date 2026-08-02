@@ -1,0 +1,38 @@
+schema_type: "global_ux_contract"
+schema_version: "0.3"
+
+global_ux_contract:
+  - id: "single_primary_cta"
+    severity: "error"
+    rule: "A page-level context should have at most one primary CTA."
+  - id: "global_create_on_list_page"
+    severity: "error"
+    rule: "Global create actions on list pages belong in page.header.primary_action_area."
+  - id: "contextual_action_near_source"
+    severity: "error"
+    rule: "Actions derived from a specific entity should appear near that entity."
+  - id: "sidebar_navigation_only"
+    severity: "error"
+    rule: "Sidebar is for product-area navigation, not workflow submit actions."
+  - id: "form_submit_in_footer"
+    severity: "error"
+    rule: "Save and submit actions belong in form, modal, or drawer footers."
+  - id: "destructive_action_safety"
+    severity: "error"
+    rule: "Destructive actions require confirmation and must not be styled as primary."
+  - id: "preserve_originating_context"
+    severity: "warning"
+    rule: "When a workflow starts from a detail or protocol-entry context, return the user to that context after completion."
+  - id: "stable_agent_anchors"
+    severity: "warning"
+    rule: "Interactive elements need accessible names and stable test IDs."
+  - id: "responsive_primary_discoverable"
+    severity: "error"
+    rule: "Primary actions may adapt responsively but must not disappear without an obvious replacement."
+
+always_loaded_agent_context:
+  - product_ontology_summary
+  - global_ux_contract
+  - design_system_component_index
+  - retrieval_instructions
+  - verification_requirements

@@ -1,0 +1,60 @@
+schema_type: "docs_app_code_alignment"
+schema_version: "0.3"
+
+alignment:
+  id: "alignment.tasks.create_task.v1"
+  workflow_id: "workflow.tasks.create_task"
+  doc_ids: ["doc.tasks.create_task"]
+  page_ids: ["page.tasks.list"]
+  code_files:
+    - "apps/web/src/features/tasks/TaskListPage.tsx"
+    - "apps/web/src/features/tasks/CreateTaskDialog.tsx"
+
+checks:
+  - id: "check.button_label"
+    docs_claim:
+      label: "Neue Aufgabe"
+      source_doc: "doc.tasks.create_task"
+    app_observed:
+      element_id: "element.tasks.create_button"
+      label: "Neue Aufgabe"
+    status: "match"
+    severity: "none"
+  - id: "check.button_location"
+    docs_claim:
+      location: "top right"
+    app_observed:
+      region_id: "region.page.header.primary_action_area"
+      visual_position: "top_right"
+      bbox: [1230, 32, 178, 48]
+    status: "match"
+    severity: "none"
+  - id: "check.workflow_steps"
+    docs_claim:
+      step_count: 4
+    app_observed:
+      step_count: 4
+    status: "match"
+  - id: "check.terminology"
+    docs_claim:
+      term: "Aufgabe"
+    app_observed:
+      term: "Aufgabe"
+    status: "match"
+  - id: "check.code_component_match"
+    app_observed:
+      component: "CreateTaskDialog"
+    code_observed:
+      source_file: "apps/web/src/features/tasks/CreateTaskDialog.tsx"
+    status: "match"
+
+policy:
+  if_match:
+    agent_generation_allowed: true
+  if_partial_match:
+    agent_generation_allowed: true
+    agent_must_label_context_as_partially_verified: true
+  if_mismatch:
+    agent_generation_allowed: false
+    requires_human_review: true
+    create_ticket: true
