@@ -1,86 +1,48 @@
-schema_type: "verification_assertion"
-schema_version: "0.3"
-
-assertion:
-  id: "assert.layout.tasks.create_button_in_primary_action_area"
-  name: "Create task button is in primary action area"
-  assertion_type: "layout_region"
-  severity: "error"
-
-scope:
-  page_id: "page.tasks.list"
-  element_id: "element.tasks.create_button"
-  layout_profile_ids:
-    - "profile.desktop_1440.project_admin.de_DE.light"
-    - "profile.mobile_390.project_admin.de_DE.light"
-
-expected:
-  region_id: "region.page.header.primary_action_area"
-  visible_without_scroll: true
-  primary_cta_conflicts: 0
-
-methods:
-  - computed_bbox_region_match
-  - accessibility_tree_query
-  - screenshot_overlay_check
-
-failure_message: "Neue Aufgabe is not placed in the approved primary action region."
-
----
-schema_type: "verification_assertion"
-schema_version: "0.3"
-
-assertion:
-  id: "assert.workflow.tasks.create_task.happy_path"
-  name: "User can create a task"
-  assertion_type: "browser_workflow"
-  severity: "error"
-
-scope:
-  workflow_id: "workflow.tasks.create_task"
-
-steps:
-  - action: "click"
-    target: "element.nav.tasks"
-  - action: "click"
-    target: "element.tasks.create_button"
-  - action: "fill"
-    target: "field.task.title"
-    value: "QA test task"
-  - action: "click"
-    target: "element.tasks.save_button"
-  - assert: "task appears in list"
-
-methods:
-  - playwright
-  - accessibility_snapshot
-  - dom_query
-  - screenshot_after_completion
-
-failure_message: "Task creation workflow failed."
-
----
-schema_type: "verification_assertion"
-schema_version: "0.3"
-
-assertion:
-  id: "assert.form.tasks.field_order"
-  name: "Task form fields appear in approved order"
-  assertion_type: "dom_order"
-  severity: "warning"
-
-scope:
-  state_id: "state.tasks.create.modal_open"
-
-expected_order:
-  - "field.task.title"
-  - "field.task.description"
-  - "field.task.assignee"
-  - "field.task.due_date"
-
-methods:
-  - dom_query
-  - accessibility_tree_order
-  - screenshot_optional
-
-failure_message: "Task form field order differs from approved ergonomic order."
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE verification_assertion
+# record. The example file (examples/verification_assertion_example.yaml) is a MULTI-DOCUMENT
+# YAML stream (--- separated); validate-map.py validates each document against this schema.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/15_verification_assertion.schema.json"
+title: verification_assertion
+description: "A checkable assertion the QA/browser phase evaluates (layout region, browser workflow, or DOM order)."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, assertion]
+properties:
+  schema_type: {const: verification_assertion}
+  schema_version: {type: string}
+  assertion:
+    type: object
+    additionalProperties: false
+    required: [id, severity]
+    properties:
+      id: {type: string, minLength: 1}
+      name: {type: string}
+      assertion_type: {type: string}
+      severity: {enum: [error, warning]}
+  scope:
+    type: object
+    additionalProperties: false
+    properties:
+      page_id: {type: string}
+      element_id: {type: string}
+      workflow_id: {type: string}
+      state_id: {type: string}
+      layout_profile_ids: {type: array, items: {type: string}}
+  # assertion-type-specific payloads (exactly one is typically present):
+  expected: {type: object}                                   # layout_region
+  steps:                                                     # browser_workflow
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      properties:
+        action: {type: string}
+        target: {type: string}
+        value: {type: string}
+        assert: {type: string}
+  expected_order:                                            # dom_order
+    type: array
+    items: {type: string}
+  methods: {type: array, items: {type: string}}
+  failure_message: {type: string}

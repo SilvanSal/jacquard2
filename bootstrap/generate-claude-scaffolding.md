@@ -41,10 +41,11 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
     │   ├── require-step-spec.sh     # PreToolUse: block Write/Edit outside specs/ without a step-spec
     │   ├── require-plan.sh          # PreToolUse: block Write if no slice-plan.md exists
     │   ├── no-bypass-hooks.sh       # PreToolUse: block --no-verify / --no-gpg-sign
-    │   ├── restrict-reads.sh        # PreToolUse: enforce per-agent read-lists per current stage marker
+    │   ├── restrict-reads.sh        # PreToolUse: enforce per-agent read-lists, keyed on payload agent_type (fallback: marker)
+    │   ├── restrict-writes.sh       # PreToolUse: per-agent write confinement, keyed on agent_type (confines Handoff-Writer to handoff.md)
     │   ├── stop-after-handoff.sh    # Stop: remind session to end after handoff.md is written
     │   ├── preflight-check.sh       # standalone: verify jq/git/gh present (run once at bootstrap; no jq dependency itself)
-    │   ├── validate-state.py        # standalone: deterministic check that pipeline bookkeeping is consistent (run at session-start + each slice boundary)
+    │   ├── validate-state.py        # SubagentStop hook + standalone: deterministic check that pipeline bookkeeping is consistent
     │   └── test-hooks.sh            # standalone: smoke test asserting each gate hook's deny/allow decision
     └── .state/
         └── current-stage            # single-line marker: orchestrator writes this before each subagent dispatch
@@ -80,9 +81,10 @@ The pre-authored files are almost project-agnostic. Only these tokens vary and m
 | Token | Substitute with | Source |
 |---|---|---|
 | `[feature]` / `[N]` / `[ID]` / `[SHAs]` / `[URL]` | runtime values | left as literal in the agent; the orchestrator fills them at dispatch time |
-| `tools: ... Bash` in `coder.md` / `code-reviewer.md` / `security-reviewer.md` / `handoff-writer.md` | scoped Bash allowlist | `tech-stack.md` |
+| `Bash` allowlist in `coder.md` / `handoff-writer.md` | test/build tools the agent needs, as scoped `Bash(<tool>*)` entries | `tech-stack.md` |
+| `mcp__BROWSER_MCP__*` in `browser-verifier.md` | the wildcard for the browser-automation MCP server actually configured in the target project, e.g. `mcp__playwright__*` (run `/mcp` to get the server name; the prefix is `mcp__<server>__`) | the project's configured MCP servers |
 
-**Do not narrow tool lists beyond the pinned tech-stack.** If `tech-stack.md` pins `pytest`, add `Bash(pytest*)`; if it doesn't, omit.
+**Do not narrow tool lists beyond the pinned tech-stack.** If `tech-stack.md` pins `pytest`, add `Bash(pytest*)` to the Coder; if it doesn't, omit. **The two reviewers (`code-reviewer.md` / `security-reviewer.md`) are read-only** — their `Bash` is already scoped in-frontmatter to `Bash(git diff:*)` / `Bash(git log:*)` / `Bash(git show:*)` (diff inspection only, no write path). Do **not** widen it with tech-stack test runners; the reviewers inspect the diff, they do not run the suite (the Coder already did, and left `test-run.md`). If `browser-verifier.md`'s `mcp__BROWSER_MCP__*` is left unsubstituted it silently resolves to no browser tools — either substitute the real server prefix or do not bootstrap that agent.
 
 ### Model overrides
 Default is `sonnet`. The **critical-thinking stages are pinned to `opus`** — they make structural judgments downstream stages cannot revisit cheaply, or are the place where getting it wrong is most expensive:
@@ -91,11 +93,13 @@ Default is `sonnet`. The **critical-thinking stages are pinned to `opus`** — t
 
 Keep the reviewers, the coder, and the mechanical stages (scope-assessor, context-mapper, domain-context-mapper, phase-planner, step-researcher, handoff-writer, verifiers, pipeline-critic) on `sonnet` — they execute against already-settled structure or gather/relay, and the reviewers' parallel dispatch benefits from faster, cheaper runs. The agent frontmatter is the source of truth for each; this note just records the rationale.
 
+**Aliases vs pinned model IDs (a conscious choice).** The agents use the floating aliases `sonnet` / `opus` rather than dated full IDs. Claude Code's `model` field accepts either an alias (`sonnet`, `opus`, `haiku`, `fable`) or a full ID (e.g. `claude-opus-5`). Aliases are chosen deliberately here for **portability** — a project bootstrapped today keeps tracking the current best model in each tier without editing 16 files each model generation. The tradeoff is **reproducibility**: an alias can silently resolve to a newer model over time, so two runs months apart are not guaranteed to use the same weights. If a target project needs strict reproducibility (e.g. an audited pipeline), substitute the full model ID for each agent's `model:` at bootstrap and record the pin in `tech-stack.md`. Default to aliases unless the project asks for pinning.
+
 ### Constraints that must survive the copy
 - **All reviewers are read-only.** No Write/Edit in `tools:`.
 - **Browser-Verifier runs end-of-feature only, never per slice.** The skill description and agent description already say this — do not edit it out.
-- **Coder gets path-scoped Write/Edit/Bash via `settings.json`**, not via narrowed `tools:` in its frontmatter.
-- **Handoff-Writer's `Write` is scoped to `specs/**/handoff.md`** via `settings.json` (the agent file lists Write generally; `settings.json` scopes it).
+- **Coder's Write/Edit/Bash is path-scoped via `settings.json` permissions**, not via a narrowed `tools:` list in its frontmatter (the `tools:` field is tool-level, not path-level). Note these `permissions` rules are **session-wide**, not per-agent (per the Claude Code subagents docs). That is fine for the Coder because it is the only agent that writes application code, and it does so during the execute-step stage — the `Write(src/**)` scope gates that write for whichever agent is active.
+- **Handoff-Writer confinement to `handoff.md` is enforced by a hook, NOT by `settings.json`.** `settings.json` permissions are session-wide, so a `Write(specs/**/handoff.md)`-only rule would restrict *every* agent (including the Coder), not just the Handoff-Writer — there is no per-agent write path-scope in either `settings.json` or the agent `tools:` field. Enforcement is therefore two-layer: **(1)** the agent prompt (its `Writes` list names exactly `handoff.md` + the session-log append), and **(2)** `restrict-writes.sh`, a PreToolUse `Write|Edit` hook that keys on `agent_type == "handoff-writer"` (the same payload field `restrict-reads.sh` uses) and denies any target other than `handoff.md` / `session-log.md`. Do not claim `settings.json` scopes it per-agent — it does not.
 
 ## `.claude/settings.json`
 
@@ -132,6 +136,8 @@ Keep the reviewers, the coder, and the mechanical stages (scope-assessor, contex
       "Bash(git reset --hard*)",
       "Bash(*--no-verify*)",
       "Bash(*--no-gpg-sign*)",
+      "Bash(*--no-hooks*)",
+      "Bash(*core.hooksPath*)",
       "Write(.env*)",
       "Edit(.env*)"
     ]
@@ -142,7 +148,8 @@ Keep the reviewers, the coder, and the mechanical stages (scope-assessor, contex
         "matcher": "Write|Edit",
         "hooks": [
           { "type": "command", "command": ".claude/hooks/require-step-spec.sh" },
-          { "type": "command", "command": ".claude/hooks/require-plan.sh" }
+          { "type": "command", "command": ".claude/hooks/require-plan.sh" },
+          { "type": "command", "command": ".claude/hooks/restrict-writes.sh" }
         ]
       },
       {
@@ -162,6 +169,13 @@ Keep the reviewers, the coder, and the mechanical stages (scope-assessor, contex
       {
         "hooks": [
           { "type": "command", "command": ".claude/hooks/stop-after-handoff.sh" }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 .claude/hooks/validate-state.py" }
         ]
       }
     ]
@@ -185,13 +199,14 @@ doc disagrees with a file in `hooks/`, **the file wins.**
 | `require-step-spec.sh` | PreToolUse `Write\|Edit` | Blocks application-code writes when no `step-spec.md` exists for the **active** slice. Always allows writes under `specs/`, `.claude/`, `input/`, `spikes/`, and the triad root files. |
 | `require-plan.sh` | PreToolUse `Write\|Edit` | Blocks application-code writes when no `slice-plan.md` exists for any feature. Same path exclusions. |
 | `no-bypass-hooks.sh` | PreToolUse `Bash` | Blocks any Bash command passing `--no-verify` / `--no-gpg-sign` / `--no-hooks`. |
-| `restrict-reads.sh` | PreToolUse `Read` | Enforces the load-bearing "must not read" rules from each agent's read-list, keyed on the current-stage marker. |
+| `restrict-reads.sh` | PreToolUse `Read` | Enforces the load-bearing "must not read" rules from each agent's read-list, keyed on the payload `agent_type` (fallback: current-stage marker). |
+| `restrict-writes.sh` | PreToolUse `Write\|Edit` | Per-agent write confinement keyed on `agent_type` (fallback: marker). Confines the Handoff-Writer to `handoff.md` / `session-log.md`; extensible per-agent. |
 | `stop-after-handoff.sh` | Stop | Reminder only (does not block): nudges the orchestrator to auto-advance after a handoff commit. |
 | `preflight-check.sh` | standalone (run once at bootstrap) | Verifies `jq` + `git` (required) and `gh` (optional) are present. Dependency-free — no `jq`, no `set -e`. |
-| `validate-state.py` | standalone (session start + each slice boundary) | Deterministic check that pipeline bookkeeping is internally consistent. |
+| `validate-state.py` | registered `SubagentStop` hook + standalone (session start) | Deterministic check that pipeline bookkeeping is internally consistent. Registered on `SubagentStop` so it runs automatically after every subagent completes (covers each slice boundary without the orchestrator having to remember); also run standalone at session start. Its output surfaces on desync; it stays silent when state is consistent. |
 | `test-hooks.sh` | standalone (dev/CI) | Smoke test: pipes fixture JSON through each gate hook and asserts its deny/allow decision. |
 
-**All four PreToolUse gate hooks read their payload from STDIN** (`input=$(cat)`), NOT from
+**All five PreToolUse gate hooks read their payload from STDIN** (`input=$(cat)`), NOT from
 an environment variable, and parse it defensively (`jq … 2>/dev/null || true`) so malformed
 input degrades to permissive. This matters: Claude Code treats a hook exiting non-zero as a
 *non-blocking* error and lets the tool call through — i.e. a crashing hook **fails open**, so
@@ -227,12 +242,12 @@ a missing marker is an orchestrator bug, not a permission bug.
 >
 > Your job:
 > 1. Copy every file under the pipeline's `agents/` to `.claude/agents/` in the target project.
-> 2. Substitute per-project tokens per the "Per-project substitutions" table in `bootstrap/generate-claude-scaffolding.md` (only Bash allowlists vary — everything else stays verbatim).
+> 2. Substitute per-project tokens per the "Per-project substitutions" table in `bootstrap/generate-claude-scaffolding.md` (the Coder/Handoff-Writer Bash allowlists and the Browser-Verifier `mcp__BROWSER_MCP__*` token vary — everything else, including the reviewers' already-scoped read-only git Bash, stays verbatim).
 > 3. Write `.claude/settings.json` per the template in this file. Copy every hook script **verbatim** from the pipeline repo's `hooks/` directory into `.claude/hooks/` — do NOT re-type or re-derive them; `hooks/` is the single source of truth (same rule as `agents/`). Create an empty `.claude/.state/` directory (markers are created on demand by the orchestrator, not at bootstrap).
 > 4. Pin Bash allowlist entries in `settings.json` to match `tech-stack.md`. Delete unused entries — do not leave placeholders. Make all hook scripts executable (`chmod +x`). Then run `bash .claude/hooks/test-hooks.sh`; every deny/allow assertion must pass before proceeding (this confirms the copied gate hooks actually fire and didn't lose their stdin wiring in the copy).
 > 5. Copy `hooks/preflight-check.sh` to `.claude/hooks/preflight-check.sh`, make it executable, and run it once. It checks that `jq` and `git` (required by the gate hooks) and `gh` (optional, Stage-10 issue submission) are installed. If it exits non-zero (a required tool is missing), surface its output to the user in plain language and STOP — the hooks will faceplant otherwise. Do not proceed to stage 03 until required tools are present.
-> 6. Copy `hooks/validate-state.py` to `.claude/hooks/validate-state.py`, make it executable. It is a standalone (not a registered Claude Code hook) deterministic state-consistency checker the orchestrator runs at session-start and at each slice boundary; see `00-START-HERE.md`. No need to run it now (no slices exist yet).
-> 7. Copy the pipeline's `product-map/` directory verbatim into the target project root as `product-map/` (the `product-mapper` and `browser-verifier` read its schemas/prompts/governance at runtime). Skip only if the operator has confirmed the product dimension will never be used.
+> 6. Copy `hooks/validate-state.py` to `.claude/hooks/validate-state.py`, make it executable. It is registered as a `SubagentStop` hook in `settings.json` (so it runs automatically after every subagent completes — covering each slice boundary) AND is run standalone by the orchestrator at session-start; see `00-START-HERE.md`. No need to run it now (no slices exist yet).
+> 7. Copy the pipeline's `product-map/` directory verbatim into the target project root as `product-map/` (the `product-mapper` and `browser-verifier` read its schemas/prompts/governance at runtime, and run `product-map/validate-map.py` to validate records, evaluate the release gate, and check pattern approval). Skip only if the operator has confirmed the product dimension will never be used. `validate-map.py` needs Python 3 + PyYAML (`pip install pyyaml`); it uses `jsonschema` if present and falls back to a built-in validator otherwise. If the product dimension will be used, note this dependency to the operator.
 >
 > Do NOT re-derive agents from `pipeline/*.md`. The `agents/` directory is the source of truth.
 >
@@ -240,4 +255,4 @@ a missing marker is an orchestrator bug, not a permission bug.
 
 ## Stop condition
 
-`.claude/` exists in the target project with settings.json, all 16 agent files, and **8 hook scripts (executable)** — the 5 registered hooks (`require-step-spec.sh`, `require-plan.sh`, `no-bypass-hooks.sh`, `restrict-reads.sh`, `stop-after-handoff.sh`) plus the 3 standalones (`preflight-check.sh`, `validate-state.py`, `test-hooks.sh`) — all copied verbatim from the pipeline repo's `hooks/`, a `.state/` directory, and a final message to the user to start a fresh session so the bootstrapped `.claude/` is active for stage 03. `preflight-check.sh` has been run and reports all **required** tools (`jq`, `git`) present; `test-hooks.sh` has been run and all assertions pass; any missing required tool was surfaced and resolved before proceeding.
+`.claude/` exists in the target project with settings.json, all 16 agent files, and **9 hook scripts (executable)** — the 7 registered hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `restrict-reads.sh` on `PreToolUse`, `stop-after-handoff.sh` on `Stop`, and `validate-state.py` on `SubagentStop`) plus the 2 standalones (`preflight-check.sh`, `test-hooks.sh`) — all copied verbatim from the pipeline repo's `hooks/`, a `.state/` directory, and a final message to the user to start a fresh session so the bootstrapped `.claude/` is active for stage 03. `preflight-check.sh` has been run and reports all **required** tools (`jq`, `git`) present; `test-hooks.sh` has been run and all assertions pass; any missing required tool was surfaced and resolved before proceeding.

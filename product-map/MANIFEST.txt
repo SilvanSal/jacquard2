@@ -1,17 +1,10 @@
 README.md
+validate-map.py
 docs/architecture.md
 docs/pipeline.md
-examples/ergonomic_diff_example.yaml
-examples/qa_run_example.yaml
-examples/task_create_full_example.yaml
-examples/task_reminders_generation_packet.yaml
-governance/privacy_and_staleness_policy.yaml
-prompts/coding_agent_prompt.md
-prompts/evaluator_agent_prompt.md
-prompts/mapping_agent_prompt.md
-prompts/qa_agent_prompt.md
-qa/release_gate.yaml
-retrieval/retrieval_policy.yaml
+
+# Formal JSON Schemas (draft 2020-12, YAML-encoded). 00 is the object-type registry;
+# 01-21 each validate one record type. Validated by validate-map.py.
 schemas/00_core_object_model.yaml
 schemas/01_product_ontology.schema.yaml
 schemas/02_capture_profile.schema.yaml
@@ -33,4 +26,40 @@ schemas/17_qa_run.schema.yaml
 schemas/18_generation_context_packet.schema.yaml
 schemas/19_ergonomic_diff.schema.yaml
 schemas/20_governance_record.schema.yaml
-schemas/21_global_ux_contract.yaml
+schemas/21_global_ux_contract.schema.yaml
+
+# Worked example instances (the illustrative task-management slice). Each validates
+# against the schema of the same type; the two below are cross-record fixtures.
+examples/product_ontology_example.yaml
+examples/capture_profile_example.yaml
+examples/mapping_job_example.yaml
+examples/doc_source_example.yaml
+examples/page_map_example.yaml
+examples/layout_map_example.yaml
+examples/screenshot_map_example.yaml
+examples/dom_css_component_map_example.yaml
+examples/ui_element_example.yaml
+examples/ui_action_example.yaml
+examples/page_state_example.yaml
+examples/workflow_map_example.yaml
+examples/pattern_rule_example.yaml
+examples/docs_app_code_alignment_example.yaml
+examples/verification_assertion_example.yaml
+examples/test_environment_profile_example.yaml
+examples/qa_run_example.yaml
+examples/task_reminders_generation_packet.yaml
+examples/ergonomic_diff_example.yaml
+examples/governance_record_example.yaml
+examples/global_ux_contract_example.yaml
+examples/task_create_full_example.yaml
+
+# Policies (declarative inputs the validator and agents read)
+governance/privacy_and_staleness_policy.yaml
+retrieval/retrieval_policy.yaml
+qa/release_gate.yaml
+
+# Agent prompts
+prompts/mapping_agent_prompt.md
+prompts/coding_agent_prompt.md
+prompts/qa_agent_prompt.md
+prompts/evaluator_agent_prompt.md

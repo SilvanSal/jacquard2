@@ -1,63 +1,66 @@
-schema_type: "ui_element"
-schema_version: "0.3"
-
-element:
-  id: "element.tasks.create_button"
-  page_id: "page.tasks.list"
-  label:
-    de-DE: "Neue Aufgabe"
-    en-US: "New task"
-  role: "button"
-  hierarchy: "primary"
-  entity_scope: "task"
-  action_scope: "global_create"
-
-placement:
-  region_id: "region.page.header.primary_action_area"
-  layout_refs:
-    - "layout.page.tasks.list.profile.desktop_1440.project_admin.de_DE.light.v1"
-  visual_position:
-    viewport_area: "top_right"
-    relative_to: "page_title"
-  bbox_by_profile:
-    profile.desktop_1440.project_admin.de_DE.light:
-      x: 1230
-      y: 32
-      width: 178
-      height: 48
-
-anchors:
-  preferred:
-    data_testid: "create-task-button"
-  accessibility:
-    role: "button"
-    name: "Neue Aufgabe"
-  fallback:
-    text: "Neue Aufgabe"
-  avoid:
-    - raw_pixel_click_only
-    - nth_child_selector
-    - unstable_css_hash
-
-component_mapping:
-  component: "Button"
-  variant: "primary"
-  source_file: "apps/web/src/components/Button.tsx"
-  usage_file: "apps/web/src/features/tasks/TaskListPage.tsx"
-
-behavior:
-  on_activate: "action.tasks.open_create_task"
-  expected_result:
-    - "state.tasks.create.modal_open"
-
-ergonomic_contract:
-  allowed_regions:
-    - "region.page.header.primary_action_area"
-    - "region.empty_state.primary_action"
-  forbidden_regions:
-    - "region.app_shell.left_sidebar"
-    - "region.table.row_actions"
-    - "region.overflow_menu_when_high_frequency"
-  notes:
-    - "Global create action for standalone tasks."
-    - "Contextual task creation from protocol entries should use a separate inline action."
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE ui_element record.
+# A worked instance lives at examples/ui_element_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/09_ui_element.schema.json"
+title: ui_element
+description: "An interactive element: its label, role, anchors, component source, and ergonomic contract."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, element]
+properties:
+  schema_type: {const: ui_element}
+  schema_version: {type: string}
+  element:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      page_id: {type: string}
+      label: {$ref: "#/$defs/locale_map"}
+      role: {type: string}
+      hierarchy: {enum: [primary, secondary, tertiary]}
+      entity_scope: {type: string}
+      action_scope: {type: string}
+  placement:
+    type: object
+    additionalProperties: false
+    properties:
+      region_id: {type: string}
+      layout_refs: {type: array, items: {type: string}}
+      visual_position: {type: object}
+      bbox_by_profile:
+        type: object
+        additionalProperties: {type: object}
+  anchors:
+    type: object
+    properties:
+      preferred: {type: object}
+      accessibility: {type: object}
+      fallback: {type: object}
+      avoid: {type: array, items: {type: string}}
+  component_mapping:
+    type: object
+    properties:
+      component: {type: string}
+      variant: {type: string}
+      source_file: {type: string}
+      usage_file: {type: string}
+  behavior:
+    type: object
+    additionalProperties: false
+    properties:
+      on_activate: {type: string}
+      expected_result: {type: array, items: {type: string}}
+  ergonomic_contract:
+    type: object
+    additionalProperties: false
+    properties:
+      allowed_regions: {type: array, items: {type: string}}
+      forbidden_regions: {type: array, items: {type: string}}
+      notes: {type: array, items: {type: string}}
+$defs:
+  locale_map:
+    type: object
+    minProperties: 1
+    additionalProperties: {type: string}

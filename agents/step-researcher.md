@@ -62,8 +62,7 @@ Every read is a future-context cost. Shape the call before making it.
 **Hard rule:** do not re-quote tool output in your reasoning. The transcript already has it. Quote the fact you extracted + the source URL.
 
 ## Hard rules
-- **Sub-agent nesting cap: depth ≤ 1.** You may spawn at most one level of further subagents, only a read-only `Explore` for a single narrow look-up. Forbidden: spawning a Coder, spawning another Step-Researcher, any chain. If you need two levels, the slice is mis-scoped — raise to orchestrator.
-- Sub-agent return = the fact you extracted + its source, not the child's transcript.
+- **No sub-agent spawning.** This agent's frontmatter deliberately omits the `Agent` tool. Do every look-up yourself with `Grep` / `Glob` / `Read` and gather facts with `WebSearch` / `WebFetch`. If you feel you need to delegate, the slice is mis-scoped — raise to orchestrator.
 - Every API claim has a source URL; otherwise tagged `unverified`.
 - Pin versions (`requests==2.31.0`, not `requests`). If tech-stack.md doesn't pin, raise to orchestrator.
 - Cap knowledge.md at ~500 lines. If longer, you're summarizing the whole library.

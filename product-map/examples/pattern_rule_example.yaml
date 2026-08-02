@@ -1,0 +1,57 @@
+schema_type: "pattern_rule"
+schema_version: "0.3"
+
+pattern:
+  id: "pattern.list_page.global_create_action"
+  name: "Global create action on list page"
+  status: "approved"
+  confidence: "high"
+
+applies_to:
+  page_types: [list_page]
+  action_types: [global_create]
+
+rule:
+  primary_cta_region: "region.page.header.primary_action_area"
+  max_primary_ctas_per_page_context: 1
+  visibility: "visible_without_scrolling_if_user_has_permission"
+  empty_state_duplicate_allowed: true
+  empty_state_duplicate_condition: "only when list is empty and same action is also the natural next step"
+
+forbidden:
+  - "Do not place high-frequency global creation only inside overflow."
+  - "Do not place global create actions in row action menus."
+  - "Do not place workflow submit actions in sidebar navigation."
+
+examples:
+  good:
+    - workflow_id: "workflow.tasks.create_task"
+      page_id: "page.tasks.list"
+      element_id: "element.tasks.create_button"
+  bad:
+    - "Primary create button hidden behind filter menu."
+
+verification:
+  assertions:
+    - "exactly_one_page_level_primary_cta"
+    - "primary_cta_region_matches"
+    - "primary_cta_visible_without_scroll"
+
+agent_usage:
+  include_when:
+    - "feature adds global create action"
+    - "feature modifies list page header"
+    - "feature adds page-level CTA"
+  severity_if_violated: "error"
+
+required_pattern_rules:
+  - "pattern.list_page.global_create_action"
+  - "pattern.form.footer_save_cancel"
+  - "pattern.contextual_action.near_source_entity"
+  - "pattern.sidebar.navigation_only"
+  - "pattern.destructive_action.confirmation_required"
+  - "pattern.empty_state.primary_next_action"
+  - "pattern.bulk_actions.visible_after_selection"
+  - "pattern.responsive.primary_action_discoverable"
+  - "pattern.protocol_entry.inline_follow_up_action"
+  - "pattern.settings.explicit_section_save"

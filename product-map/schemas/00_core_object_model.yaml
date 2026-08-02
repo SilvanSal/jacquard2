@@ -1,3 +1,7 @@
+# REGISTRY / manifest — NOT a per-record JSON Schema. This lists the 21 object types
+# and the id/relationship conventions. Each type's enforceable shape lives in its own
+# NN_<type>.schema.yaml (formal JSON Schema); validate-map.py keys records to schemas by
+# each schema's `title`. Keep `core_object_types` below in sync with the schema files.
 schema_version: "0.3"
 system_name: "UX Intelligence Map"
 
@@ -22,6 +26,7 @@ core_object_types:
   - generation_context_packet
   - ergonomic_diff
   - governance_record
+  - global_ux_contract
 
 id_conventions:
   page: "page.{domain}.{name}"

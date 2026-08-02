@@ -1,51 +1,68 @@
-schema_type: "mapping_job"
-schema_version: "0.3"
-
-mapping_job:
-  id: "job.product.full_ux_map.v1"
-  purpose: "Map the product docs, workflows, live pages, layout, DOM/CSS, screenshots, source code, and ergonomic patterns."
-  status: "planned | running | complete | failed"
-
-inputs:
-  docs:
-    base_url: "https://docs.example.com"
-    crawl_scope: "all_public_docs"
-    languages: [de-DE]
-  app:
-    base_url: "https://app.example.com"
-    environment: "staging"
-    login_required: true
-  codebase:
-    repo: "app-web"
-    branch: "main"
-    framework: "unknown | nextjs | react-router | remix | other"
-  design_system:
-    source: "codebase | figma | claude_design | none"
-    required: true
-
-capture_profiles:
-  - "profile.desktop_1440.project_admin.de_DE.light"
-  - "profile.mobile_390.project_admin.de_DE.light"
-  - "profile.desktop_1440.project_member.de_DE.light"
-
-phases:
-  - id: "crawl_docs"
-    outputs: [doc_sources, workflow_candidates, entity_mentions, ui_label_mentions, docs_step_sequences]
-  - id: "route_discovery"
-    outputs: [route_candidates, page_candidates, doc_to_route_matches]
-  - id: "browser_observation"
-    for_each: [page_candidate, capture_profile]
-    captures: [screenshot, full_page_screenshot, accessibility_tree, dom_snapshot, computed_layout, computed_style_subset, console_logs, network_metadata]
-  - id: "workflow_execution"
-    for_each: [workflow_candidate]
-    actions: [navigate, click, fill, submit, observe_result]
-    outputs: [workflow_trace, state_sequence, screenshots_per_step, dom_assertions, success_or_failure]
-  - id: "code_mapping"
-    outputs: [route_to_file_map, component_tree, style_sources, design_token_usage, test_file_candidates]
-  - id: "schema_generation"
-    outputs: [page_maps, layout_maps, screenshot_maps, dom_css_component_maps, ui_elements, ui_actions, workflow_maps, pattern_rules]
-  - id: "alignment_audit"
-    outputs: [docs_app_mismatches, docs_code_mismatches, terminology_mismatches, ergonomic_risks]
-  - id: "human_review"
-    reviewers: [product, design, engineering]
-    outputs: [approved_registry, rejected_records, followup_tickets]
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE mapping_job
+# record. A worked instance lives at examples/mapping_job_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/03_mapping_job.schema.json"
+title: mapping_job
+description: "A single run that maps a product's docs, app, and code into the schemas."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, mapping_job, inputs]
+properties:
+  schema_type: {const: mapping_job}
+  schema_version: {type: string}
+  mapping_job:
+    type: object
+    additionalProperties: false
+    required: [id, status]
+    properties:
+      id: {type: string, minLength: 1}
+      purpose: {type: string}
+      status: {enum: [planned, running, complete, failed]}
+  inputs:
+    type: object
+    additionalProperties: false
+    properties:
+      docs:
+        type: object
+        additionalProperties: false
+        properties:
+          base_url: {type: string}
+          crawl_scope: {type: string}
+          languages: {type: array, items: {type: string}}
+      app:
+        type: object
+        additionalProperties: false
+        properties:
+          base_url: {type: string}
+          environment: {type: string}
+          login_required: {type: boolean}
+      codebase:
+        type: object
+        additionalProperties: false
+        properties:
+          repo: {type: string}
+          branch: {type: string}
+          framework: {type: string}
+      design_system:
+        type: object
+        additionalProperties: false
+        properties:
+          source: {enum: [codebase, figma, claude_design, none]}
+          required: {type: boolean}
+  capture_profiles:
+    type: array
+    items: {type: string}
+  phases:
+    type: array
+    items:
+      type: object
+      required: [id]
+      # Phases are heterogeneous (each phase declares whichever of these it uses);
+      # constrain the id but allow the phase-specific output/action lists to vary.
+      properties:
+        id: {type: string, minLength: 1}
+        outputs: {type: array, items: {type: string}}
+        for_each: {type: array, items: {type: string}}
+        captures: {type: array, items: {type: string}}
+        actions: {type: array, items: {type: string}}
+        reviewers: {type: array, items: {type: string}}

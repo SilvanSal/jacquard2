@@ -46,17 +46,33 @@ interpretation, no steering questions. If the feedback bundles several changes, 
    If the operator already has a product map from their own tooling, tell them to drop it in
    `input/product/` and the mapper will normalize it instead of crawling from scratch.
 
-### 01.2 — Ingestion (per confirmed scope; independent subagents, may run in parallel)
-Dispatch only the dimensions scope turned on. These are isolated fresh-context subagents, so
-running domain and code mappers in parallel (fork-join, same pattern as Stage 08) is safe:
+### 01.2 — Ingestion (per confirmed scope; fresh-context subagents, partly parallel)
+Dispatch only the dimensions scope turned on. Read-isolation is safe under parallel dispatch
+because `restrict-reads.sh` keys each read off the **`agent_type`** in the hook payload (the
+mapper's own identity, per call) — not off the shared `.claude/.state/current-stage` marker, which
+would be last-write-wins and check each mapper against the wrong deny-map. Still write the marker
+before each dispatch (fallback for older Claude Code); it just is not the thing that makes the
+fan-out correct.
+
+**Dispatch order — one real data dependency:** the **Product-Mapper reads `specs/context-map.md`**
+to link mapped pages/components back to real source files, so it must NOT start before the
+Context-Mapper has produced it. Therefore:
+- **Code** and **Domain** have no dependency on each other → run them in parallel (fork-join, same
+  pattern as Stage 08).
+- **Product** runs **after** the Context-Mapper returns (when `code` depth > `none`). If `code` is
+  `none`, there is no code map to wait for and the Product-Mapper links what source it can.
+
+Dispatch bullets:
 - **Code** (`code` depth > `none`): write marker `context-mapper`; dispatch. → `context-map.md`
   + triad. Greenfield → lighter map + `_TBD_` tech-stack.
-- **Domain** (`domain` depth > `none`): write marker `domain-context-mapper`; dispatch. It resolves
-  sources via the adapter registry (`bootstrap/domain-source-adapters.md`) or the `input/` dump. → `domain-context.md`.
-- **Product** (`product: needed`): write marker `product-mapper`; dispatch. It maps the product's
-  docs/pages/workflows/patterns via the `product-map/` module → `specs/product-map.md` +
-  `specs/product-map/**`, or normalizes an operator-provided map from `input/product/**`. Its
-  pattern rules + verification assertions feed Stage 03 and end-of-feature UI verification.
+- **Domain** (`domain` depth > `none`): write marker `domain-context-mapper`; dispatch (parallel
+  with Code). It resolves sources via the adapter registry (`bootstrap/domain-source-adapters.md`)
+  or the `input/` dump. → `domain-context.md`.
+- **Product** (`product: needed`): **after `context-map.md` exists** (or immediately if `code:none`),
+  write marker `product-mapper`; dispatch. It maps the product's docs/pages/workflows/patterns via
+  the `product-map/` module → `specs/product-map.md` + `specs/product-map/**`, or normalizes an
+  operator-provided map from `input/product/**`. Its pattern rules + verification assertions feed
+  Stage 03 and end-of-feature UI verification.
 
 Await all dispatched mappers' Done signals before advancing.
 

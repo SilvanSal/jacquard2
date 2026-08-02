@@ -1,89 +1,76 @@
-schema_type: "workflow_map"
-schema_version: "0.3"
-
-workflow:
-  id: "workflow.tasks.create_task"
-  name: "Aufgabe erstellen"
-  workflow_type: "create"
-  status: "observed | approved | deprecated"
-  approved_for_agent_use: true
-
-intent:
-  user_goal: "Create a task inside a project."
-  user_value: "Track follow-up work and responsibilities."
-  primary_entity: "task"
-  related_entities: [project, responsible_person, protocol_entry]
-
-source_docs:
-  - "doc.tasks.create_task"
-
-entry_points:
-  - id: "entry.tasks.list.global_create"
-    type: "global"
-    page_id: "page.tasks.list"
-    action_id: "action.tasks.open_create_task"
-    recommended_for: [standalone_task_creation]
-  - id: "entry.protocol_entry.contextual_task"
-    type: "contextual"
-    page_id: "page.protocol.detail"
-    action_id: "action.protocol_entry.create_task"
-    recommended_for: [follow_up_from_protocol_entry]
-
-sequence:
-  - step_id: "step.open_tasks"
-    page_id: "page.project.workspace"
-    user_intent: "Move to the task area."
-    action:
-      element_id: "element.nav.tasks"
-      event: "click"
-    expected_result:
-      page_id: "page.tasks.list"
-  - step_id: "step.open_create_form"
-    page_id: "page.tasks.list"
-    user_intent: "Start creating a task."
-    action:
-      element_id: "element.tasks.create_button"
-      event: "click"
-    expected_result:
-      state_id: "state.tasks.create.modal_open"
-  - step_id: "step.fill_form"
-    state_id: "state.tasks.create.modal_open"
-    user_intent: "Provide task information."
-    required_fields: ["field.task.title"]
-    optional_fields: ["field.task.description", "field.task.assignee", "field.task.due_date"]
-  - step_id: "step.save_task"
-    state_id: "state.tasks.create.modal_open"
-    user_intent: "Confirm creation."
-    action:
-      element_id: "element.tasks.save_button"
-      event: "click"
-    expected_result:
-      - "modal closes"
-      - "task appears in list"
-      - "success feedback appears"
-
-failure_paths:
-  - id: "failure.missing_title"
-    trigger: "save_without_required_title"
-    expected_feedback: ["inline validation near title field"]
-    forbidden_feedback: ["silent failure", "generic toast only"]
-  - id: "failure.permission_denied"
-    trigger: "user_lacks_create_permission"
-    expected_feedback: ["create action hidden or disabled with explanation"]
-    forbidden_feedback: ["visible CTA that fails after click"]
-
-linked_pages:
-  - "page.project.workspace"
-  - "page.tasks.list"
-  - "page.protocol.detail"
-linked_states:
-  - "state.tasks.create.modal_open"
-linked_patterns:
-  - "pattern.list_page.global_create_action"
-  - "pattern.form.footer_save_cancel"
-  - "pattern.contextual_action.near_source_entity"
-
-verification_assertions:
-  - "assert.workflow.tasks.create_task.happy_path"
-  - "assert.form.tasks.title_required"
-  - "assert.layout.tasks.create_button_in_primary_action_area"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE workflow_map record.
+# A worked instance lives at examples/workflow_map_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/12_workflow_map.schema.json"
+title: workflow_map
+description: "A user workflow: intent, entry points, ordered step sequence, failure paths, and linked records."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, workflow]
+properties:
+  schema_type: {const: workflow_map}
+  schema_version: {type: string}
+  workflow:
+    type: object
+    additionalProperties: false
+    required: [id, status]
+    properties:
+      id: {type: string, minLength: 1}
+      name: {type: string}
+      workflow_type: {type: string}
+      status: {enum: [observed, approved, deprecated]}
+      approved_for_agent_use: {type: boolean}
+  intent:
+    type: object
+    additionalProperties: false
+    properties:
+      user_goal: {type: string}
+      user_value: {type: string}
+      primary_entity: {type: string}
+      related_entities: {type: array, items: {type: string}}
+  source_docs: {type: array, items: {type: string}}
+  entry_points:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string}
+        type: {type: string}
+        page_id: {type: string}
+        action_id: {type: string}
+        recommended_for: {type: array, items: {type: string}}
+  sequence:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      # Steps are heterogeneous (navigation vs form-fill vs save); require a step_id
+      # and allow either an object OR a list for expected_result.
+      required: [step_id]
+      properties:
+        step_id: {type: string, minLength: 1}
+        page_id: {type: string}
+        state_id: {type: string}
+        user_intent: {type: string}
+        action: {type: object}
+        expected_result:
+          type: [object, array]
+        required_fields: {type: array, items: {type: string}}
+        optional_fields: {type: array, items: {type: string}}
+  failure_paths:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string}
+        trigger: {type: string}
+        expected_feedback: {type: array, items: {type: string}}
+        forbidden_feedback: {type: array, items: {type: string}}
+  linked_pages: {type: array, items: {type: string}}
+  linked_states: {type: array, items: {type: string}}
+  linked_patterns: {type: array, items: {type: string}}
+  verification_assertions: {type: array, items: {type: string}}

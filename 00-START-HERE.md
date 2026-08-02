@@ -96,11 +96,24 @@ option/entry in full; **(3)** you record answers back into the artifact; **(4)**
 the subagent in incorporate-answers mode (fresh context, reads the answered artifact). This is the
 mechanism behind Stage 02's assumption-elicitation loop and any Stage-03 fidelity clarification.
 
-Before each subagent dispatch, `Write(.claude/.state/current-stage)` with the agent's role slug
-(`scope-assessor`, `context-mapper`, `domain-context-mapper`, `product-mapper`, `schema-drafter`,
+**Dispatch every subagent explicitly by its frontmatter `name`** — via the `Agent` tool
+(`subagent_type: "<name>"`) or an `@<name>` mention — never by describing the role in prose and
+hoping auto-delegation picks the right one. Explicit dispatch is what makes the stage sequence
+deterministic; auto-delegation by description is not guaranteed to select the intended agent.
+
+`restrict-reads.sh` enforces each subagent's read-list off the **`agent_type`** field Claude Code
+puts in the hook payload when a tool call fires inside a subagent — i.e. off the agent's own
+identity, per call. That is race-free under the parallel Stage-01 mapper fan-out and cannot be
+silently switched off by a forgotten marker write. As a fallback (older Claude Code, or a genuine
+main-thread read) the hook reads the `.claude/.state/current-stage` marker, so **still**
+`Write(.claude/.state/current-stage)` before each dispatch with the agent's role slug, one of:
+`scope-assessor`, `context-mapper`, `domain-context-mapper`, `product-mapper`, `schema-drafter`,
 `spec-author`, `phase-planner`, `walking-skeleton`, `slice-planner`, `step-researcher`, `coder`,
-`reviewer`, `system-verifier`, `handoff-writer`, `pipeline-critic`). During slice execution also write
-`active-slice`. `restrict-reads.sh` reads these markers.
+`reviewer` (shared by both Stage-08 reviewers), `browser-verifier`, `system-verifier`,
+`handoff-writer`, `pipeline-critic` (or `orchestrator` for your own reads). This marker also drives
+the `walking-skeleton` write-gate in `require-plan.sh`/`require-step-spec.sh` and is checked by
+`validate-state.py`, so keep this vocabulary in sync with that file's `ROLE_SLUGS`. During slice
+execution also write `active-slice` (in `S0N` form).
 
 ## Operator-facing behavior
 

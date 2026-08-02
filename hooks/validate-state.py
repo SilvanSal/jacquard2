@@ -23,12 +23,22 @@ from __future__ import annotations
 import argparse, os, re, sys
 from pathlib import Path
 
+# Canonical current-stage marker vocabulary. This must be the UNION of two things
+# so the marker check never spuriously warns (F8 — the slug vocabulary used to
+# drift across 00-START-HERE.md, this file, and the hook):
+#   1. every agent's frontmatter `name` (what Claude Code puts in `agent_type` and
+#      what restrict-reads.sh now keys off), AND
+#   2. the coordination aliases the orchestrator may write to the marker that are
+#      NOT agent names: `walking-skeleton` (Stage 04.7 gate), `reviewer` (the single
+#      shared slug written for the two parallel Stage-08 reviewers), `orchestrator`.
+# Keep this set in sync with 00-START-HERE.md § "Before each subagent dispatch".
 ROLE_SLUGS = {
     "scope-assessor", "context-mapper", "domain-context-mapper", "product-mapper",
     "schema-drafter", "spec-author",
     "phase-planner", "walking-skeleton", "slice-planner",
     "step-researcher", "coder",
-    "code-reviewer", "security-reviewer", "browser-verifier", "system-verifier",
+    "code-reviewer", "security-reviewer", "reviewer",
+    "browser-verifier", "system-verifier",
     "handoff-writer", "pipeline-critic", "orchestrator",
 }
 

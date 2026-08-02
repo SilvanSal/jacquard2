@@ -1,55 +1,54 @@
-schema_type: "test_environment_profile"
-schema_version: "0.3"
-
-test_environment:
-  id: "env_profile.isolated_staging_company.v1"
-  name: "Isolated staging company"
-  purpose: "Allow autonomous QA agents to create, edit, and delete data without polluting shared staging."
-
-environment:
-  base_url: "https://staging.example.com"
-  tenant_strategy: "leased_isolated_company"
-  reset_policy: "destroy_after_run | reset_snapshot_after_run"
-  parallel_safe: true
-
-seed_data:
-  profile_id: "seed.project_with_protocols_tasks_participants.v1"
-  includes:
-    - project
-    - protocol_series
-    - protocols
-    - protocol_entries
-    - tasks
-    - participants
-    - documents
-  deterministic_ids: true
-  realistic_data: true
-  pii_free: true
-
-users:
-  - role: "project_admin"
-    email_alias: "qa+admin-{run_id}@example.test"
-    permissions:
-      - can_create_tasks
-      - can_create_protocols
-      - can_manage_project
-  - role: "project_member"
-    email_alias: "qa+member-{run_id}@example.test"
-  - role: "external_participant"
-    email_alias: "qa+external-{run_id}@example.test"
-
-safety:
-  allowed_write_actions:
-    - create_task
-    - edit_task
-    - create_protocol
-    - upload_test_document
-  forbidden_write_actions:
-    - send_real_email
-    - invite_real_external_user
-    - delete_customer_data
-    - modify_billing
-  human_approval_required_for:
-    - destructive_actions
-    - external_notifications
-    - permission_changes
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE test_environment_profile
+# record. A worked instance lives at examples/test_environment_profile_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/16_test_environment_profile.schema.json"
+title: test_environment_profile
+description: "An isolated, seeded staging environment QA agents may write to safely."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, test_environment]
+properties:
+  schema_type: {const: test_environment_profile}
+  schema_version: {type: string}
+  test_environment:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      name: {type: string}
+      purpose: {type: string}
+  environment:
+    type: object
+    additionalProperties: false
+    properties:
+      base_url: {type: string}
+      tenant_strategy: {type: string}
+      reset_policy: {type: string}
+      parallel_safe: {type: boolean}
+  seed_data:
+    type: object
+    additionalProperties: false
+    properties:
+      profile_id: {type: string}
+      includes: {type: array, items: {type: string}}
+      deterministic_ids: {type: boolean}
+      realistic_data: {type: boolean}
+      pii_free: {type: boolean}
+  users:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {type: string}
+        email_alias: {type: string}
+        permissions: {type: array, items: {type: string}}
+  safety:
+    type: object
+    additionalProperties: false
+    properties:
+      allowed_write_actions: {type: array, items: {type: string}}
+      forbidden_write_actions: {type: array, items: {type: string}}
+      human_approval_required_for: {type: array, items: {type: string}}

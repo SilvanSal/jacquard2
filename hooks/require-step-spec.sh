@@ -8,6 +8,29 @@ set -euo pipefail
 input=$(cat)
 path=$(jq -r '.tool_input.file_path // empty' <<< "$input" 2>/dev/null || true)
 
+# F3 (fail CLOSED for a safety-critical gate). This gate stops application code
+# from being written before its slice has a step-spec. If jq can't give us the
+# path we must NOT fall open. First try to recover the path from the raw payload;
+# if we still can't determine the write target, deny — a code-gate that can't see
+# what's being written refuses rather than waves it through.
+if [[ -z "$path" && -n "$input" ]]; then
+  # `|| true`: a no-match grep exits non-zero, which under `set -e`/pipefail would
+  # crash the hook (exit 1). A crash is treated as non-blocking by Claude Code — it
+  # would fail OPEN, defeating the point of this gate. Keep the pipeline non-fatal so
+  # we reach the explicit deny below.
+  path=$(printf '%s' "$input" | grep -oE '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/' || true)
+fi
+if [[ -z "$path" ]]; then
+  jq -n '{
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: "require-step-spec: could not determine the write target from the tool payload; refusing to fall open. Retry the write, or check that jq is installed (preflight-check.sh)."
+    }
+  }' 2>/dev/null || printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"require-step-spec: indeterminate write target; failing closed."}}'
+  exit 0
+fi
+
 # Always allow writes inside specs/, .claude/, input/, spikes/, or the triad root files.
 case "$path" in
   specs/*|*/specs/*) exit 0 ;;

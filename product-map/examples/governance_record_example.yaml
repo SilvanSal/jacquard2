@@ -1,0 +1,42 @@
+schema_type: "governance_record"
+schema_version: "0.3"
+
+governance:
+  object_id: "workflow.tasks.create_task"
+  object_type: "workflow_map"
+
+ownership:
+  product_owner: null
+  design_owner: null
+  engineering_owner: null
+
+lifecycle:
+  created_at: null
+  last_observed_at: null
+  last_human_reviewed_at: null
+  expires_at: null
+  stale_after_days: 90
+
+review:
+  status: "approved"
+  approval_required_for_agent_generation: true
+  allowed_for_agent_use_when:
+    - human_reviewed
+    - approved
+  draft_usage_allowed: true
+  draft_usage_condition: "Agent must label context as unverified."
+
+reobserve_when:
+  - route_changed
+  - component_changed
+  - design_system_updated
+  - docs_updated
+  - major_release
+  - permission_model_changed
+  - after_90_days
+
+privacy:
+  pii_policy: "redact_before_storage"
+  screenshot_policy: "store_redacted_or_internal_only"
+  dom_policy: "redact_user_content"
+  network_policy: "metadata_only"

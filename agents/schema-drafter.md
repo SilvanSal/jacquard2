@@ -11,7 +11,8 @@ model: opus
 1. `specs/feedback-brief.md`
 2. `specs/context-map.md` (code context — if scope produced one)
 3. `specs/domain-context.md` (domain/business context — if scope produced one)
-4. `specs/product-map.md` (only if the operator supplied an external product map into `input/`)
+4. `specs/product-map.md` (product/UI context — if scope produced one, **regardless of whether the
+   `product-mapper` built it by mapping the app or normalized an operator-supplied map**)
 5. `specs/constitution.md`
 6. On re-dispatch: `specs/[feature]/assumptions.md` (now with the operator's recorded answers)
    and the current `specs/[feature]/schema.md`.

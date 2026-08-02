@@ -1,0 +1,13 @@
+# The hook scripts are executed by bash / python on the target machine (often Linux).
+# A CRLF line ending puts a literal \r into the shebang and every command, which breaks
+# `#!/usr/bin/env bash` and mangles string comparisons. Force these to check out LF on
+# every platform, regardless of the user's core.autocrlf setting.
+*.sh   text eol=lf
+*.py   text eol=lf
+
+# Deterministic, LF-normalized diffs for the pipeline's text artifacts.
+*.md   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.json text eol=lf
+*.txt  text eol=lf

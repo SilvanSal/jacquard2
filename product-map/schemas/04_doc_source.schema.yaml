@@ -1,45 +1,70 @@
-schema_type: "doc_source"
-schema_version: "0.3"
-
-doc_source:
-  id: "doc.tasks.create_task"
-  url: "https://docs.example.com/aufgabenmanagment/aufgaben-erstellen"
-  title: "Aufgaben erstellen"
-  language: "de-DE"
-  source_type: "support_doc"
-  crawl_status: "parsed"
-
-content_model:
-  entities_mentioned: [task, project, responsible_person]
-  ui_labels_mentioned:
-    - label: "Aufgaben"
-      likely_type: "navigation_item"
-    - label: "Neue Aufgabe"
-      likely_type: "button"
-    - label: "Speichern"
-      likely_type: "button"
-  extracted_workflows:
-    - workflow_id: "workflow.tasks.create_task"
-      confidence: "high"
-      steps:
-        - step: 1
-          instruction: "Open Aufgaben."
-          ui_label: "Aufgaben"
-        - step: 2
-          instruction: "Click Neue Aufgabe."
-          ui_label: "Neue Aufgabe"
-        - step: 3
-          instruction: "Enter task information."
-        - step: 4
-          instruction: "Save."
-          ui_label: "Speichern"
-
-freshness:
-  crawled_at: null
-  doc_last_modified_at: null
-  stale_after_days: 90
-
-alignment:
-  linked_pages: ["page.tasks.list"]
-  linked_workflows: ["workflow.tasks.create_task"]
-  alignment_status: "unknown | match | partial_match | mismatch"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE doc_source
+# record. A worked instance lives at examples/doc_source_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/04_doc_source.schema.json"
+title: doc_source
+description: "A documentation page that describes product workflows/labels, and what was extracted from it."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, doc_source]
+properties:
+  schema_type: {const: doc_source}
+  schema_version: {type: string}
+  doc_source:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      url: {type: string}
+      title: {type: string}
+      language: {type: string}
+      source_type: {type: string}
+      crawl_status: {type: string}
+  content_model:
+    type: object
+    additionalProperties: false
+    properties:
+      entities_mentioned: {type: array, items: {type: string}}
+      ui_labels_mentioned:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [label]
+          properties:
+            label: {type: string}
+            likely_type: {type: string}
+      extracted_workflows:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [workflow_id]
+          properties:
+            workflow_id: {type: string}
+            confidence: {enum: [high, medium, low]}
+            steps:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [step]
+                properties:
+                  step: {type: integer}
+                  instruction: {type: string}
+                  ui_label: {type: string}
+  freshness:
+    type: object
+    additionalProperties: false
+    properties:
+      crawled_at: {type: [string, "null"]}
+      doc_last_modified_at: {type: [string, "null"]}
+      stale_after_days: {type: integer, minimum: 0}
+  alignment:
+    type: object
+    additionalProperties: false
+    properties:
+      linked_pages: {type: array, items: {type: string}}
+      linked_workflows: {type: array, items: {type: string}}
+      alignment_status: {enum: [unknown, match, partial_match, mismatch]}

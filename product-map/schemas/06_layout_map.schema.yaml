@@ -1,77 +1,82 @@
-schema_type: "layout_map"
-schema_version: "0.3"
-
-layout:
-  id: "layout.page.tasks.list.profile.desktop_1440.project_admin.de_DE.light.v1"
-  page_id: "page.tasks.list"
-  state_id: "state.tasks.list.populated"
-  capture_profile_id: "profile.desktop_1440.project_admin.de_DE.light"
-  screenshot_id: "shot.page.tasks.list.desktop_1440.populated.v1"
-  captured_at: null
-
-coordinate_system:
-  unit: "css_px"
-  origin: "viewport_top_left"
-  viewport: {width: 1440, height: 900}
-  scroll: {x: 0, y: 0}
-  normalized_coordinates_available: true
-
-macro_regions:
-  - region_id: "region.app_shell.left_sidebar"
-    semantic_role: "primary_navigation"
-    bbox: {x: 0, y: 0, width: 260, height: 900}
-    normalized_bbox: {x: 0, y: 0, width: 0.1806, height: 1}
-    css_layout:
-      position: "fixed | sticky | static"
-      display: "flex"
-      flex_direction: "column"
-      z_index: 20
-    allowed_content: [navigation_items]
-    forbidden_content: [workflow_primary_cta, form_submit_action]
-  - region_id: "region.app_shell.main"
-    semantic_role: "main_work_area"
-    bbox: {x: 260, y: 0, width: 1180, height: 900}
-  - region_id: "region.page.header"
-    semantic_role: "page_identity_and_actions"
-    bbox: {x: 292, y: 24, width: 1116, height: 72}
-    contains:
-      - "region.page.header.title_area"
-      - "region.page.header.secondary_action_area"
-      - "region.page.header.primary_action_area"
-  - region_id: "region.page.header.primary_action_area"
-    semantic_role: "global_primary_cta_slot"
-    bbox: {x: 1230, y: 32, width: 178, height: 48}
-    visual_position:
-      viewport_area: "top_right"
-      relative_to: "region.page.header"
-    capacity:
-      max_primary_actions: 1
-      current_primary_actions: ["element.tasks.create_button"]
-      primary_slots_remaining: 0
-  - region_id: "region.list.toolbar"
-    semantic_role: "search_filter_sort_bulk_actions"
-    bbox: {x: 292, y: 112, width: 1116, height: 56}
-    allowed_content: [search, filter, sort, view_toggle, bulk_actions_after_selection]
-    forbidden_content: [high_frequency_global_create_if_header_exists]
-  - region_id: "region.content.entity_list"
-    semantic_role: "task_list_or_table"
-    bbox: {x: 292, y: 184, width: 1116, height: 644}
-
-responsive_behavior:
-  desktop:
-    layout_pattern: "left_sidebar_plus_main_content"
-  tablet:
-    layout_pattern: "collapsed_sidebar_plus_main_content"
-  mobile:
-    layout_pattern: "mobile_navigation_plus_stacked_content"
-  important_changes:
-    - breakpoint: "mobile"
-      change: "table may become cards"
-    - breakpoint: "mobile"
-      change: "page header actions may collapse into overflow, but primary action must remain discoverable"
-
-measurement_confidence:
-  confidence: "high"
-  caveats:
-    - "Valid only for listed capture profile."
-    - "May change with locale, data density, permissions, or responsive breakpoints."
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE layout_map record.
+# A worked instance lives at examples/layout_map_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/06_layout_map.schema.json"
+title: layout_map
+description: "Geometry of a page's regions under one capture profile + state (bounding boxes, responsive behavior)."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, layout, macro_regions]
+properties:
+  schema_type: {const: layout_map}
+  schema_version: {type: string}
+  layout:
+    type: object
+    additionalProperties: false
+    required: [id, page_id]
+    properties:
+      id: {type: string, minLength: 1}
+      page_id: {type: string}
+      state_id: {type: string}
+      capture_profile_id: {type: string}
+      screenshot_id: {type: string}
+      captured_at: {type: [string, "null"]}
+  coordinate_system:
+    type: object
+    additionalProperties: false
+    properties:
+      unit: {type: string}
+      origin: {type: string}
+      viewport: {$ref: "#/$defs/wh"}
+      scroll:
+        type: object
+        properties: {x: {type: number}, y: {type: number}}
+      normalized_coordinates_available: {type: boolean}
+  macro_regions:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      # Regions are heterogeneous (some carry capacity/containment/css); require the
+      # id + bbox and allow region-specific extras.
+      required: [region_id, bbox]
+      properties:
+        region_id: {type: string, minLength: 1}
+        semantic_role: {type: string}
+        bbox: {$ref: "#/$defs/bbox_obj"}
+        normalized_bbox: {type: object}
+        css_layout: {type: object}
+        allowed_content: {type: array, items: {type: string}}
+        forbidden_content: {type: array, items: {type: string}}
+        contains: {type: array, items: {type: string}}
+        visual_position: {type: object}
+        capacity: {type: object}
+  responsive_behavior:
+    type: object
+    properties:
+      important_changes:
+        type: array
+        items:
+          type: object
+          properties:
+            breakpoint: {type: string}
+            change: {type: string}
+  measurement_confidence:
+    type: object
+    additionalProperties: false
+    properties:
+      confidence: {enum: [high, medium, low]}
+      caveats: {type: array, items: {type: string}}
+$defs:
+  wh:
+    type: object
+    properties: {width: {type: number}, height: {type: number}}
+  bbox_obj:
+    description: "Bounding box as an object of css-px numbers."
+    type: object
+    required: [x, y, width, height]
+    properties:
+      x: {type: number}
+      y: {type: number}
+      width: {type: number}
+      height: {type: number}

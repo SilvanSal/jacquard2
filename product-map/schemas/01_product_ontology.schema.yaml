@@ -1,67 +1,48 @@
-schema_type: "product_ontology"
-schema_version: "0.3"
-
-product:
-  id: "product"
-  name: "the product"
-  default_locale: "de-DE"
-  supported_locales:
-    - de-DE
-    - en-US
-
-entities:
-  - id: "project"
-    labels:
-      de-DE: "Projekt"
-      en-US: "Project"
-    description: "Container for protocols, tasks, documents, participants, and settings."
-  - id: "protocol_series"
-    labels:
-      de-DE: "Besprechungsreihe"
-      en-US: "Meeting series"
-  - id: "protocol"
-    labels:
-      de-DE: "Protokoll"
-      en-US: "Protocol"
-  - id: "protocol_topic"
-    labels:
-      de-DE: "Thema"
-      en-US: "Topic"
-  - id: "protocol_entry"
-    labels:
-      de-DE: "Eintrag"
-      en-US: "Entry"
-  - id: "task"
-    labels:
-      de-DE: "Aufgabe"
-      en-US: "Task"
-  - id: "responsible_person"
-    labels:
-      de-DE: "Verantwortlicher"
-      en-US: "Responsible person"
-  - id: "participant"
-    labels:
-      de-DE: "Beteiligter"
-      en-US: "Participant"
-
-canonical_actions:
-  create:
-    de-DE: "Erstellen"
-    en-US: "Create"
-  save:
-    de-DE: "Speichern"
-    en-US: "Save"
-  cancel:
-    de-DE: "Abbrechen"
-    en-US: "Cancel"
-  delete:
-    de-DE: "Löschen"
-    en-US: "Delete"
-  edit:
-    de-DE: "Bearbeiten"
-    en-US: "Edit"
-
-label_patterns:
-  global_create:
-    de-DE: "Neue {entity}"
-    en-US: "New {entity}"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE product_ontology
+# record. A worked instance lives at examples/product_ontology_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/01_product_ontology.schema.json"
+title: product_ontology
+description: >-
+  The product's identity, entities, canonical action verbs, and label patterns.
+  One per product; the root of the UX Intelligence Map.
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, product, entities]
+properties:
+  schema_type: {const: product_ontology}
+  schema_version: {type: string}
+  product:
+    type: object
+    additionalProperties: false
+    required: [id, name]
+    properties:
+      id: {type: string, minLength: 1}
+      name: {type: string, minLength: 1}
+      default_locale: {type: string}
+      supported_locales:
+        type: array
+        items: {type: string}
+  entities:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, labels]
+      properties:
+        id: {type: string, minLength: 1}
+        labels: {$ref: "#/$defs/locale_map"}
+        description: {type: string}
+  canonical_actions:
+    type: object
+    additionalProperties: {$ref: "#/$defs/locale_map"}
+  label_patterns:
+    type: object
+    additionalProperties: {$ref: "#/$defs/locale_map"}
+$defs:
+  locale_map:
+    description: "Map of locale code (e.g. de-DE) to a display string."
+    type: object
+    minProperties: 1
+    additionalProperties: {type: string}

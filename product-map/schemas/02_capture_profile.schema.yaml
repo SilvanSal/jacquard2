@@ -1,59 +1,75 @@
-schema_type: "capture_profile"
-schema_version: "0.3"
-
-capture_profile:
-  id: "profile.desktop_1440.project_admin.de_DE.light"
-  purpose: "Stable browser profile for desktop UI mapping."
-
-browser_environment:
-  browser: "chromium"
-  browser_version: "pinned"
-  headless: false
-  os: "pinned-linux-or-ci-image"
-  zoom: 1
-  device_scale_factor: 1
-
-viewport:
-  width: 1440
-  height: 900
-  unit: "css_px"
-
-locale:
-  language: "de-DE"
-  timezone: "Europe/Berlin"
-
-appearance:
-  color_scheme: "light"
-  reduced_motion: true
-  animations_disabled_for_capture: true
-
-auth_context:
-  role: "project_admin"
-  permissions:
-    - can_view_projects
-    - can_create_protocols
-    - can_create_tasks
-    - can_manage_participants
-  permission_hash: null
-
-data_context:
-  seed_profile_id: "seed.project_with_protocols_tasks_participants.v1"
-  fixture_stability: "deterministic"
-  destructive_actions_allowed: false
-
-capture_policy:
-  wait_until:
-    - network_idle
-    - fonts_loaded
-    - app_hydrated
-  screenshot_redaction_required: true
-  pii_redaction_required: true
-  store_network_body: false
-  store_network_metadata: true
-
-recommended_profiles:
-  - "profile.desktop_1440.project_admin.de_DE.light"
-  - "profile.laptop_1280.project_admin.de_DE.light"
-  - "profile.mobile_390.project_admin.de_DE.light"
-  - "profile.desktop_1440.project_member.de_DE.light"
-  - "profile.desktop_1440.external_viewer.de_DE.light"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE capture_profile
+# record. A worked instance lives at examples/capture_profile_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/02_capture_profile.schema.json"
+title: capture_profile
+description: "A stable, reproducible browser profile under which pages are observed."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, capture_profile]
+properties:
+  schema_type: {const: capture_profile}
+  schema_version: {type: string}
+  capture_profile:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      purpose: {type: string}
+  browser_environment:
+    type: object
+    additionalProperties: false
+    properties:
+      browser: {type: string}
+      browser_version: {type: string}
+      headless: {type: boolean}
+      os: {type: string}
+      zoom: {type: number}
+      device_scale_factor: {type: number}
+  viewport:
+    type: object
+    additionalProperties: false
+    properties:
+      width: {type: integer, minimum: 1}
+      height: {type: integer, minimum: 1}
+      unit: {type: string}
+  locale:
+    type: object
+    additionalProperties: false
+    properties:
+      language: {type: string}
+      timezone: {type: string}
+  appearance:
+    type: object
+    additionalProperties: false
+    properties:
+      color_scheme: {enum: [light, dark]}
+      reduced_motion: {type: boolean}
+      animations_disabled_for_capture: {type: boolean}
+  auth_context:
+    type: object
+    additionalProperties: false
+    properties:
+      role: {type: string}
+      permissions: {type: array, items: {type: string}}
+      permission_hash: {type: [string, "null"]}
+  data_context:
+    type: object
+    additionalProperties: false
+    properties:
+      seed_profile_id: {type: string}
+      fixture_stability: {type: string}
+      destructive_actions_allowed: {type: boolean}
+  capture_policy:
+    type: object
+    additionalProperties: false
+    properties:
+      wait_until: {type: array, items: {type: string}}
+      screenshot_redaction_required: {type: boolean}
+      pii_redaction_required: {type: boolean}
+      store_network_body: {type: boolean}
+      store_network_metadata: {type: boolean}
+  recommended_profiles:
+    type: array
+    items: {type: string}

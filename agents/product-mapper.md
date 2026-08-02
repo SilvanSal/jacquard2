@@ -12,7 +12,7 @@ model: sonnet
 2. `specs/constitution.md` § "Target context" (the product's docs URL, app URL, repo — used to fill the mapping job)
 3. `product-map/prompts/mapping_agent_prompt.md` (the mapping method) and `product-map/schemas/**` (the record shapes to fill)
 4. `product-map/governance/privacy_and_staleness_policy.yaml` and `product-map/retrieval/retrieval_policy.yaml`
-5. `specs/context-map.md` (to link mapped pages/components back to real source files, when code was ingested)
+5. `specs/context-map.md` — **if present** (to link mapped pages/components back to real source files). The orchestrator dispatches you only after the Context-Mapper has produced it (see `pipeline/01-ingest-context.md` § 01.2 dispatch order); if the Code dimension was `none`, this file legitimately does not exist — link what source you can and note the rest as unlinked.
 6. `input/product/**` — an operator-provided product map, if one exists (normalize it instead of crawling)
 
 ## Does not read
@@ -57,6 +57,16 @@ Fill the schemas honestly:
 - Never invent an approved convention — propose it for review; approval is a human/operator act.
 - Cite the source (doc URL / route / component file) for every mapped workflow and pattern.
 
+## Validate before returning
+Every record you write under `specs/product-map/**` must conform to its formal JSON Schema in
+`product-map/schemas/`. Run `python3 product-map/validate-map.py --records specs/product-map` and
+fix any `ERROR` before returning (schema violations, unknown `schema_type`, bad enums). Referential
+`WARN`s are acceptable while the map is a partial slice; use `--strict-refs` only once the mapped
+set is meant to be closed. **Never mark a `pattern_rule`/`governance_record` as `approved` yourself**
+— approval is a human act (leave it `proposed`/`observed`); `validate-map.py --check-approval` will
+correctly refuse to let a coding agent use an unapproved pattern.
+
 ## When done
 Output the file paths + a 3-bullet summary (the workflow(s) the change touches, the approved
-patterns that apply, and the count of docs-app-code mismatches or open questions). Stop.
+patterns that apply, and the count of docs-app-code mismatches or open questions), plus the
+`validate-map.py` result (errors fixed / warnings remaining). Stop.

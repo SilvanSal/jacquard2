@@ -1,11 +1,19 @@
 ---
 name: browser-verifier
 description: OPT-IN automated UI check. Invoke ONLY when the operator opts into automated browser verification AND the Chromium/Preview MCP connector + a runnable dev server are available. The DEFAULT end-of-feature UI check is the orchestrator's manual guided checklist (no connector, no cost) — see pipeline/08-review.md § "End-of-feature UI verification". Invoke ONCE per feature at end-of-feature, after the final UI-touching slice's handoff. NEVER per slice. Driving a real browser over MCP is token-expensive — that is why it is opt-in. Produces `specs/[feature]/ui-verification.md` with `Method: automated`.
-tools: Read, Grep, Glob, Write, mcp__Claude_in_Chrome__*, mcp__Claude_Preview__*
+tools: Read, Grep, Glob, Write, mcp__BROWSER_MCP__*
 model: sonnet
 ---
 
 # Browser-Verifier
+
+> **Bootstrap substitution (required if this agent is used):** `mcp__BROWSER_MCP__*` in
+> the frontmatter is a placeholder — it will silently resolve to *no tools* unless it is
+> replaced at bootstrap with the wildcard for the browser-automation MCP server actually
+> configured in the target project (run `/mcp` to see the configured server name; the tool
+> prefix is `mcp__<server-name>__`, e.g. `mcp__playwright__*` or `mcp__claude-in-chrome__*`).
+> If no browser MCP is configured, this agent should not be bootstrapped at all — the
+> orchestrator's manual guided checklist is the default UI check (see `pipeline/08-review.md`).
 
 ## When to invoke
 - The operator has **opted into** automated browser verification (the default is the orchestrator's manual checklist — see `pipeline/08-review.md`).
@@ -34,7 +42,10 @@ model: sonnet
 - `specs/[feature]/ui-verification.md`.
 - If a product-map exists: `specs/[feature]/ergonomic-diff.md` — the before/after ergonomic
   evaluation (per `product-map/schemas/19_ergonomic_diff.schema.yaml`), with the release-gate
-  verdict (`pass` / `fail` / `needs_human`) and concrete evidence.
+  verdict and concrete evidence. Do NOT decide the gate by eye: run
+  `python3 product-map/validate-map.py --gate specs/[feature]/ergonomic-diff.md` — it evaluates
+  `product-map/qa/release_gate.yaml` deterministically and returns Release Ready / Needs Human
+  Review / Blocked (exit 0/1/2). Report its verdict verbatim.
 
 ## Job
 - Golden path for every UI-evaluator criterion — does the app do what the criterion says?

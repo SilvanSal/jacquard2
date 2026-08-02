@@ -32,9 +32,11 @@ reads exactly enough and no more. For each of the three dimensions, propose a de
   customer-facing workflow, a business rule, or anything whose *correctness* depends on knowing
   the business rather than the code. Pure infra/UI-polish leans `none`.
 - **Product / functionality** (`none` / `needed`): `needed` when the change can't be specified
-  without knowing how the existing product's flows work. jacquard_sober does **not** ingest this
-  itself — mark it `needed` and flag it so the operator supplies their external product-mapping
-  artifact into `input/`.
+  without knowing how the existing product's flows/UI work. When `needed`, the `product-mapper`
+  (Stage 01.2) **builds** the product/UI map — it maps the product's docs + running app via the
+  `product-map/` module, **or** normalizes an operator-supplied map if one has been dropped into
+  `input/product/`. Just mark it `needed`; do not assume the operator must supply the map (the
+  built-in mapper produces it either way). See `agents/product-mapper.md` and `product-map/README.md`.
 
 Rules:
 - Depth is a cost/quality dial. State the risk of under-scoping each dimension in one clause.

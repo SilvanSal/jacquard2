@@ -1,0 +1,25 @@
+schema_type: "ui_action"
+schema_version: "0.3"
+
+action:
+  id: "action.tasks.open_create_task"
+  name: "Open task creation form"
+  action_type: "global_create"
+  entity: "task"
+  frequency: "high"
+  user_intent: "Start creating a standalone task."
+
+entry_points:
+  - page_id: "page.tasks.list"
+    element_id: "element.tasks.create_button"
+    region_id: "region.page.header.primary_action_area"
+
+result:
+  expected_state: "state.tasks.create.modal_open"
+  possible_presentations: [modal, right_drawer, dedicated_page]
+  preferred_presentation: "modal_or_right_drawer"
+
+ergonomic_rules:
+  - "Should be visible without scrolling on list page."
+  - "Should not be hidden in overflow if task creation is frequent."
+  - "Should not compete with another primary CTA."

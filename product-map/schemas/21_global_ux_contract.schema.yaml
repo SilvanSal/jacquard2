@@ -1,0 +1,29 @@
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates the global_ux_contract —
+# the always-loaded, product-agnostic ergonomic rules every coding agent must honor.
+# A worked instance lives at examples/global_ux_contract_example.yaml.
+# (Filename note: this file was `21_global_ux_contract.yaml` in v0.3; renamed to add the
+# `.schema` suffix so all 21 schema files share one naming convention.)
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/21_global_ux_contract.schema.json"
+title: global_ux_contract
+description: "The global ergonomic rule set plus the list of context always loaded for agents."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, global_ux_contract]
+properties:
+  schema_type: {const: global_ux_contract}
+  schema_version: {type: string}
+  global_ux_contract:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, severity, rule]
+      properties:
+        id: {type: string, minLength: 1}
+        severity: {enum: [error, warning]}
+        rule: {type: string, minLength: 1}
+  always_loaded_agent_context:
+    type: array
+    items: {type: string}

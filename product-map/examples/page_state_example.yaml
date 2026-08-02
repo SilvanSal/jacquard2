@@ -1,0 +1,71 @@
+schema_type: "page_state"
+schema_version: "0.3"
+
+state:
+  id: "state.tasks.create.modal_open"
+  page_id: "page.tasks.list"
+  state_type: "modal_open"
+  name: "Task creation modal open"
+
+presentation:
+  pattern: "modal"
+  component: "CreateTaskDialog"
+  source_file: "apps/web/src/features/tasks/CreateTaskDialog.tsx"
+
+layout_refs:
+  - "layout.state.tasks.create.modal_open.desktop_1440.v1"
+screenshot_refs:
+  - "shot.state.tasks.create.modal_open.desktop_1440.v1"
+
+form_model:
+  form_id: "form.tasks.create"
+  first_focus_field: "field.task.title"
+  field_groups:
+    - group_id: "core"
+      order: 1
+      fields:
+        - field_id: "field.task.title"
+          label:
+            de-DE: "Titel"
+            en-US: "Title"
+          required: true
+          input_type: "text"
+          validation: [non_empty]
+        - field_id: "field.task.description"
+          label:
+            de-DE: "Beschreibung"
+            en-US: "Description"
+          required: false
+          input_type: "textarea"
+    - group_id: "responsibility_metadata"
+      order: 2
+      fields:
+        - field_id: "field.task.assignee"
+          label:
+            de-DE: "Verantwortliche Person"
+            en-US: "Responsible person"
+          required: false
+          input_type: "person_select"
+        - field_id: "field.task.due_date"
+          label:
+            de-DE: "Fälligkeitsdatum"
+            en-US: "Due date"
+          required: false
+          input_type: "date_picker"
+
+actions:
+  primary:
+    element_id: "element.tasks.save_button"
+    label: "Speichern"
+    region_id: "region.modal.footer.confirm_area"
+  secondary:
+    element_id: "element.tasks.cancel_button"
+    label: "Abbrechen"
+    region_id: "region.modal.footer.cancel_area"
+
+ergonomic_rules:
+  - "Required fields must be visually clear."
+  - "Save belongs in modal or form footer."
+  - "Cancel should be near save but visually secondary."
+  - "Focus should move into the form when modal opens."
+  - "User should return to originating context after save."

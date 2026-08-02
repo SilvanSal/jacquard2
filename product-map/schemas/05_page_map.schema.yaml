@@ -1,57 +1,65 @@
-schema_type: "page_map"
-schema_version: "0.3"
-
-page:
-  id: "page.tasks.list"
-  name: "Aufgabenliste"
-  route_pattern: "/projects/:projectId/tasks"
-  page_type: "list_page"
-  status: "observed | approved | deprecated"
-  approved_for_agent_use: true
-
-semantic_context:
-  parent_context: "project"
-  primary_entity: "task"
-  related_entities: [project, responsible_person, protocol_entry]
-  user_goal: "View, search, filter, and create project tasks."
-  primary_user_question: "What tasks exist, and what needs to be done next?"
-  primary_action_id: "action.tasks.open_create_task"
-
-source_links:
-  docs: ["doc.tasks.create_task"]
-  workflows: ["workflow.tasks.create_task", "workflow.tasks.edit_task"]
-  layout_maps:
-    - "layout.page.tasks.list.profile.desktop_1440.project_admin.de_DE.light.v1"
-    - "layout.page.tasks.list.profile.mobile_390.project_admin.de_DE.light.v1"
-  screenshot_maps: ["shot.page.tasks.list.desktop_1440.default.v1"]
-  code_map:
-    route_file: "apps/web/src/routes/projects/[projectId]/tasks/page.tsx"
-    primary_component: "apps/web/src/features/tasks/TaskListPage.tsx"
-  design_source:
-    figma_node_id: null
-    claude_design_bundle_id: null
-
-available_states:
-  - "state.tasks.list.loading"
-  - "state.tasks.list.empty"
-  - "state.tasks.list.populated"
-  - "state.tasks.list.filtered_no_results"
-  - "state.tasks.list.permission_denied"
-  - "state.tasks.create.modal_open"
-
-available_actions:
-  - "action.tasks.open_create_task"
-  - "action.tasks.search"
-  - "action.tasks.filter"
-  - "action.tasks.open_detail"
-  - "action.tasks.edit"
-  - "action.tasks.delete"
-
-ergonomic_summary:
-  primary_cta_region: "region.page.header.primary_action_area"
-  search_filter_region: "region.list.toolbar"
-  row_actions_region: "region.table.row_actions"
-  high_level_rules:
-    - "Global task creation belongs in the page header primary action area."
-    - "Task-specific actions belong in row actions or task detail."
-    - "Bulk actions appear only after selection."
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE page_map record.
+# A worked instance lives at examples/page_map_example.yaml.
+# Convention: fields with a truly CLOSED vocabulary (status, approval) are enums;
+# open descriptive vocabularies that vary per product (page_type, semantic roles)
+# are typed `string` rather than enum, to enforce shape without rejecting valid
+# product-specific values.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/05_page_map.schema.json"
+title: page_map
+description: "A page (or page-level state) in the app: its route, semantics, states, actions, and ergonomic summary."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, page]
+properties:
+  schema_type: {const: page_map}
+  schema_version: {type: string}
+  page:
+    type: object
+    additionalProperties: false
+    required: [id, status]
+    properties:
+      id: {type: string, minLength: 1}
+      name: {type: string}
+      route_pattern: {type: string}
+      page_type: {type: string}
+      status: {enum: [observed, approved, deprecated]}
+      approved_for_agent_use: {type: boolean}
+  semantic_context:
+    type: object
+    additionalProperties: false
+    properties:
+      parent_context: {type: string}
+      primary_entity: {type: string}
+      related_entities: {type: array, items: {type: string}}
+      user_goal: {type: string}
+      primary_user_question: {type: string}
+      primary_action_id: {type: string}
+  source_links:
+    type: object
+    additionalProperties: false
+    properties:
+      docs: {type: array, items: {type: string}}
+      workflows: {type: array, items: {type: string}}
+      layout_maps: {type: array, items: {type: string}}
+      screenshot_maps: {type: array, items: {type: string}}
+      code_map:
+        type: object
+        properties:
+          route_file: {type: string}
+          primary_component: {type: string}
+      design_source:
+        type: object
+        properties:
+          figma_node_id: {type: [string, "null"]}
+          claude_design_bundle_id: {type: [string, "null"]}
+  available_states: {type: array, items: {type: string}}
+  available_actions: {type: array, items: {type: string}}
+  ergonomic_summary:
+    type: object
+    additionalProperties: false
+    properties:
+      primary_cta_region: {type: string}
+      search_filter_region: {type: string}
+      row_actions_region: {type: string}
+      high_level_rules: {type: array, items: {type: string}}

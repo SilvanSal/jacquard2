@@ -1,71 +1,71 @@
-schema_type: "page_state"
-schema_version: "0.3"
-
-state:
-  id: "state.tasks.create.modal_open"
-  page_id: "page.tasks.list"
-  state_type: "modal_open"
-  name: "Task creation modal open"
-
-presentation:
-  pattern: "modal | drawer"
-  component: "CreateTaskDialog"
-  source_file: "apps/web/src/features/tasks/CreateTaskDialog.tsx"
-
-layout_refs:
-  - "layout.state.tasks.create.modal_open.desktop_1440.v1"
-screenshot_refs:
-  - "shot.state.tasks.create.modal_open.desktop_1440.v1"
-
-form_model:
-  form_id: "form.tasks.create"
-  first_focus_field: "field.task.title"
-  field_groups:
-    - group_id: "core"
-      order: 1
-      fields:
-        - field_id: "field.task.title"
-          label:
-            de-DE: "Titel"
-            en-US: "Title"
-          required: true
-          input_type: "text"
-          validation: [non_empty]
-        - field_id: "field.task.description"
-          label:
-            de-DE: "Beschreibung"
-            en-US: "Description"
-          required: false
-          input_type: "textarea"
-    - group_id: "responsibility_metadata"
-      order: 2
-      fields:
-        - field_id: "field.task.assignee"
-          label:
-            de-DE: "Verantwortliche Person"
-            en-US: "Responsible person"
-          required: false
-          input_type: "person_select"
-        - field_id: "field.task.due_date"
-          label:
-            de-DE: "Fälligkeitsdatum"
-            en-US: "Due date"
-          required: false
-          input_type: "date_picker"
-
-actions:
-  primary:
-    element_id: "element.tasks.save_button"
-    label: "Speichern"
-    region_id: "region.modal.footer.confirm_area"
-  secondary:
-    element_id: "element.tasks.cancel_button"
-    label: "Abbrechen"
-    region_id: "region.modal.footer.cancel_area"
-
-ergonomic_rules:
-  - "Required fields must be visually clear."
-  - "Save belongs in modal or form footer."
-  - "Cancel should be near save but visually secondary."
-  - "Focus should move into the form when modal opens."
-  - "User should return to originating context after save."
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE page_state record.
+# A worked instance lives at examples/page_state_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/11_page_state.schema.json"
+title: page_state
+description: "A distinct state of a page (e.g. modal open), including its form model and footer actions."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, state]
+properties:
+  schema_type: {const: page_state}
+  schema_version: {type: string}
+  state:
+    type: object
+    additionalProperties: false
+    required: [id, page_id]
+    properties:
+      id: {type: string, minLength: 1}
+      page_id: {type: string}
+      state_type: {type: string}
+      name: {type: string}
+  presentation:
+    type: object
+    additionalProperties: false
+    properties:
+      pattern: {type: string}
+      component: {type: string}
+      source_file: {type: string}
+  layout_refs: {type: array, items: {type: string}}
+  screenshot_refs: {type: array, items: {type: string}}
+  form_model:
+    type: object
+    additionalProperties: false
+    properties:
+      form_id: {type: string}
+      first_focus_field: {type: string}
+      field_groups:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [group_id, fields]
+          properties:
+            group_id: {type: string}
+            order: {type: integer}
+            fields:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [field_id]
+                properties:
+                  field_id: {type: string}
+                  label: {$ref: "#/$defs/locale_map"}
+                  required: {type: boolean}
+                  input_type: {type: string}
+                  validation: {type: array, items: {type: string}}
+  actions:
+    type: object
+    additionalProperties:
+      type: object
+      properties:
+        element_id: {type: string}
+        label: {type: string}
+        region_id: {type: string}
+  ergonomic_rules: {type: array, items: {type: string}}
+$defs:
+  locale_map:
+    type: object
+    minProperties: 1
+    additionalProperties: {type: string}

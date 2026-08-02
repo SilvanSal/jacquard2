@@ -10,8 +10,11 @@
 .claude/cache/
 .claude/.credentials.json
 
-# Private strategy docs (not part of the pipeline)
-docs/
+# Private strategy docs (not part of the pipeline). Anchored to the repo ROOT with a
+# leading slash so it does NOT also swallow product-map/docs/ (which IS part of the
+# bundle and is listed in product-map/MANIFEST.txt). An un-anchored `docs/` matches at
+# every depth and would leave those files out of a clean clone.
+/docs/
 
 # Private working notes / improvement backlog (for the maintainer, not the public repo)
 PIPELINE_IMPROVEMENT_CRITIQUE/visual_dream.md

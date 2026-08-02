@@ -1,0 +1,45 @@
+schema_type: "doc_source"
+schema_version: "0.3"
+
+doc_source:
+  id: "doc.tasks.create_task"
+  url: "https://docs.example.com/aufgabenmanagment/aufgaben-erstellen"
+  title: "Aufgaben erstellen"
+  language: "de-DE"
+  source_type: "support_doc"
+  crawl_status: "parsed"
+
+content_model:
+  entities_mentioned: [task, project, responsible_person]
+  ui_labels_mentioned:
+    - label: "Aufgaben"
+      likely_type: "navigation_item"
+    - label: "Neue Aufgabe"
+      likely_type: "button"
+    - label: "Speichern"
+      likely_type: "button"
+  extracted_workflows:
+    - workflow_id: "workflow.tasks.create_task"
+      confidence: "high"
+      steps:
+        - step: 1
+          instruction: "Open Aufgaben."
+          ui_label: "Aufgaben"
+        - step: 2
+          instruction: "Click Neue Aufgabe."
+          ui_label: "Neue Aufgabe"
+        - step: 3
+          instruction: "Enter task information."
+        - step: 4
+          instruction: "Save."
+          ui_label: "Speichern"
+
+freshness:
+  crawled_at: null
+  doc_last_modified_at: null
+  stale_after_days: 90
+
+alignment:
+  linked_pages: ["page.tasks.list"]
+  linked_workflows: ["workflow.tasks.create_task"]
+  alignment_status: "unknown"

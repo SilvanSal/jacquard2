@@ -3,7 +3,7 @@ schema_version: "0.3"
 
 qa_run:
   id: "qa.linear.PROJ-1234.v1"
-  status: "planned | running | passed | failed | needs_human"
+  status: "needs_human"
   purpose: "Verify a feature change against the product workflows, UI ergonomics, DOM/CSS layout, and release-readiness rules."
 
 trigger:
@@ -44,7 +44,7 @@ change_analysis:
   impacted_patterns:
     - "pattern.form.footer_save_cancel"
     - "pattern.form.field_order"
-  risk_level: "low | medium | high"
+  risk_level: "medium"
   risk_reasons:
     - "Core task form changed."
     - "Field order changed."
@@ -80,7 +80,7 @@ execution:
       - "internal://logs/qa-PROJ-1234-console.json"
 
 results:
-  verdict: "pass | fail | needs_human"
+  verdict: "needs_human"
   verified:
     - "Task form opens."
     - "Field order matches expected DOM order."
@@ -100,7 +100,7 @@ results:
     failed_network_requests_count: 0
 
 release_gate:
-  recommended_status: "Release Ready | Needs Human Review | Blocked"
+  recommended_status: "Needs Human Review"
   auto_promote_allowed: false
   auto_promoted: false
   human_required_reasons:

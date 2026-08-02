@@ -1,72 +1,67 @@
-schema_type: "ergonomic_diff"
-schema_version: "0.3"
-
-ergonomic_diff:
-  id: "ergodiff.PROJ-1234.v1"
-  feature: "Task reminders"
-  source:
-    ticket_id: "PROJ-1234"
-    commit_sha: null
-
-compared_against:
-  registry_version: "0.3"
-  pages:
-    - "page.tasks.list"
-    - "state.tasks.create.modal_open"
-  workflows:
-    - "workflow.tasks.create_task"
-    - "workflow.tasks.edit_task"
-  patterns:
-    - "pattern.form.footer_save_cancel"
-    - "pattern.list_page.global_create_action"
-
-changed_regions:
-  - region_id: "region.form.metadata_group"
-    change: "Added reminder field"
-    status: "allowed"
-    rationale: "Reminder is task metadata."
-  - region_id: "region.table.row_actions"
-    change: "Added reminder action"
-    status: "allowed"
-    rationale: "Reminder action is scoped to a specific task."
-
-global_rule_results:
-  single_primary_cta:
-    status: "pass"
-  global_create_on_list_page:
-    status: "pass"
-  form_submit_in_footer:
-    status: "pass"
-  contextual_action_near_source:
-    status: "pass"
-  responsive_primary_action_discoverable:
-    status: "pass"
-
-layout_impact:
-  desktop_1440:
-    overflow: false
-    primary_cta_displaced: false
-    visual_density_change: "low"
-  mobile_390:
-    overflow: false
-    row_actions_collapsed: true
-    replacement_pattern: "overflow_menu"
-    status: "pass"
-
-workflow_impact:
-  create_task:
-    status: "pass"
-  edit_task:
-    status: "pass"
-
-artifacts:
-  before_screenshots:
-    - "shot.page.tasks.list.desktop_1440.populated.v1"
-  after_screenshots:
-    - "shot.qa.PROJ-1234.tasks_list.desktop.after.v1"
-  traces:
-    - "internal://traces/qa-PROJ-1234.zip"
-
-human_review_questions:
-  - "Should reminder be visible as a row icon or hidden in overflow?"
-  - "Should reminder be available during task creation, or only after creation?"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE ergonomic_diff record —
+# the before/after ergonomic evaluation the browser-verifier emits at end-of-feature.
+# A worked instance lives at examples/ergonomic_diff_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/19_ergonomic_diff.schema.json"
+title: ergonomic_diff
+description: "How a change moves the UI relative to approved patterns: changed regions, global-rule results, layout/workflow impact."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, ergonomic_diff]
+properties:
+  schema_type: {const: ergonomic_diff}
+  schema_version: {type: string}
+  ergonomic_diff:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      feature: {type: string}
+      source:
+        type: object
+        properties:
+          ticket_id: {type: string}
+          commit_sha: {type: [string, "null"]}
+  compared_against:
+    type: object
+    additionalProperties: false
+    properties:
+      registry_version: {type: string}
+      pages: {type: array, items: {type: string}}
+      workflows: {type: array, items: {type: string}}
+      patterns: {type: array, items: {type: string}}
+  changed_regions:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [region_id, status]
+      properties:
+        region_id: {type: string}
+        change: {type: string}
+        status: {enum: [allowed, disallowed, needs_review]}
+        rationale: {type: string}
+  global_rule_results:
+    type: object
+    additionalProperties:
+      type: object
+      properties:
+        status: {enum: [pass, fail, warning]}
+  layout_impact:
+    type: object
+    additionalProperties: {type: object}
+  workflow_impact:
+    type: object
+    additionalProperties:
+      type: object
+      properties:
+        status: {enum: [pass, fail, warning]}
+  artifacts:
+    type: object
+    additionalProperties: false
+    properties:
+      before_screenshots: {type: array, items: {type: string}}
+      after_screenshots: {type: array, items: {type: string}}
+      traces: {type: array, items: {type: string}}
+  human_review_questions: {type: array, items: {type: string}}

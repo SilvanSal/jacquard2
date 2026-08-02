@@ -1,25 +1,40 @@
-schema_type: "ui_action"
-schema_version: "0.3"
-
-action:
-  id: "action.tasks.open_create_task"
-  name: "Open task creation form"
-  action_type: "global_create"
-  entity: "task"
-  frequency: "high"
-  user_intent: "Start creating a standalone task."
-
-entry_points:
-  - page_id: "page.tasks.list"
-    element_id: "element.tasks.create_button"
-    region_id: "region.page.header.primary_action_area"
-
-result:
-  expected_state: "state.tasks.create.modal_open"
-  possible_presentations: [modal, right_drawer, dedicated_page]
-  preferred_presentation: "modal_or_right_drawer"
-
-ergonomic_rules:
-  - "Should be visible without scrolling on list page."
-  - "Should not be hidden in overflow if task creation is frequent."
-  - "Should not compete with another primary CTA."
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE ui_action record.
+# A worked instance lives at examples/ui_action_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/10_ui_action.schema.json"
+title: ui_action
+description: "A user action: its type, entity, entry points, expected result, and ergonomic rules."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, action]
+properties:
+  schema_type: {const: ui_action}
+  schema_version: {type: string}
+  action:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      name: {type: string}
+      action_type: {type: string}
+      entity: {type: string}
+      frequency: {enum: [high, medium, low]}
+      user_intent: {type: string}
+  entry_points:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      properties:
+        page_id: {type: string}
+        element_id: {type: string}
+        region_id: {type: string}
+  result:
+    type: object
+    additionalProperties: false
+    properties:
+      expected_state: {type: string}
+      possible_presentations: {type: array, items: {type: string}}
+      preferred_presentation: {type: string}
+  ergonomic_rules: {type: array, items: {type: string}}

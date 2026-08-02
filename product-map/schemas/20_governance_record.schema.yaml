@@ -1,42 +1,57 @@
-schema_type: "governance_record"
-schema_version: "0.3"
-
-governance:
-  object_id: "workflow.tasks.create_task"
-  object_type: "workflow_map"
-
-ownership:
-  product_owner: null
-  design_owner: null
-  engineering_owner: null
-
-lifecycle:
-  created_at: null
-  last_observed_at: null
-  last_human_reviewed_at: null
-  expires_at: null
-  stale_after_days: 90
-
-review:
-  status: "draft | observed | human_reviewed | approved | deprecated"
-  approval_required_for_agent_generation: true
-  allowed_for_agent_use_when:
-    - human_reviewed
-    - approved
-  draft_usage_allowed: true
-  draft_usage_condition: "Agent must label context as unverified."
-
-reobserve_when:
-  - route_changed
-  - component_changed
-  - design_system_updated
-  - docs_updated
-  - major_release
-  - permission_model_changed
-  - after_90_days
-
-privacy:
-  pii_policy: "redact_before_storage"
-  screenshot_policy: "store_redacted_or_internal_only"
-  dom_policy: "redact_user_content"
-  network_policy: "metadata_only"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE governance_record —
+# the ownership/lifecycle/approval wrapper around any mapped object.
+# A worked instance lives at examples/governance_record_example.yaml.
+# NOTE: review.status is the approval-bearing field validate-map.py reads when checking
+# whether an object may be used by a coding agent.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/20_governance_record.schema.json"
+title: governance_record
+description: "Ownership, lifecycle, freshness, approval status, and privacy policy for one mapped object."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, governance, review]
+properties:
+  schema_type: {const: governance_record}
+  schema_version: {type: string}
+  governance:
+    type: object
+    additionalProperties: false
+    required: [object_id, object_type]
+    properties:
+      object_id: {type: string, minLength: 1}
+      object_type: {type: string, minLength: 1}
+  ownership:
+    type: object
+    additionalProperties: false
+    properties:
+      product_owner: {type: [string, "null"]}
+      design_owner: {type: [string, "null"]}
+      engineering_owner: {type: [string, "null"]}
+  lifecycle:
+    type: object
+    additionalProperties: false
+    properties:
+      created_at: {type: [string, "null"]}
+      last_observed_at: {type: [string, "null"]}
+      last_human_reviewed_at: {type: [string, "null"]}
+      expires_at: {type: [string, "null"]}
+      stale_after_days: {type: integer, minimum: 0}
+  review:
+    type: object
+    additionalProperties: false
+    required: [status]
+    properties:
+      status: {enum: [draft, observed, human_reviewed, approved, deprecated]}
+      approval_required_for_agent_generation: {type: boolean}
+      allowed_for_agent_use_when: {type: array, items: {type: string}}
+      draft_usage_allowed: {type: boolean}
+      draft_usage_condition: {type: string}
+  reobserve_when: {type: array, items: {type: string}}
+  privacy:
+    type: object
+    additionalProperties: false
+    properties:
+      pii_policy: {type: string}
+      screenshot_policy: {type: string}
+      dom_policy: {type: string}
+      network_policy: {type: string}

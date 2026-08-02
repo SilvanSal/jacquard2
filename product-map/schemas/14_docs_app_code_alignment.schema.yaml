@@ -1,60 +1,44 @@
-schema_type: "docs_app_code_alignment"
-schema_version: "0.3"
-
-alignment:
-  id: "alignment.tasks.create_task.v1"
-  workflow_id: "workflow.tasks.create_task"
-  doc_ids: ["doc.tasks.create_task"]
-  page_ids: ["page.tasks.list"]
-  code_files:
-    - "apps/web/src/features/tasks/TaskListPage.tsx"
-    - "apps/web/src/features/tasks/CreateTaskDialog.tsx"
-
-checks:
-  - id: "check.button_label"
-    docs_claim:
-      label: "Neue Aufgabe"
-      source_doc: "doc.tasks.create_task"
-    app_observed:
-      element_id: "element.tasks.create_button"
-      label: "Neue Aufgabe"
-    status: "match"
-    severity: "none"
-  - id: "check.button_location"
-    docs_claim:
-      location: "top right"
-    app_observed:
-      region_id: "region.page.header.primary_action_area"
-      visual_position: "top_right"
-      bbox: [1230, 32, 178, 48]
-    status: "match"
-    severity: "none"
-  - id: "check.workflow_steps"
-    docs_claim:
-      step_count: 4
-    app_observed:
-      step_count: 4
-    status: "match"
-  - id: "check.terminology"
-    docs_claim:
-      term: "Aufgabe"
-    app_observed:
-      term: "Aufgabe"
-    status: "match"
-  - id: "check.code_component_match"
-    app_observed:
-      component: "CreateTaskDialog"
-    code_observed:
-      source_file: "apps/web/src/features/tasks/CreateTaskDialog.tsx"
-    status: "match"
-
-policy:
-  if_match:
-    agent_generation_allowed: true
-  if_partial_match:
-    agent_generation_allowed: true
-    agent_must_label_context_as_partially_verified: true
-  if_mismatch:
-    agent_generation_allowed: false
-    requires_human_review: true
-    create_ticket: true
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE docs_app_code_alignment
+# record. A worked instance lives at examples/docs_app_code_alignment_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/14_docs_app_code_alignment.schema.json"
+title: docs_app_code_alignment
+description: "Reconciliation of what the docs claim vs what the app shows vs what the code contains, per workflow."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, alignment, checks]
+properties:
+  schema_type: {const: docs_app_code_alignment}
+  schema_version: {type: string}
+  alignment:
+    type: object
+    additionalProperties: false
+    required: [id]
+    properties:
+      id: {type: string, minLength: 1}
+      workflow_id: {type: string}
+      doc_ids: {type: array, items: {type: string}}
+      page_ids: {type: array, items: {type: string}}
+      code_files: {type: array, items: {type: string}}
+  checks:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      # Checks are heterogeneous (label/location/steps/terminology/component); require
+      # id + status and allow the claim/observed sub-objects to vary.
+      required: [id, status]
+      properties:
+        id: {type: string, minLength: 1}
+        status: {enum: [match, partial_match, mismatch, unknown]}
+        severity: {enum: [none, low, medium, high, critical]}
+        docs_claim: {type: object}
+        app_observed: {type: object}
+        code_observed: {type: object}
+  policy:
+    type: object
+    additionalProperties: false
+    properties:
+      if_match: {type: object}
+      if_partial_match: {type: object}
+      if_mismatch: {type: object}

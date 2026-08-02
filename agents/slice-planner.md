@@ -39,7 +39,7 @@ Produce 3–8 ordered vertical slices. Each slice has:
 Plus a 1-paragraph ordering rationale per ordering decision, and a known-risks list for the least-confident slices.
 
 ## Hard rules
-- **Sub-agent nesting cap: depth ≤ 1.** You may spawn at most one level, read-only `Explore` for a narrow look-up. No chain-spawning.
+- **No sub-agent spawning.** This agent's frontmatter deliberately omits the `Agent` tool. Do any look-up yourself with `Grep` / `Glob` / `Read`. If you feel you need to delegate, the design is under-specified — raise to orchestrator.
 - Every slice ships user-visible value. "Set up schema" is NOT a slice. **Exception:** Stage 04.7 built a kept walking skeleton (thin end-to-end tracer, stubbed internals) — that's the one allowed thin scaffold. Don't re-plan it; each slice **deepens** it (one stubbed component made real end-to-end), building on `specs/[feature]/walking-skeleton.md`.
 - No backend-first layering. Restart if the plan reads "S01: all models, S02: all APIs, S03: all UI".
 - Prefer smaller earlier slices.

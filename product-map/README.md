@@ -2,6 +2,25 @@
 
 A linked schema system for helping coding agents generate frontend UI that matches the product's real workflows and ergonomics, and for helping QA agents verify changes in a real browser before release.
 
+## What is mechanically enforced vs. agent-driven
+
+Be precise about which rules are *checked by code* and which are *conventions agents follow*:
+
+| Concern | Enforcement | How |
+|---|---|---|
+| Record shape / enums / required fields | **Mechanical** | `schemas/*.schema.yaml` are formal JSON Schema (draft 2020-12); `validate-map.py` validates every record. |
+| Release gate (pass / needs-human / blocked) | **Mechanical** | `validate-map.py --gate <qa_run\|ergonomic_diff>` evaluates `qa/release_gate.yaml` deterministically and returns an exit code. |
+| Pattern approval before agent use | **Mechanical** | `validate-map.py --check-approval <packet>` fails if a cited pattern has no `approved`/`human_reviewed` `pattern_rule` or `governance_record`. |
+| Referential closure of a record set | **Mechanical (opt-in)** | `validate-map.py --strict-refs` turns dangling id references into errors. |
+| Retrieval / ranking of the generation packet | **Agent-driven** | `retrieval/retrieval_policy.yaml` is a *policy the mapping/coding agent applies*; there is no scorer or semantic index in this bundle. |
+| Freshness / staleness | **Agent-driven** | `governance/privacy_and_staleness_policy.yaml` states the rules; agents honor them (freshness fields feed the gate's `docs_app_code_mismatch` inputs). |
+
+Run the full self-test (validates all schemas + the bundled example instances):
+
+```bash
+python3 validate-map.py
+```
+
 > ## Role in jacquard_sober
 >
 > This is the **product / functionality context** dimension of jacquard_sober's Stage 01
@@ -14,16 +33,19 @@ A linked schema system for helping coding agents generate frontend UI that match
 > `browser-verifier` (end-of-feature UI verification) runs the QA phase and emits an
 > `ergonomic_diff` gated by `qa/release_gate.yaml`.
 >
-> ### Parameterizing it for a product (nothing here is product-specific)
-> Every value in `schemas/` is a **generic placeholder**. Point it at a real product by filling
-> exactly three records — the operator does this once, or the `product-mapper` drafts them from
-> `constitution.md` § "Target context":
-> - `schemas/01_product_ontology.schema.yaml` — the product's id/name, entities, page types, roles.
-> - `schemas/03_mapping_job.schema.yaml` — the docs base URL, app base URL, and app repo to map.
-> - `schemas/16_test_environment_profile.schema.yaml` — the staging URL + seeded test roles for QA.
+> ### Parameterizing it for a product (the schemas are generic; the records are yours)
+> `schemas/` holds **generic definitions** — no product data. A real product is described by
+> **records** (instances that validate against those schemas). The `examples/` directory is one
+> worked, illustrative slice (a task-management product); a real run writes its own records into
+> `specs/product-map/**`. To point the map at a real product, the operator (once) or the
+> `product-mapper` (drafted from `constitution.md` § "Target context") fills at least three records:
+> - a `product_ontology` record — the product's id/name, entities, page types, roles.
+> - a `mapping_job` record — the docs base URL, app base URL, and app repo to map.
+> - a `test_environment_profile` record — the staging URL + seeded test roles for QA.
 >
-> If the operator already has a product map (their own tool's output), drop it in `input/product/`
-> and the `product-mapper` ingests/normalizes it instead of crawling from scratch.
+> Validate them with `python3 validate-map.py --records specs/product-map`. If the operator already
+> has a product map (their own tool's output), drop it in `input/product/` and the `product-mapper`
+> ingests/normalizes it instead of crawling from scratch.
 
 The system separates three layers:
 
@@ -35,7 +57,10 @@ Coding agents should primarily follow approved conventions, use extracted struct
 
 ## Included schema modules
 
-- `schemas/00_core_object_model.yaml`
+Each `NN_*.schema.yaml` is a formal JSON Schema validating one record type. `00` is the
+object-type **registry** (the authoritative list of the 21 types), not a per-record schema.
+
+- `schemas/00_core_object_model.yaml`  *(registry)*
 - `schemas/01_product_ontology.schema.yaml`
 - `schemas/02_capture_profile.schema.yaml`
 - `schemas/03_mapping_job.schema.yaml`
@@ -56,7 +81,7 @@ Coding agents should primarily follow approved conventions, use extracted struct
 - `schemas/18_generation_context_packet.schema.yaml`
 - `schemas/19_ergonomic_diff.schema.yaml`
 - `schemas/20_governance_record.schema.yaml`
-- `schemas/21_global_ux_contract.yaml`
+- `schemas/21_global_ux_contract.schema.yaml`
 
 ## Recommended pipeline
 

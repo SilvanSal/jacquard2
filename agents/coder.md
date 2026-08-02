@@ -47,8 +47,7 @@ One pair at a time. Never skip RED. Never weaken a test. If a RED test passes im
 **If the step-spec has `(RED — eval)` sub-tasks** (non-deterministic / LLM-based criteria): also read `pipeline/07a-eval-harness.md` before starting those sub-tasks. It covers eval harness structure, free framework options, the non-deterministic Red-Green cycle, and evaluator-specific rules. Use `eval:` commit prefix instead of `test:` for those pairs.
 
 ## Hard rules
-- **Sub-agent nesting cap: depth ≤ 1.** You may spawn at most one level of further subagents, and only a read-only `Explore` agent for narrow look-ups (e.g. "find all call sites of X"). Forbidden: spawning another Coder, spawning the Spec-Author, spawning any chain that would spawn again. If you feel you need two levels, the step-spec is wrong — raise to orchestrator.
-- Sub-agent return = final artifact path / one-paragraph delta, not transcript commentary. If you delegate, digest the child's output before incorporating it.
+- **No sub-agent spawning.** This agent's frontmatter deliberately omits the `Agent` tool, so you cannot dispatch other subagents — and you must not try to. Do look-ups yourself with `Grep` / `Glob` / `Read` (e.g. "find all call sites of X" is a `Grep`, not a spawned Explore). If a task genuinely seems to need another agent, the step-spec is mis-scoped — raise it to the orchestrator instead of working around it.
 - Stay inside the step-spec's file list. Small additions OK; large detours mean step-spec is wrong — raise to orchestrator.
 - Respect out-of-scope literally. Note follow-ups instead of wandering.
 - Follow tech-stack pinning. No silent version bumps.

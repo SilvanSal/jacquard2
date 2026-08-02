@@ -1,45 +1,75 @@
-schema_type: "screenshot_map"
-schema_version: "0.3"
-
-screenshot:
-  id: "shot.page.tasks.list.desktop_1440.populated.v1"
-  page_id: "page.tasks.list"
-  state_id: "state.tasks.list.populated"
-  capture_profile_id: "profile.desktop_1440.project_admin.de_DE.light"
-  captured_at: null
-  image_uri: "internal://screenshots/tasks-list-desktop-populated-v1.png"
-  redacted: true
-  full_page: false
-
-viewport:
-  width: 1440
-  height: 900
-  scroll_x: 0
-  scroll_y: 0
-
-region_overlays:
-  - region_id: "region.app_shell.left_sidebar"
-    bbox: [0, 0, 260, 900]
-  - region_id: "region.page.header"
-    bbox: [292, 24, 1116, 72]
-  - region_id: "region.page.header.primary_action_area"
-    bbox: [1230, 32, 178, 48]
-
-element_overlays:
-  - element_id: "element.tasks.create_button"
-    bbox: [1230, 32, 178, 48]
-    dom_node_ref: "domnode.tasks.create_button"
-    accessibility:
-      role: "button"
-      name: "Neue Aufgabe"
-
-visual_assertions:
-  - id: "assert.primary_cta_visible"
-    assertion: "Primary CTA is visible without scrolling."
-    status: "pass"
-  - id: "assert.single_primary_cta"
-    assertion: "Only one primary button is visible in page-level context."
-    status: "pass"
-  - id: "assert.sidebar_not_action_area"
-    assertion: "Sidebar contains navigation, not submit actions."
-    status: "pass"
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE screenshot_map record.
+# A worked instance lives at examples/screenshot_map_example.yaml.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/07_screenshot_map.schema.json"
+title: screenshot_map
+description: "A captured screenshot with region/element overlays and visual assertions."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, screenshot]
+properties:
+  schema_type: {const: screenshot_map}
+  schema_version: {type: string}
+  screenshot:
+    type: object
+    additionalProperties: false
+    required: [id, page_id]
+    properties:
+      id: {type: string, minLength: 1}
+      page_id: {type: string}
+      state_id: {type: string}
+      capture_profile_id: {type: string}
+      captured_at: {type: [string, "null"]}
+      image_uri: {type: string}
+      redacted: {type: boolean}
+      full_page: {type: boolean}
+  viewport:
+    type: object
+    additionalProperties: false
+    properties:
+      width: {type: integer}
+      height: {type: integer}
+      scroll_x: {type: number}
+      scroll_y: {type: number}
+  region_overlays:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [region_id, bbox]
+      properties:
+        region_id: {type: string}
+        bbox: {$ref: "#/$defs/bbox_array"}
+  element_overlays:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [element_id, bbox]
+      properties:
+        element_id: {type: string}
+        bbox: {$ref: "#/$defs/bbox_array"}
+        dom_node_ref: {type: string}
+        accessibility: {$ref: "#/$defs/a11y"}
+  visual_assertions:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: {type: string}
+        assertion: {type: string}
+        status: {enum: [pass, fail, inconclusive]}
+$defs:
+  bbox_array:
+    description: "Bounding box as [x, y, width, height] in css px."
+    type: array
+    items: {type: number}
+    minItems: 4
+    maxItems: 4
+  a11y:
+    type: object
+    properties:
+      role: {type: string}
+      name: {type: string}
