@@ -3,12 +3,13 @@
 A small web page that answers four questions about the project: **where is it, what happened, what's next,
 and does anything need me?**
 
-- **Header** — the project, one sentence on what is happening now ("Building piece 2 of 3: See what expires
-  soon"), progress by phase, and a "Claude is waiting for your answer" callout *only* when a question is open.
-- **Overview** — the phases as a vertical list. Finished and future phases fold to one line; the current one is
-  open. One status per row (Done · In progress · Waiting for you · Up next · Later), each with its own icon shape,
-  so colour is never the only signal. The building phase lists each piece by name once ("Pieces: 1 done ·
-  1 in progress · 1 to go").
+- **Header** — the project, progress by phase, and one short line ("Phase 5 of 6 · Working"; amber
+  "Waiting for your answer" when Claude needs you).
+- **Overview** — one rail with the phases only, each a single row with its own node shape (done · now ·
+  waiting for you · next · later — colour is never the only signal). Under the current phase, one focus card:
+  what is happening right now (e.g. "Piece 2 of 3 · See what expires soon" with a Check · Research · Build ·
+  Review · Handoff mini-stepper and a pieces bar), or the open questions when Claude is waiting for you.
+  Click a phase for its steps, the card for the current piece.
 - **Detail** (click any step or piece) — what happened, the decisions (the question, what was chosen, your own
   words, the options), the work done (which helper ran, how long, its report), the files (by their titles; they
   open in a reader with Back), and "How this step works". Future steps say what will happen and what you will be

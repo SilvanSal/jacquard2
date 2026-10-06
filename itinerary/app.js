@@ -30,7 +30,6 @@
   let autoSel = false;     // the top entry was picked automatically (wide screens), not by the person
   let listScroll = 0;
   let openerKey = null;
-  const phaseOpen = new Map();
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -69,6 +68,7 @@
   const valid = (iso) => iso && !isNaN(Date.parse(iso));
   const fmtDay = (iso) => valid(iso) ? new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : '';
   const fmtDateTime = (iso) => valid(iso) ? new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const fmtShortDay = (iso) => valid(iso) ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
   const fmtClock = (iso) => valid(iso) ? new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
   const fmtDur = (ms) => {
     if (ms == null || isNaN(ms) || ms < 0) return '';
@@ -102,15 +102,19 @@
     launch: svg('<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/>'),
     read: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   };
-  // status marks: shape differs per status, so colour is never the only signal
+  // status nodes: one 24-unit grid, a different geometry per status (colour is never the only signal).
+  // done = small solid dot with a tiny check (recedes) · current = larger ring with a halo (the one thing that pops)
+  // waiting = rounded diamond with a halo · next = hollow ring · later = small hollow dot · skipped = dashed dot
+  // --node-bg is the surface behind the node, so a rail line passing behind it is hidden.
+  const HALO = '<circle cx="12" cy="12" r="12" fill="var(--node-bg)"/><circle class="halo" cx="12" cy="12" r="12" fill="currentColor" fill-opacity=".17"/>';
   const MARK = {
-    done: '<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M7.5 12.5l3 3 6-6.5" stroke="var(--on-solid)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
-    current: '<circle cx="12" cy="12" r="9" fill="var(--mark-bg)" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="4.2" fill="currentColor"/>',
-    blocked: '<circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v6" stroke="var(--on-solid)" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.4" fill="var(--on-solid)"/>',
-    next: '<circle cx="12" cy="12" r="9" fill="var(--mark-bg)" stroke="currentColor" stroke-width="2"/><path d="M10.5 8.5L14 12l-3.5 3.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
-    later: '<circle cx="12" cy="12" r="9" fill="var(--mark-bg)" stroke="currentColor" stroke-width="1.8"/>',
-    skipped: '<circle cx="12" cy="12" r="9" fill="var(--mark-bg)" stroke="currentColor" stroke-width="1.8" stroke-dasharray="3.2 3"/><path d="M8.5 12h7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
-    missing: '<circle cx="12" cy="12" r="9" fill="var(--mark-bg)" stroke="currentColor" stroke-width="2"/><path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.4" r="1.3" fill="currentColor"/>',
+    done: '<circle cx="12" cy="12" r="7.5" fill="currentColor"/><path d="M8.9 12.3l2.1 2.1 4.1-4.5" stroke="var(--on-solid)" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+    current: HALO + '<circle cx="12" cy="12" r="7.6" fill="var(--node-bg)" stroke="currentColor" stroke-width="2.6"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/>',
+    blocked: HALO + '<rect x="6.6" y="6.6" width="10.8" height="10.8" rx="2.4" transform="rotate(45 12 12)" fill="currentColor"/>',
+    next: '<circle cx="12" cy="12" r="6.4" fill="var(--node-bg)" stroke="currentColor" stroke-width="2"/>',
+    later: '<circle cx="12" cy="12" r="4.4" fill="var(--node-bg)" stroke="currentColor" stroke-width="1.7"/>',
+    skipped: '<circle cx="12" cy="12" r="4.4" fill="var(--node-bg)" stroke="currentColor" stroke-width="1.7" stroke-dasharray="2.3 2.3"/>',
+    missing: '<circle cx="12" cy="12" r="7" fill="var(--node-bg)" stroke="currentColor" stroke-width="2"/><path d="M12 8.7v3.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="15.3" r="1.1" fill="currentColor"/>',
   };
   const STATUS = {
     done: 'Done', current: 'In progress', blocked: 'Waiting for you', next: 'Up next', later: 'Later',
@@ -134,6 +138,9 @@
   const pieceTitle = (x) => x.title ? plain(x.title) : `Piece ${pieceIndex(x.id) + 1}`;
   const fileHref = (path, base) => (base === 'pipeline' ? PIPELINE_BASE : (STATE ? STATE.root : '../')) + path.split('/').map(encodeURIComponent).join('/');
   const gateTitle = (g) => cap(String(g.title || '').replace(/^Gate\s+[A-Z]\s*[-–—:]\s*/i, ''));
+  const shortTitle = (s) => s.short || s.title.split(/\s+/)[0];
+  // Claude is waiting for the person (an open gate / unanswered question)
+  const waitingNow = () => !!(STATE && STATE.current && (STATE.current.waiting_for || stState(STATE.current.stage).status === 'blocked'));
 
   // ───────── view model ─────────
   function buildModel() {
@@ -144,10 +151,12 @@
     const curStage = cur ? cur.stage : null;
     const curPhaseIdx = curStage && stageById(curStage) ? CAT.phases.findIndex((p) => p.id === stageById(curStage).phase) : -1;
 
+    const waiting = waitingNow();
     const loopStepStatus = (x, i, sid) => {
       if (sid === 'drift' && i === 0) return 'notneeded';
       if (x.done) return 'done';
       if (curSlice && x.id === curSlice.id) {
+        if (sid === curStage && waiting) return 'blocked';
         const s = normStatus(stState(sid).status);
         return s === 'skipped' ? 'notneeded' : s;
       }
@@ -156,7 +165,7 @@
     };
     const pieceStatus = (x, i) => {
       if (x.done) return 'done';
-      if (curSlice && x.id === curSlice.id) return stState(curStage).status === 'blocked' ? 'blocked' : 'current';
+      if (curSlice && x.id === curSlice.id) return waiting ? 'blocked' : 'current';
       if (curPhaseIdx > CAT.phases.findIndex((p) => p.id === 'build')) return 'missing';
       return 'later';
     };
@@ -172,16 +181,18 @@
             ? stages.map((s) => ({ kind: 'stage', id: s.id, stage: s, status: loopStepStatus(x, i, s.id) })) : [],
         }));
       } else {
-        items = stages.map((s) => ({ kind: 'stage', id: s.id, stage: s, status: STATE ? normStatus(stState(s.id).status) : 'later', children: [] }));
+        items = stages.map((s) => ({ kind: 'stage', id: s.id, stage: s, status: !STATE ? 'later' : (s.id === curStage && waiting) ? 'blocked' : normStatus(stState(s.id).status), children: [] }));
       }
       let status = 'later';
       if (STATE) {
         if (pi < curPhaseIdx) status = items.some((it) => it.status === 'missing') ? 'missing' : 'done';
-        else if (pi === curPhaseIdx) status = stState(curStage).status === 'blocked' ? 'blocked' : 'current';
+        else if (pi === curPhaseIdx) status = waiting ? 'blocked' : 'current';
         if (ph.id === CAT.phases[CAT.phases.length - 1].id && pi === curPhaseIdx && curStage === 'iterate' && items.slice(0, -1).every((it) => it.status === 'done')) status = 'current';
       }
-      return { ph, index: pi, stages, isLoop, items, status };
+      return { ph, index: pi, stages, isLoop, items, status, view: status };
     });
+    // the overview's "Up next" phase: the first one after the active phase (view only; status stays 'later')
+    if (curPhaseIdx >= 0 && phases[curPhaseIdx + 1] && phases[curPhaseIdx + 1].status === 'later') phases[curPhaseIdx + 1].view = 'next';
 
     // "Up next": the first not-started item after the active one
     const flat = [];
@@ -231,9 +242,9 @@
     window.addEventListener('popstate', onPop);
     WIDE.addEventListener('change', () => { ensureSelection(); renderAll(); });
     await Promise.all([poll(), loadConfig()]);
-    const qs = params.get('stage'), qp = params.get('piece');
-    if (qs || qp) {
-      stack = [{ sel: qs ? { type: 'stage', id: qs } : { type: 'piece', id: qp } }];
+    const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase');
+    if (qs || qp || qph) {
+      stack = [{ sel: qs ? { type: 'stage', id: qs } : qp ? { type: 'piece', id: qp } : { type: 'phase', id: qph } }];
       autoSel = false;
       history.replaceState({ d: 1, pushed: false }, '');
     }
@@ -355,14 +366,16 @@
   function currentSel() {
     const c = STATE && STATE.current;
     if (!c) return { type: 'stage', id: CAT.stages[0].id };
+    // the same thing the overview's focus card opens
+    if (c.slice && slices().some((x) => x.id === c.slice) && (stageById(c.stage) || {}).per_slice) return { type: 'piece', id: c.slice };
     return { type: 'stage', id: c.stage };
   }
 
   function syncUrl() {
     const p = new URLSearchParams(location.search);
-    p.delete('stage'); p.delete('piece');
+    p.delete('stage'); p.delete('piece'); p.delete('phase');
     const t = stack.find((e) => e.sel) && [...stack].reverse().find((e) => e.sel && !e.file);
-    if (t && !(autoSel && stack.length === 1)) p.set(t.sel.type === 'piece' ? 'piece' : 'stage', t.sel.id);
+    if (t && !(autoSel && stack.length === 1)) p.set(['piece', 'phase'].includes(t.sel.type) ? t.sel.type : 'stage', t.sel.id);
     const q = p.toString().replace(/%2F/gi, '/');
     history.replaceState(history.state, '', location.pathname + (q ? '?' + q : ''));
   }
@@ -445,28 +458,18 @@
     return (STATE && (STATE.project.name || STATE.repo_name)) || 'This project';
   }
 
-  function headline() {
-    if (!STATE) return { st: 'later', text: 'Not started yet', sub: 'The steps below light up once the project has started.' };
+  // ───────── header ─────────
+  // The header answers "how far, overall" (phase bar + one short line); the focus card under the current
+  // phase answers "what exactly, right now" (piece, step, who, how long). So the line names no piece or step.
+  function statusLine() {
+    if (!STATE) return { text: 'Not started yet — the phases light up once the project starts.' };
     const c = STATE.current;
-    const s = stageById(c.stage) || { title: c.stage };
-    const sl = slices();
-    const cs = M.curSlice;
-    const waiting = !!c.waiting_for || stState(c.stage).status === 'blocked';
-    let text;
-    if (cs) text = `Building piece ${pieceIndex(cs.id) + 1} of ${sl.length}: ${pieceTitle(cs)}`;
-    else if (c.stage === 'iterate') text = 'Built — ready for your next request';
-    else text = s.title;
-    const running = allRuns().filter((r) => r.status === 'running');
-    let sub = '';
-    if (running.length) {
-      sub = running.map((r) => `${esc(agentTitle(r.agent))} is working${r.slice ? ' on ' + esc(pieceName(r.slice)) : ''} · <span data-since="${esc(r.start)}"></span> so far`).join('<br>');
-    } else if (waiting) {
-      sub = 'Waiting for your answer in the chat.';
-    } else {
-      const last = allRuns().filter((r) => r.status === 'done' && r.end).sort((a, b) => Date.parse(b.end) - Date.parse(a.end))[0];
-      sub = last ? `Nothing running right now. ${esc(agentTitle(last.agent))} finished <span data-ago="${esc(last.end)}"></span>.` : 'Nothing running right now.';
-    }
-    return { st: waiting ? 'blocked' : 'current', text, sub, stage: c.stage, piece: cs ? cs.id : null };
+    const cur = M.phases.find((p) => p.status === 'current' || p.status === 'blocked');
+    const n = M.phases.length;
+    const where = cur ? `Phase ${cur.index + 1} of ${n}` : `${M.phases.filter((p) => p.status === 'done').length} of ${n} phases done`;
+    if (waitingNow()) return { text: `${where} · Waiting for your answer`, go: `stage:${c.stage}`, wait: true };
+    if (c.stage === 'iterate' && cur && cur.status === 'current') return { text: `${where} · Built, ready for your next request` };
+    return { text: allRuns().some((r) => r.status === 'running') ? `${where} · Working` : where };
   }
 
   function humanWait(w) {
@@ -485,34 +488,17 @@
     const name = projectName();
     document.title = `${name} · Progress`;
     const feature = STATE && STATE.project.feature;
-    const h = headline();
-    let html = `<div class="hero-top"><span class="eyebrow">Project progress</span>${$('live').outerHTML}</div>
-      <h1 id="project-name">${esc(name)}</h1>`;
-    if (feature && human(feature).toLowerCase() !== name.toLowerCase()) html += `<p class="hero-feature">${esc(human(feature))}</p>`;
-    const target = h.piece ? `piece:${h.piece}` : h.stage ? `stage:${h.stage}` : '';
-    html += `<div class="now">
-      ${target ? `<button class="now-main" type="button" data-go="${esc(target)}" data-key="hero-now">` : '<div class="now-main">'}
-        ${mark(h.st, 'mark-lg')}
-        <span class="now-text"><span class="sr-only">${esc(STATUS[h.st])}: </span>${esc(h.text)}</span>
-        ${target ? `<span class="now-go">${ICON.next}</span></button>` : '</div>'}
-      <p class="now-sub">${h.sub}</p>
-    </div>`;
+    const showFeature = feature && human(feature).toLowerCase() !== name.toLowerCase();
+    let html = `<div class="hero-top">
+        <div class="hero-name"><h1 id="project-name">${esc(name)}</h1>${showFeature ? `<p class="hero-feature">${esc(human(feature))}</p>` : ''}</div>
+        ${$('live').outerHTML}
+      </div>`;
     if (STATE) html += progressBar();
+    const s = statusLine();
+    html += s.go
+      ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
+      : `<p class="status">${esc(s.text)}</p>`;
     const c = STATE && STATE.current;
-    if (c && (c.waiting_for || stState(c.stage).status === 'blocked')) {
-      const open = (stState(c.stage).decisions || []).filter((d) => !d.answered);
-      html += `<section class="callout callout-wait" aria-label="Needs you">
-        <div class="callout-icon">${ICON.user}</div>
-        <div class="callout-body">
-          <h2 class="callout-title">${open.length ? `Claude is waiting for your answer${open.length > 1 ? ` to ${open.length} questions` : ''}` : 'Claude is waiting for you'}</h2>
-          ${open.length
-            ? `<ul class="callout-list">${open.map((d) => `<li><strong>${esc(cap(plain(d.title)))}</strong>${d.context ? `<span>${md(d.context)}</span>` : ''}</li>`).join('')}</ul>`
-            : `<p>${esc(humanWait(c.waiting_for))}</p>`}
-          <p class="callout-how">${ICON.chat}<span>Answer in the chat with Claude. This page updates by itself.</span></p>
-          <button class="btn btn-quiet" type="button" data-go="stage:${esc(c.stage)}" data-key="hero-wait">See the details</button>
-        </div>
-      </section>`;
-    }
     if (c && c.note) html += `<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`;
     const unknown = allRuns().filter((r) => r.status === 'unknown');
     if (unknown.length) html += `<p class="note">${ICON.info}<span>${plural(unknown.length, 'helper run')} started but never reported back (the session may have ended while it ran).</span></p>`;
@@ -535,97 +521,94 @@
   }
 
   function progressBar() {
-    const cur = M.phases.find((p) => p.status === 'current' || p.status === 'blocked');
-    const idx = cur ? cur.index : M.phases.filter((p) => p.status === 'done').length - 1;
     const segs = M.phases.map((p) => {
       const f = phaseFraction(p);
       return `<span class="seg seg-${esc(markKey(p.status))}" title="${esc(p.ph.title)} · ${esc(STATUS[p.status] || '')}"><span class="seg-fill" style="width:${Math.round(f * 100)}%"></span></span>`;
     }).join('');
-    const label = cur ? `Phase ${cur.index + 1} of ${M.phases.length} · ${cur.ph.title}` : `${M.phases.filter((p) => p.status === 'done').length} of ${M.phases.length} phases done`;
-    return `<div class="progress" role="img" aria-label="${esc(label)}"><div class="segs">${segs}</div><div class="progress-label">${esc(label)}</div></div>`;
-    void idx;
+    const done = M.phases.filter((p) => p.status === 'done').length;
+    return `<div class="progress" role="img" aria-label="${esc(`${done} of ${M.phases.length} phases done`)}"><div class="segs">${segs}</div></div>`;
   }
 
-  // ───────── master: phases and steps ─────────
+  // ───────── master: one rail of phases + one focus card ─────────
   const isSelected = (kind, id) => { const t = [...stack].reverse().find((e) => e.sel); return !!(t && t.sel.type === kind && t.sel.id === id); };
-
-  function rowRight(st, it, depth) {
-    if (st === 'done') {
-      if (depth) return '';                     // a piece's steps: the piece row carries the date
-      const when = it.kind === 'stage' ? stState(it.id).finished : pieceFinished(it.id);
-      return when ? `<span class="row-date">${esc(fmtDay(when))}</span>` : '';
-    }
-    if (['current', 'blocked', 'next', 'missing'].includes(st)) return `<span class="row-status status-${esc(markKey(st))}">${esc(STATUS[st])}</span>`;
-    return '';
-  }
 
   function pieceFinished(id) {
     const ends = allRuns().filter((r) => r.slice === id && r.end).map((r) => r.end).sort();
     return ends[ends.length - 1] || null;
   }
-
-  function stageRow(it, depth) {
-    const s = it.stage, st = it.status;
-    const key = `stage:${s.id}`;
-    const sel = isSelected('stage', s.id);
-    const showSum = st !== 'done' && st !== 'notneeded' && st !== 'skipped';
-    return `<li class="row-li"><button type="button" class="row row-${esc(markKey(st))}${sel ? ' is-selected' : ''}${depth ? ' row-child' : ''}" data-go="${esc(key)}" data-key="${esc(key)}" data-nav ${sel ? 'aria-current="true"' : ''}>
-        ${mark(st, depth ? 'mark-xs' : 'mark-sm')}
-        <span class="row-main"><span class="row-title">${esc(s.title)}</span>${showSum ? `<span class="row-sum">${esc(s.summary)}</span>` : ''}</span>
-        <span class="row-right"><span class="sr-only">${esc(STATUS[st])}</span>${rowRight(st, it, depth)}</span>
-      </button></li>`;
+  function phaseFinished(p) {
+    const ends = (p.isLoop ? slices().map((x) => pieceFinished(x.id)) : p.items.map((it) => stState(it.id).finished)).filter(Boolean).sort();
+    return ends[ends.length - 1] || null;
+  }
+  const PHASE_META = { current: 'Now', blocked: 'Needs you', next: 'Next', missing: 'Looks skipped' };
+  function phaseMetaText(st, fin) {
+    if (st === 'done') return `Done${fin ? ' · ' + fmtShortDay(fin) : ''}`;
+    return PHASE_META[st] || '';
   }
 
-  function pieceRow(it) {
-    const x = it.piece, st = it.status;
-    const key = `piece:${x.id}`;
-    const sel = isSelected('piece', x.id);
-    const n = slices().length;
-    let sub = '';
-    if (it.children.length) {
-      const act = it.children.find((c) => c.status === 'current' || c.status === 'blocked');
-      sub = act ? `Now: ${act.stage.title}` : '';
+  const runningFor = (stageId, sliceId) => allRuns().filter((r) => r.status === 'running' && (sliceId ? r.slice === sliceId : r.stage === stageId));
+
+  // one line: who is working and for how long (or, when idle, what happened last)
+  function whoLine(stageId, sliceId) {
+    const running = runningFor(stageId, sliceId);
+    if (running.length) {
+      const names = [...new Set(running.map((r) => agentTitle(r.agent)))].join(' + ');
+      const start = running.map((r) => r.start).filter(valid).sort()[0];
+      return `<p class="focus-line"><span class="sr-only">Working now: </span>${esc(names)}${start ? ` · <span data-since="${esc(start)}"></span>` : ''}</p>`;
     }
-    // the in-progress label lives on the step row below, so the piece row shows the icon only
-    const right = it.children.length ? '' : rowRight(st, it);
-    let h = `<li class="row-li"><button type="button" class="row row-piece row-${esc(markKey(st))}${sel ? ' is-selected' : ''}" data-go="${esc(key)}" data-key="${esc(key)}" data-nav ${sel ? 'aria-current="true"' : ''}>
-        ${mark(st, 'mark-sm')}
-        <span class="row-main"><span class="row-kicker">Piece ${it.index + 1} of ${n}</span><span class="row-title">${esc(pieceTitle(x))}</span>${sub ? `<span class="row-sum">${esc(sub)}</span>` : ''}</span>
-        <span class="row-right"><span class="sr-only">${esc(STATUS[st])}</span>${right}</span>
-      </button>`;
-    if (it.children.length) h += `<ul class="children" aria-label="Steps for piece ${it.index + 1}">${it.children.map((c) => stageRow(c, 1)).join('')}</ul>`;
-    return h + '</li>';
+    if (waitingNow()) return '';
+    const last = allRuns().filter((r) => r.status === 'done' && r.end).sort((a, b) => Date.parse(b.end) - Date.parse(a.end))[0];
+    return `<p class="focus-line">Nothing running right now${last ? ` · ${esc(agentTitle(last.agent))} finished <span data-ago="${esc(last.end)}"></span>` : ''}</p>`;
   }
 
-  function phaseMeta(p) {
-    const sl = slices();
-    if (p.isLoop && sl.length) {
-      const d = sl.filter((x) => x.done).length;
-      const cur = sl.filter((x) => !x.done && pieceStatusOf(x.id) !== 'later').length;
-      const parts = [`${d} done`];
-      if (cur) parts.push(`${cur} in progress`);
-      if (sl.length - d - cur > 0) parts.push(`${sl.length - d - cur} to go`);
-      return `Pieces: ${parts.join(' · ')}`;
-    }
-    if (p.isLoop) return 'Repeats for every piece of the plan';
-    const n = p.items.length;
-    if (p.status === 'done') {
-      const ends = p.items.map((it) => stState(it.id).finished).filter(Boolean).sort();
-      return `${plural(n, 'step')}${ends.length ? ' · done ' + fmtDay(ends[ends.length - 1]) : ''}`;
-    }
-    if (p.status === 'current' || p.status === 'blocked') {
-      const d = p.items.filter((it) => it.status === 'done').length;
-      return `${d} of ${n} steps done`;
-    }
-    return plural(n, 'step');
+  function waitLines(stageId) {
+    if (!waitingNow()) return '';
+    const open = (stState(stageId).decisions || []).filter((d) => !d.answered).map((d) => cap(plain(d.title)));
+    const what = open.length === 1 ? open[0] : open.length ? `${open.length} questions` : humanWait(STATE.current.waiting_for);
+    let h = `<p class="focus-wait"><strong>Waiting for you:</strong> ${esc(what)}</p>`;
+    if (open.length > 1) h += `<ul class="focus-qs">${open.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}${open.length > 3 ? `<li>and ${open.length - 3} more</li>` : ''}</ul>`;
+    return h + '<p class="focus-line">Answer in the chat with Claude. This page updates by itself.</p>';
   }
 
-  function isPhaseOpen(p) {
-    if (phaseOpen.has(p.ph.id)) return phaseOpen.get(p.ph.id);
-    if (!STATE || ['current', 'blocked', 'missing'].includes(p.status)) return true;
-    if (p.items.some((it) => it.status === 'next')) return true;      // where "Up next" lives stays visible
-    // done and future phases are folded to one line; one still opens when its step is the one being shown
-    return p.items.some((it) => isSelected(it.kind === 'piece' ? 'piece' : 'stage', it.id) && !autoSel);
+  // the pieces as one slim segmented bar; each segment opens its piece (name on hover and focus)
+  function piecesTrack(items) {
+    const n = items.length;
+    let d = 0, now = 0;
+    items.forEach((it) => { if (it.status === 'done') d++; else if (it.status === 'current' || it.status === 'blocked') now++; });
+    const caption = [`${d} done`, now ? `${now} in progress` : '', n - d - now > 0 ? `${n - d - now} to go` : ''].filter(Boolean).join(' · ');
+    const segs = items.map((it) => {
+      const label = `Piece ${it.index + 1} of ${n}: ${pieceTitle(it.piece)} (${STATUS[it.status] || it.status})`;
+      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}"></button>`;
+    }).join('');
+    return `<div class="focus-track"><span class="track" role="group" aria-label="Pieces">${segs}</span><span class="track-cap">${esc(caption)}</span></div>`;
+  }
+
+  // the one card under the current phase: what exactly is happening (no nested lists)
+  function focusCard(p) {
+    if (!STATE) return '';
+    const c = STATE.current;
+    const cs = M.curSlice;
+    const wait = waitingNow();
+    const pieceIt = p.isLoop && cs ? p.items.find((it) => it.kind === 'piece' && it.id === cs.id) : null;
+    let head, body = '', target, sel;
+    if (pieceIt) {
+      target = `piece:${cs.id}`; sel = isSelected('piece', cs.id);
+      head = `<span class="focus-kicker">Piece ${pieceIt.index + 1} of ${p.items.length} ·</span> ${esc(pieceTitle(cs))}`;
+      body += `<ol class="ministep" aria-label="Steps for this piece">${pieceIt.children.map((ch) =>
+        `<li class="ms ms-${esc(markKey(ch.status))}">${mark(ch.status, 'ms-node')}<span class="ms-label" aria-hidden="true">${esc(shortTitle(ch.stage))}</span><span class="sr-only">${esc(ch.stage.title)}: ${esc(STATUS[ch.status] || ch.status)}</span></li>`).join('')}</ol>`;
+      body += whoLine(c.stage, cs.id) + waitLines(c.stage) + piecesTrack(p.items);
+    } else {
+      const s = stageById(c.stage) || { id: c.stage, title: c.stage };
+      target = `stage:${s.id}`; sel = isSelected('stage', s.id);
+      const k = p.items.findIndex((it) => it.id === s.id);
+      head = (p.items.length > 1 && k >= 0 ? `<span class="focus-kicker">Step ${k + 1} of ${p.items.length} ·</span> ` : '') + esc(s.title);
+      if (s.id === 'iterate' && !wait && !runningFor('iterate').length) body += '<p class="focus-line">Describe the next change in the chat with Claude.</p>';
+      else body += whoLine(s.id) + waitLines(s.id);
+    }
+    return `<div class="focus${wait ? ' is-waiting' : ''}${sel ? ' is-selected' : ''}">
+        <button type="button" class="focus-main" data-go="${esc(target)}" data-key="focus" data-nav><span class="focus-head">${head}</span>${ICON.next}</button>
+        ${body}
+      </div>`;
   }
 
   function renderMaster() {
@@ -633,20 +616,16 @@
     if (!M) M = buildModel();
     let h = '<ol class="phases">';
     for (const p of M.phases) {
-      const open = isPhaseOpen(p);
-      const st = p.status;
-      h += `<li class="phase phase-${esc(markKey(st))}${open ? ' is-open' : ''}">
-        <h2 class="phase-h">
-          <button type="button" class="phase-head" data-toggle="${esc(p.ph.id)}" data-key="phase:${esc(p.ph.id)}" data-nav aria-expanded="${open}" aria-controls="ph-${esc(p.ph.id)}">
-            ${mark(st, 'mark-md phase-mark')}
-            <span class="phase-text"><span class="phase-title">${esc(p.ph.title)}</span><span class="phase-meta"><span class="sr-only">${esc(STATUS[st])}. </span>${esc(phaseMeta(p))}</span></span>
-            ${ICON.chevron}
-          </button>
-        </h2>
-        <ul class="rows" id="ph-${esc(p.ph.id)}" ${open ? '' : 'hidden'}>`;
-      h += p.items.map((it) => (it.kind === 'piece' ? pieceRow(it) : stageRow(it, 0))).join('');
-      if (p.isLoop && !slices().length) h += '<li class="rows-note">These steps repeat for every piece once the plan is approved.</li>';
-      h += '</ul></li>';
+      const st = p.view;
+      const active = st === 'current' || st === 'blocked';
+      const key = `phase:${p.ph.id}`;
+      const sel = isSelected('phase', p.ph.id);
+      const fin = st === 'done' ? phaseFinished(p) : null;
+      h += `<li class="phase phase-${esc(markKey(st))}">
+        <button type="button" class="prow${sel ? ' is-selected' : ''}" data-go="${esc(key)}" data-key="${esc(key)}" data-nav${active ? ' aria-current="step"' : ''}>
+          ${mark(st, 'node')}<span class="prow-title">${esc(p.ph.title)}</span><span class="sr-only">: ${esc(STATUS[st] || st)}${fin ? ', ' + esc(fmtDay(fin)) : ''}</span>
+          <span class="prow-meta" aria-hidden="true">${esc(phaseMetaText(st, fin))}</span>${ICON.next}
+        </button>${active ? focusCard(p) : ''}</li>`;
     }
     h += '</ol>';
     $('steps').innerHTML = h;
@@ -672,7 +651,7 @@
       return;
     }
     if (t.file) { renderReader(t.file); if (opts.focus) focusTitle(); return; }
-    const body = t.sel.type === 'piece' ? pieceDetail(t.sel.id) : stageDetail(t.sel.id);
+    const body = t.sel.type === 'piece' ? pieceDetail(t.sel.id) : t.sel.type === 'phase' ? phaseDetail(t.sel.id) : stageDetail(t.sel.id);
     el.innerHTML = detailBar() + `<article class="detail-inner">${body}</article>`;
     el.querySelectorAll('details[data-k]').forEach((d) => { if (openDetails.has(d.dataset.k)) d.open = true; });
     if (opts.scroll != null || viewName() !== 'list') sc.scrollTop = keep;
@@ -685,7 +664,8 @@
     const t = top();
     const prev = stack[stack.length - 2];
     let label = null;
-    if (prev) label = prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id }) : (stageById(prev.sel.id) || {}).title;
+    if (prev) label = prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id })
+      : prev.sel.type === 'phase' ? (phaseById(prev.sel.id) || {}).title : (stageById(prev.sel.id) || {}).title;
     else if (!isWide()) label = 'Overview';
     if (!label) return '';
     return `<div class="detail-bar"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>`;
@@ -1049,6 +1029,41 @@
     return `<details class="how" data-k="how-${esc(s.id)}"><summary>How this step works</summary><div class="how-body">${h}</div></details>`;
   }
 
+  // ───────── phase detail ─────────
+  // a phase's own page: its steps (or, for the building phase, its pieces and the steps every piece goes through)
+  function miniRow(go, st, title, sub, right) {
+    return `<li><button type="button" class="mini-row" data-go="${esc(go)}">${mark(st, 'mark-sm')}<span class="mini-main"><span class="mini-title">${esc(title)}</span>${sub ? `<span class="mini-sum">${esc(sub)}</span>` : ''}</span><span class="mini-st">${esc(right || STATUS[st] || st)}</span></button></li>`;
+  }
+  function phaseDetail(id) {
+    const p = M.phases.find((x) => x.ph.id === id);
+    if (!p) return '<h2 id="detail-title" tabindex="-1">Unknown phase</h2>';
+    const st = p.view;
+    const fin = st === 'done' ? phaseFinished(p) : null;
+    let h = `<p class="eyebrow">Phase ${p.index + 1} of ${M.phases.length}</p>
+      <h2 id="detail-title" class="detail-title" tabindex="-1">${esc(p.ph.title)}</h2>
+      <div class="meta-row">${chip(st)}${fin ? `<span class="meta">${esc(fmtDay(fin))}</span>` : ''}</div>`;
+    const c = STATE && STATE.current;
+    if (c && (p.status === 'current' || p.status === 'blocked')) h += nowBox(c.stage);
+    const sl = slices();
+    if (p.isLoop) {
+      if (sl.length) {
+        h += section('Pieces', `<ul class="mini">${p.items.map((it) => miniRow(`piece:${it.id}`, it.status, `Piece ${it.index + 1} · ${pieceTitle(it.piece)}`,
+          it.piece.outcome ? cap(plain(it.piece.outcome)) : '', it.status === 'done' && pieceFinished(it.id) ? `Done · ${fmtShortDay(pieceFinished(it.id))}` : '')).join('')}</ul>`);
+      }
+      const cur = p.items.find((it) => it.children && it.children.length);
+      const steps = cur ? cur.children : p.stages.map((s) => ({ stage: s, status: 'later' }));
+      h += section(cur ? `Steps for piece ${cur.index + 1}` : 'Steps for every piece',
+        (sl.length ? '' : `<p class="muted">${esc(p.ph.loop || 'These steps repeat for every piece once the plan is approved.')}</p>`)
+        + `<ul class="mini">${steps.map((it) => miniRow(`stage:${it.stage.id}`, it.status, it.stage.title, it.stage.summary)).join('')}</ul>`);
+    } else {
+      h += section('Steps', `<ul class="mini">${p.items.map((it) => {
+        const f = it.status === 'done' ? stState(it.id).finished : null;
+        return miniRow(`stage:${it.id}`, it.status, it.stage.title, it.stage.summary, f ? `Done · ${fmtShortDay(f)}` : '');
+      }).join('')}</ul>`);
+    }
+    return h;
+  }
+
   // ───────── piece detail ─────────
   function pieceDetail(id) {
     const sl = slices();
@@ -1157,7 +1172,7 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-toggle],[data-back],#reader-body a[href]');
+    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-back],#reader-body a[href]');
     if (!t) return;
     if (t.matches('#reader-body a[href]')) {
       const href = t.getAttribute('href');
@@ -1172,14 +1187,6 @@
       return;
     }
     if (t.dataset.back !== undefined) { back(); return; }
-    if (t.dataset.toggle) {
-      const p = M.phases.find((x) => x.ph.id === t.dataset.toggle);
-      phaseOpen.set(t.dataset.toggle, !isPhaseOpen(p));
-      renderMaster();
-      const el = document.querySelector(`#steps [data-key="phase:${CSS.escape(t.dataset.toggle)}"]`);
-      if (el) el.focus({ preventScroll: true });
-      return;
-    }
     if (t.dataset.act) { localAction(t.dataset.act, t.dataset.path, t); return; }
     if (t.dataset.copy !== undefined) {
       copy(t.dataset.copy).then((ok) => toast(ok ? `Copied: ${t.dataset.copy}` : 'Could not copy the path'));
@@ -1199,7 +1206,7 @@
   function onKey(e) {
     if (e.key === 'Escape') {
       if (stack.length > 1 || (stack.length && !isWide() && viewName() === 'detail')) { e.preventDefault(); back(); return; }
-      if (isWide()) { const s = document.querySelector('#steps .is-selected'); if (s) s.focus(); }
+      if (isWide()) { const s = document.querySelector('#steps .is-selected[data-nav], #steps .is-selected [data-nav]'); if (s) s.focus(); }
       return;
     }
     const nav = e.target.closest && e.target.closest('#steps [data-nav]');
@@ -1211,12 +1218,6 @@
     else if (e.key === 'ArrowUp') j = Math.max(0, i - 1);
     else if (e.key === 'Home') j = 0;
     else if (e.key === 'End') j = items.length - 1;
-    else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && nav.dataset.toggle) {
-      const p = M.phases.find((x) => x.ph.id === nav.dataset.toggle);
-      const want = e.key === 'ArrowRight';
-      if (isPhaseOpen(p) !== want) { e.preventDefault(); nav.click(); }
-      return;
-    }
     if (j !== null) { e.preventDefault(); items[j].focus(); }
   }
 

@@ -204,7 +204,7 @@
       "done": { "all": ["specs/{feature}/slice-plan.md"] }
     },
     {
-      "id": "drift", "number": "05.5", "title": "Checking nothing changed underneath", "phase": "build", "per_slice": true,
+      "id": "drift", "number": "05.5", "title": "Checking nothing changed underneath", "phase": "build", "per_slice": true, "short": "Check",
       "summary": "Before each piece after the first: did anything change outside the plan?",
       "what": "Before each piece after the first, the project files are compared with what the previous piece touched. If something changed outside the plan, I stop and ask what to do.",
       "inputs": ["Previous piece's list of touched files"],
@@ -216,7 +216,7 @@
       "slice_done": { "inferred": true }
     },
     {
-      "id": "research", "number": "06", "title": "Researching the next piece", "phase": "build", "per_slice": true,
+      "id": "research", "number": "06", "title": "Researching the next piece", "phase": "build", "per_slice": true, "short": "Research",
       "summary": "Exact library versions, API details and a to-do list for one piece.",
       "what": "For one piece, a researcher looks up exactly what is needed - current library versions, API shapes, known pitfalls - with sources, and writes the step-by-step to-do list (tests first).",
       "inputs": ["Design", "Pinned technology versions", "Previous pieces' research"],
@@ -231,7 +231,7 @@
       "slice_done": { "all": ["specs/{feature}/slices/{slice}/step-spec.md", "specs/{feature}/slices/{slice}/knowledge.md"] }
     },
     {
-      "id": "execute", "number": "07", "title": "Building it, tests first", "phase": "build", "per_slice": true,
+      "id": "execute", "number": "07", "title": "Building it, tests first", "phase": "build", "per_slice": true, "short": "Build",
       "summary": "Tests written first (failing), then the code that makes them pass.",
       "what": "The builder writes each test first and watches it fail, then writes the code that makes it pass, saving after each step. This is the only place application code is written.",
       "inputs": ["To-do list", "Research notes", "Previous piece's handoff"],
@@ -247,7 +247,7 @@
       "slice_done": { "all": ["specs/{feature}/slices/{slice}/test-run.md", "specs/{feature}/slices/{slice}/touched-files.txt"] }
     },
     {
-      "id": "review", "number": "08", "title": "Independent review", "phase": "build", "per_slice": true,
+      "id": "review", "number": "08", "title": "Independent review", "phase": "build", "per_slice": true, "short": "Review",
       "summary": "Two separate reviewers (code + security); either can block.",
       "what": "Two reviewers who did not write the code check it in parallel: one for bugs, style and missing tests, one for security. A 'block' sends the piece back to the builder.",
       "inputs": ["The changes", "Test results"],
@@ -264,7 +264,7 @@
       "slice_done": { "all": ["specs/{feature}/slices/{slice}/review.md"] }
     },
     {
-      "id": "handoff", "number": "09", "title": "Writing the handoff", "phase": "build", "per_slice": true,
+      "id": "handoff", "number": "09", "title": "Writing the handoff", "phase": "build", "per_slice": true, "short": "Handoff",
       "summary": "A short summary of what the piece delivered, from the real changes.",
       "what": "A separate writer summarises what the piece delivered, from the actual changes, test results and review verdicts (not the builder's own story). The next piece starts from this summary; then the next piece begins automatically.",
       "inputs": ["The changes", "Test results", "Review verdict"],
