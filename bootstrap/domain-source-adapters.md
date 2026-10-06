@@ -1,7 +1,7 @@
 # Domain-Source Adapters
 
 How the `domain-context-mapper` (Stage 01.2) reaches the operator's scattered business knowledge —
-the Notion pages, wikis, and docs a customer feedback is implicitly written against. The design is
+the Notion pages, wikis, and docs a product brief is implicitly written against. The design is
 an **adapter registry with an `input/` fallback**: use a live connector when one is configured;
 otherwise structure an operator-provided export. The agent's job — a structured
 `domain-context.md` — is identical regardless of which adapter supplies the raw material.
@@ -19,7 +19,7 @@ otherwise structure an operator-provided export. The agent's job — a structure
 
 | Source | Live connector | How the mapper uses it | Fallback |
 |---|---|---|---|
-| **Notion** | Notion MCP connector, or an integration token with read scope on the workspace | Query the pages/databases the feedback implicates (search by the feedback's domain terms), read their content | Operator exports the relevant pages (Markdown/PDF) into `input/` |
+| **Notion** | Notion MCP connector, or an integration token with read scope on the workspace | Query the pages/databases the product brief implicates (search by the brief's domain terms), read their content | Operator exports the relevant pages (Markdown/PDF) into `input/` |
 | **Confluence** | Confluence MCP/REST connector | Fetch spaces/pages by key or search | Export/space dump into `input/` |
 | **Google Docs / Drive** | Drive MCP connector | Read named docs / a folder | Download into `input/` |
 | **Public docs site / help center** | `WebFetch` (the mapper has it) | Fetch the specific doc URLs the operator names | Save pages into `input/` |
@@ -47,11 +47,11 @@ than read access to the pages the run needs.
 
 ## Product / functionality sources
 
-The product/functionality dimension (how the SaaS actually works) is ingested by the built-in
+The product/functionality dimension (how a reference product the operator wants to emulate actually works) is ingested by the built-in
 `product-mapper` (`agents/product-mapper.md`) using the `product-map/` module — the UX Intelligence
-Map schemas. When scope marks it `needed`, the mapper crawls the product's docs (base URL from
+Map schemas. When scope marks it `reference-product`, the mapper crawls the reference product's docs (base URL from
 `constitution.md` § "Target context"), matches them to app routes, and — browser capability
-permitting (same opt-in as the Browser-Verifier) — captures the affected pages. If the operator
+permitting (same opt-in as the Browser-Verifier) — captures the relevant pages. If the operator
 already has a product map from their own tooling, they drop it in `input/product/` and the mapper
 **normalizes** it instead of crawling. Parameterize the module by filling three records
 (`product-map/schemas/{01_product_ontology,03_mapping_job,16_test_environment_profile}`); see

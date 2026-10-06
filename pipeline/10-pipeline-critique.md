@@ -81,7 +81,7 @@ gh issue create --repo SilvanSal/jacquard \
 ```
 
 Fields to extract from `PIPELINE_IMPROVEMENT_CRITIQUE/[feature]-[YYYY-MM-DD].md`:
-- `domain` → from constitution or feedback-brief
+- `domain` → from constitution or product-brief
 - `domain_complexity` → infer from research depth signals
 - `slices` → count from slice-plan
 - `quality_signals` → copy the quality signal summary table verbatim

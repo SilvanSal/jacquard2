@@ -33,3 +33,8 @@ TODO.md
 # Throwaway compatibility spikes (stage 04.7) — disposable by design, never
 # committed. Only specs/[feature]/stack-spike.md (the report) is kept.
 spikes/
+
+# Local secrets — real values never travel. `.env.example` (names only) is tracked.
+.env
+.env.*
+!.env.example

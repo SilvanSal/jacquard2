@@ -4,7 +4,7 @@ _Run: [YYYY-MM-DD] · Depth: shallow / deep · Sources: [Notion / Confluence / D
 
 > Produced by the `domain-context-mapper` at Stage 01.2. The structured extraction of **what the
 > business is, who the customers are, and how their work flows** — the knowledge the code does
-> not contain and that a customer feedback is almost always written against implicitly. Usually
+> not contain and that a product brief is almost always written against implicitly. Usually
 > this already exists but is scattered (e.g. across many Notion pages); this artifact consolidates
 > it into one structured, sourced map. Every non-obvious claim cites its source page so it can be
 > re-checked. Read at the depth the scope assessment set.
@@ -59,7 +59,7 @@ correct, independent of any code. These often become invariants or golden cases 
 
 ## Glossary / ubiquitous language
 
-The domain terms the feedback and specs must use consistently. Mismatched vocabulary between
+The domain terms the brief and specs must use consistently. Mismatched vocabulary between
 customer, operator, and code is a top source of the wrong thing getting built.
 
 | Term | Meaning in this business | Notes / synonyms |
@@ -67,13 +67,13 @@ customer, operator, and code is a top source of the wrong thing getting built.
 
 ## Gaps
 
-Knowledge the change plausibly needs that the sources did NOT provide — routed into the Stage 02
+Knowledge the product plausibly needs that the sources did NOT provide — routed into the Stage 02
 assumptions ledger (the operator, as domain expert, fills them there).
 
-- [missing knowledge, and why the change likely needs it]
+- [missing knowledge, and why the product likely needs it]
 
 ## Links
 
 - Scope assessment: `specs/scope-assessment.md`
-- Feedback brief: `specs/feedback-brief.md`
+- Product brief: `specs/product-brief.md`
 - Source adapters: `bootstrap/domain-source-adapters.md`

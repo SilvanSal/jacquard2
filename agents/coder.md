@@ -46,6 +46,9 @@ One pair at a time. Never skip RED. Never weaken a test. If a RED test passes im
 
 **If the step-spec has `(RED — eval)` sub-tasks** (non-deterministic / LLM-based criteria): also read `pipeline/07a-eval-harness.md` before starting those sub-tasks. It covers eval harness structure, free framework options, the non-deterministic Red-Green cycle, and evaluator-specific rules. Use `eval:` commit prefix instead of `test:` for those pairs.
 
+## Spike mode (Stage 02.5 — only when the dispatch prompt says so)
+A throwaway proof for ONE architecture question (`specs/architecture/candidates.md` § Spike). The prompt overrides the slice-oriented Reads/Writes above: read only that section and the chosen candidate's stack/versions; work **only under `spikes/architecture/`** (gitignored; no commits to the real source tree, no step-spec/plan needed); answer exactly the one question with the smallest possible proof against the real pinned versions; no feature code, no scaffolding for later; stop at the first definitive answer; write `spikes/architecture/result.md` (verdict `resolved-ok` / `resolved-fails` / `inconclusive`, commands + decisive output, versions, one-line implication). Full flow: `pipeline/02.5-architecture.md` § "Optional spike".
+
 ## Hard rules
 - **No sub-agent spawning.** This agent's frontmatter deliberately omits the `Agent` tool, so you cannot dispatch other subagents — and you must not try to. Do look-ups yourself with `Grep` / `Glob` / `Read` (e.g. "find all call sites of X" is a `Grep`, not a spawned Explore). If a task genuinely seems to need another agent, the step-spec is mis-scoped — raise it to the orchestrator instead of working around it.
 - Stay inside the step-spec's file list. Small additions OK; large detours mean step-spec is wrong — raise to orchestrator.

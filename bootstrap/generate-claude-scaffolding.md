@@ -2,10 +2,10 @@
 
 **Run by:** Orchestrator, ONCE per target project, in **two phases**:
 
-- **Phase A — after Stage 00, before Stage 01.** Installs everything that must exist *before the first subagent is dispatched*: the 16 agents, the hooks (+ their libs), `settings.json` (hooks, base permissions, env), and verifies them. Ends with **the one session restart** (a newly created `.claude/agents/` is only loaded at session start; hooks and settings are also snapshotted at start).
-- **Phase B — after Stage 01 has produced `tech-stack.md` (brownfield), or after Stage 03 pins the stack (greenfield, where `tech-stack.md` is `_TBD_` until then).** Pins the tech-stack-dependent parts: test/build `Bash(...)` permission entries and the per-project agent substitutions. Phase B touches **only `permissions` and agent bodies** — never `hooks` — so it needs **no restart**.
+- **Phase A — after Stage 00, before Stage 01.** Installs everything that must exist *before the first subagent is dispatched*: the 18 agents, the hooks (+ their libs), `settings.json` (hooks, base permissions, env), and verifies them. Ends with **the one session restart** (a newly created `.claude/agents/` is only loaded at session start; hooks and settings are also snapshotted at start).
+- **Phase B — right after Stage 02.5 (Architecture), once the Architect has pinned `tech-stack.md`** (until then it is `_TBD — pinned at Stage 02.5 by the Architect_`; this is greenfield, so there is no earlier path). Pins the tech-stack-dependent parts: test/build `Bash(...)` permission entries and the per-project agent substitutions. Phase B touches **only `permissions` and agent bodies** — never `hooks` — so it needs **no restart**.
 
-Why split: Stage 01 already dispatches named agents (`scope-assessor`, the mappers) and relies on hook-enforced read isolation. Those exist in the target only after bootstrap, so the old "after Stage 01" ordering left Stage 01 with neither. Only the tech-stack-dependent bits genuinely have to wait for Stage 01 / 03.
+Why split: Stage 01 already dispatches named agents (`scope-assessor`, the mappers) and relies on hook-enforced read isolation. Those exist in the target only after bootstrap, so the old "after Stage 01" ordering left Stage 01 with neither. Only the tech-stack-dependent bits genuinely have to wait for Stage 02.5, when the stack is pinned.
 
 **Reads:** `claude-md-template/`, `agents/`, `hooks/`, `product-map/`, `templates/*.md`, the target project's existing state.
 **Produces:** a `.claude/` directory in the target project root with subagents, settings, and hook scripts; `specs/.pipeline-state/`.
@@ -18,17 +18,18 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
 
 ```
 <target-project>/
-├── CLAUDE.md                        # written in stage 01
-├── tech-stack.md                    # written in stage 01
-├── code-style.md                    # written in stage 01
-├── best-practices.md                # written in stage 01
+├── .env.example                     # TRACKED: required env var NAMES only, never values (Phase A creates; Phase B updates)
+├── CLAUDE.md                        # skeleton written in stage 01
+├── tech-stack.md                    # skeleton in stage 01 (`_TBD`); pinned by the Architect at stage 02.5
+├── code-style.md                    # skeleton written in stage 01
+├── best-practices.md                # skeleton written in stage 01
 ├── product-map/                     # copied verbatim from the pipeline repo (Phase A; unless the product dimension is never used)
 ├── specs/
 │   ├── .pipeline-state/             # Phase A creates it. Orchestrator-owned: markers + continue.md (see "Markers")
 │   └── ...                          # written by stages 00+
 └── .claude/
     ├── settings.json                # permissions + hooks + env
-    ├── agents/                      # 16 files, copied verbatim (Phase A)
+    ├── agents/                      # 18 files, copied verbatim (Phase A)
     └── hooks/
         ├── lib-path.sh              # SOURCED: fail-closed trap, jq-free payload parsing, path normalization
         ├── lib-shell.sh             # SOURCED: quote-aware command splitter/tokenizer for the Bash guards
@@ -53,13 +54,15 @@ Subagent definitions live at `agents/[name].md`. **Copy them into `.claude/agent
 
 > The repo-root `agents/` directory is **not** loaded by Claude Code; only `.claude/agents/` (project) or a plugin are. Until Phase A has run **and the session has been restarted**, `subagent_type: "scope-assessor"` etc. do not resolve.
 
-### Agents to copy (16)
+### Agents to copy (18)
 ```
 agents/scope-assessor.md
 agents/context-mapper.md
 agents/domain-context-mapper.md
 agents/product-mapper.md
 agents/schema-drafter.md
+agents/architect.md
+agents/stack-researcher.md
 agents/spec-author.md
 agents/phase-planner.md
 agents/slice-planner.md
@@ -92,18 +95,19 @@ If `browser-verifier.md`'s `mcp__BROWSER_MCP__*` is left unsubstituted it silent
 
 ### Model overrides
 Default is `sonnet`. The **critical-thinking stages are pinned to `opus`** — they make structural judgments downstream stages cannot revisit cheaply, or are the place where getting it wrong is most expensive:
-- `schema-drafter` (Stage 02) — interprets under-specified feedback against the context and surfaces the implicit assumptions; the single most reasoning-heavy point in jacquard_sober (the analog of the discovery pipeline's Conception).
-- `spec-author` (Stage 03) and `slice-planner` (Stage 05) — structural decisions downstream stages inherit.
+- `schema-drafter` (Stage 02) — interprets the under-specified product brief against the context and surfaces the implicit assumptions; the single most reasoning-heavy point in jacquard_sober (the analog of the discovery pipeline's Conception).
+- `architect` (Stage 02.5) — chooses the system architecture (drivers → candidates → decision matrix → ADRs). The most expensive decision to reverse, since every feature, phase and slice inherits it.
+- `spec-author` (Stage 03), `phase-planner` (Stage 04.5) and `slice-planner` (Stage 05) — structural decisions downstream stages inherit (phase ordering fixes what ships first and which architecture components come online when).
 
-Keep the reviewers, the coder, and the mechanical stages (scope-assessor, context-mapper, domain-context-mapper, phase-planner, step-researcher, handoff-writer, verifiers, pipeline-critic) on `sonnet` — they execute against already-settled structure or gather/relay, and the reviewers' parallel dispatch benefits from faster, cheaper runs. The agent frontmatter is the source of truth for each; this note just records the rationale.
+Keep the reviewers, the coder, and the mechanical stages (scope-assessor, context-mapper, domain-context-mapper, product-mapper, **stack-researcher**, step-researcher, handoff-writer, verifiers, pipeline-critic) on `sonnet` — they execute against already-settled structure or gather/relay evidence (the stack-researchers are a parallel web-research fan-out that reports sourced evidence and recommends nothing, so the cheaper tier is the right one), and the reviewers' parallel dispatch benefits from faster, cheaper runs. The agent frontmatter is the source of truth for each; this note just records the rationale.
 
-**Aliases vs pinned model IDs (a conscious choice).** The agents use the floating aliases `sonnet` / `opus` rather than dated full IDs. Claude Code's `model` field accepts either an alias (`sonnet`, `opus`, `haiku`, `fable`) or a full ID (e.g. `claude-opus-5`). Aliases are chosen deliberately here for **portability** — a project bootstrapped today keeps tracking the current best model in each tier without editing 16 files each model generation. The tradeoff is **reproducibility**: an alias can silently resolve to a newer model over time, so two runs months apart are not guaranteed to use the same weights. If a target project needs strict reproducibility (e.g. an audited pipeline), substitute the full model ID for each agent's `model:` at bootstrap and record the pin in `tech-stack.md`. Default to aliases unless the project asks for pinning.
+**Aliases vs pinned model IDs (a conscious choice).** The agents use the floating aliases `sonnet` / `opus` rather than dated full IDs. Claude Code's `model` field accepts either an alias (`sonnet`, `opus`, `haiku`, `fable`) or a full ID (e.g. `claude-opus-5`). Aliases are chosen deliberately here for **portability** — a project bootstrapped today keeps tracking the current best model in each tier without editing 18 files each model generation. The tradeoff is **reproducibility**: an alias can silently resolve to a newer model over time, so two runs months apart are not guaranteed to use the same weights. If a target project needs strict reproducibility (e.g. an audited pipeline), substitute the full model ID for each agent's `model:` at bootstrap and record the pin in `tech-stack.md`. Default to aliases unless the project asks for pinning.
 
 ### Constraints that must survive the copy
 - **All reviewers are read-only.** No Write/Edit in `tools:`; Bash confined by `guard-bash.sh` (above).
 - **Browser-Verifier runs end-of-feature only, never per slice.** The skill description and agent description already say this — do not edit it out.
 - **The Coder's code writes are gated by hooks, not by a narrowed `tools:` list** (the `tools:` field is tool-level, not path-level). `require-plan.sh` + `require-step-spec.sh` refuse application-code `Write`/`Edit` until a plan and the active slice's step-spec exist; the `settings.json` `ask` entries add a human confirmation on top. These rules are **session-wide**, not per-agent (per the Claude Code subagents docs) — which is fine, because the Coder is the only agent that writes application code.
-- **Per-agent write confinement is a hook, NOT `settings.json`.** `settings.json` permissions are session-wide, so a "handoff.md-only" rule would restrict *every* agent — there is no per-agent path scope in `settings.json` or in `tools:`. `restrict-writes.sh` keys on payload `agent_type`: it confines the Handoff-Writer to `specs/*/slices/*/handoff.md` + `specs/*/session-log.md`, and denies **every** subagent writes to the pipeline's control files (below). Do not claim `settings.json` scopes anything per-agent — it does not.
+- **Per-agent write confinement is a hook, NOT `settings.json`.** `settings.json` permissions are session-wide, so a "handoff.md-only" rule would restrict *every* agent — there is no per-agent path scope in `settings.json` or in `tools:`. `restrict-writes.sh` keys on payload `agent_type`: it confines the Handoff-Writer to `specs/*/slices/*/handoff.md` + `specs/*/session-log.md`, the Stack-Researcher to `specs/architecture/landscape/**`, the Architect to `specs/architecture/**` **excluding `landscape/**`** + the root `tech-stack.md`, and denies **every** subagent writes to the pipeline's control files (below). Do not claim `settings.json` scopes anything per-agent — it does not.
 
 ## Markers and identity (read this before touching the hooks)
 
@@ -116,7 +120,7 @@ Keep the reviewers, the coder, and the mechanical stages (scope-assessor, contex
 | `specs/.pipeline-state/current-stage` = `walking-skeleton` | orchestrator, before dispatching the Stage 04.7 Coder; **reset to `orchestrator` when 04.7 ends** | **REQUIRED.** Opens the code-write gate for the Coder (and the main thread) before any slice-plan exists. Subagents cannot write it, and the window is honoured only for `agent_type` `coder`/absent. |
 | `specs/.pipeline-state/active-slice` (`S01`, `S02a`, …) | orchestrator, at the start of each slice | **REQUIRED** during slice execution: scopes `require-step-spec.sh` to *that* slice's step-spec and the Coder's read-list to that slice. A malformed value (not `S0N`) makes the gate deny rather than be used as a glob. |
 | `specs/.pipeline-state/current-stage` = a role slug | orchestrator, before a dispatch | **OPTIONAL fallback** identity for old Claude Code builds that don't send `agent_type`. A stale value can mis-confine the orchestrator (e.g. a left-over `handoff-writer`) — if you write it, reset it to `orchestrator` after the subagent returns. |
-| `specs/.pipeline-state/continue.md` | orchestrator, on context overflow or the Phase-A restart | resume pointer |
+| `specs/.pipeline-state/continue.md` | orchestrator, **at every stage transition, gate opening and recorded answer batch** (template `templates/continue.md`); also on overflow / the Phase-A restart | **TRACKED** resume pointer — always current, so a different person/machine/account can continue (`00-START-HERE.md` § "Picking up someone else's project"). The two markers above are git-ignored; a resumer recreates them from this file. |
 
 **Protected control files — a subagent can never write these.** `restrict-writes.sh` (Write/Edit/MultiEdit/NotebookEdit) and `guard-bash.sh` (Bash) deny, for any call carrying `agent_type`: `specs/.pipeline-state/**`, `.claude/hooks/**`, `.claude/settings*.json`, `.claude/agents/**`, and `specs/product-map/approvals.yaml` (the human-approval ledger: only the main-thread orchestrator writes it, and only after the human approves *in chat*). Without this an agent could write `walking-skeleton` into the marker and open its own code gate, or edit the hooks that fence it. Main-thread writes are unaffected.
 
@@ -158,7 +162,9 @@ Keep the reviewers, the coder, and the mechanical stages (scope-assessor, contex
       "Bash(*--no-gpg-sign*)",
       "Bash(*--no-hooks*)",
       "Bash(*core.hooksPath*)",
-      "Edit(**/.env*)"
+      "Edit(**/.env)",
+      "Edit(**/.env.local)",
+      "Edit(**/.env.production)"
     ]
   },
   "hooks": {
@@ -212,7 +218,10 @@ Why each part is the way it is:
 - **Matcher is an unanchored regex on the tool name.** `Write|Edit|MultiEdit|NotebookEdit` is spelled out so intent is explicit (note `Write|Edit` alone would also match `NotebookEdit`). `NotebookEdit` carries `notebook_path`, not `file_path`; every hook treats it as the write target. The `Read` matcher does **not** cover Grep, Glob, or Bash reads.
 - **`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2"`.** Subagents can nest (3 layers by default). The constitution's rule is depth ≤ 1 below a stage agent: *orchestrator → stage agent → at most one Explore-style helper*. Depth `2` allows exactly that and stops a stage agent's helper from fanning out further (each layer re-reads context and multiplies cost). Raise it only deliberately.
 - **`SubagentStop` → `run-python.sh … validate-state.py --hook`.** `python3` is often missing (or the Windows Store stub); `run-python.sh` finds a *working* interpreter (`python3`, `python`, `py -3`, verified by executing a trivial `-c`) and, if none exists, emits a non-blocking `systemMessage` instead of failing silently. `--hook` mode is silent when consistent and, on ERRORs, prints JSON with `systemMessage` (shown to the user) and `hookSpecificOutput.additionalContext` (fed back to Claude). See the table below for what this does and doesn't guarantee.
+- **`Edit(**/.env)` etc. are listed explicitly, not as `.env*`,** so the real secret files stay un-editable by the agents while the tracked, value-free `.env.example` remains writable by the orchestrator.
 - **The `deny` Bash rules are defense in depth** for the hook-bypass flags; `no-bypass-hooks.sh` is the real check (a permission pattern can't see `-n` or `HUSKY=0`).
+
+**Spike caveat.** The optional Stage-02.5 architecture spike runs the Coder (throwaway, `spikes/architecture/`) *before* the stack is pinned, so its `Bash` commands are not yet in `permissions` — expect permission prompts, or run Phase B early for the chosen candidate and re-run it after Stage 02.5 finalizes.
 
 Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build tool `tech-stack.md` pins for this project — that is the Phase B step. Delete the ones that don't apply. Don't leave unused entries — the ask list is load-bearing (every entry is an extra permission prompt otherwise).
 
@@ -226,10 +235,10 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 | `lib-shell.sh` | sourced | Quote-aware command splitter/tokenizer + "does this segment write to path X" heuristic, shared by the two Bash guards. |
 | `require-step-spec.sh` | PreToolUse `Write\|Edit\|MultiEdit\|NotebookEdit` | **Gate.** Blocks application-code writes when no `step-spec.md` exists for the **active** slice. Exempt (at the **repo root only**, after normalization): `specs/`, `input/`, `spikes/`, `reports/`, `product-map/`, `PIPELINE_IMPROVEMENT_CRITIQUE/`, `.claude/`, and the root files `CLAUDE.md` / `tech-stack.md` / `code-style.md` / `best-practices.md`. `src/components/input/x.tsx`, `tests/specs/x.ts`, and paths outside the project are **not** exempt. Open during Stage 04.7 (marker, Coder only). |
 | `require-plan.sh` | same | **Gate.** Blocks application-code writes when no `slice-plan.md` exists for any feature. Same exemptions and skeleton window. |
-| `restrict-writes.sh` | same | **Gate.** For any call with `agent_type`: denies the protected control files (above). Also per-agent confinement keyed on `agent_type` (fallback: optional marker) — the Handoff-Writer may write only `handoff.md` / `session-log.md`. Main thread unaffected. |
+| `restrict-writes.sh` | same | **Gate.** For any call with `agent_type`: denies the protected control files (above). Also per-agent confinement keyed on `agent_type` (fallback: optional marker) — the Handoff-Writer may write only `handoff.md` / `session-log.md`; the Stack-Researcher only `specs/architecture/landscape/**`; the Architect only `specs/architecture/**` (not `landscape/**`) + the root `tech-stack.md`. The Spec-Author is not confined (it writes `architecture-deviation.md`); `spikes/**` stays exempt from the code gates. Main thread unaffected. |
 | `no-bypass-hooks.sh` | PreToolUse `Bash` | **Gate.** Splits the command on `; && \|\| \| & newline $( )` (quote-aware) and judges only segments that run `git commit/push/merge/rebase/…` (allowing leading `VAR=…` and `git -c …`), set a hook-skipping env var, or delete/move/truncate hook files. Flags: `--no-verify` (and abbreviations), `--no-gpg-sign`, `--no-hooks`, `-n` in any short-flag cluster of `git commit` (`-nm`, `-an`, …; **not** inside a quoted `-m` value), `HUSKY=0`, `HUSKY_SKIP_HOOKS`, `SKIP=…`, `core.hooksPath` (config or `-c`), `rm`/`mv`/`truncate`/`find -delete`/`git rm` on `.git/hooks/*` or `.husky/*`. `grep -rn "--no-verify" docs/` is fine. Recurses into `bash -c "…"`. Unparseable payload → scans the raw payload (fail-closed). |
 | `guard-bash.sh` | PreToolUse `Bash` | **Gate, subagents only.** Denies control-file writes through the shell, and confines `code-reviewer`/`security-reviewer` to read-only `git` inspection. Heuristic, not a sandbox (see "Honest limits"). |
-| `restrict-reads.sh` | PreToolUse `Read` | **Guardrail.** Enforces the load-bearing "must not read" rules from each agent's read-list, keyed on payload `agent_type` (fallback: optional marker). Fails **open** on an internal error but says so via `systemMessage`. |
+| `restrict-reads.sh` | PreToolUse `Read` | **Guardrail.** Enforces the load-bearing "must not read" rules from each agent's read-list, keyed on payload `agent_type` (fallback: optional marker). Architect and Stack-Researcher are denied only `best-practices.md` / `code-style.md`. Fails **open** on an internal error but says so via `systemMessage`. |
 | `stop-after-handoff.sh` | Stop | Reminder only (does not block): nudges the orchestrator to auto-advance after a handoff commit. |
 | `run-python.sh` | launcher | Runs a script with the first Python 3 that actually executes. `--probe` prints it. In `--hook` mode with no Python, emits a non-blocking `systemMessage` and exits 0. |
 | `validate-state.py` | `SubagentStop` (`--hook`) + standalone | Deterministic consistency check of the pipeline's own bookkeeping. **Standalone** (orchestrator runs it at session start and at each slice boundary): prints WARN/ERROR lines, exit 1 on ERROR — *this* is the authoritative gate. **`--hook`**: silent when consistent; on ERRORs prints one JSON object (`systemMessage` + `additionalContext`) and exits 0. |
@@ -243,6 +252,7 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 **Orchestrator responsibilities:**
 - Write `specs/.pipeline-state/current-stage` = `walking-skeleton` before dispatching the Stage 04.7 Coder, and reset it to `orchestrator` when 04.7 ends (an open skeleton marker keeps the code gate open; `validate-state.py` warns if it lingers after a slice-plan exists).
 - Write `specs/.pipeline-state/active-slice` (`S0N`) at the start of each slice.
+- Keep `specs/.pipeline-state/continue.md` current and committed (every stage transition, gate opening, answer batch).
 - Optionally write the role slug to `current-stage` before a dispatch (fallback identity only); reset it to `orchestrator` afterwards.
 - Only the orchestrator writes `specs/product-map/approvals.yaml`, and only after the human approves in chat.
 
@@ -250,37 +260,38 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 
 ## Rules for this bootstrap step
 
-- **Run once per project (Phase A once, Phase B once).** If `.claude/` already exists in the target, do not overwrite. Instead, diff the existing files against the expected structure and surface mismatches to the user; if the user already has their own `settings.json`, merge the `hooks` / `env` / `permissions` entries above into it rather than replacing it.
+- **Run once per project (Phase A once; Phase B after Stage 02.5, and again after any architecture amend that changes the stack — it is idempotent).** If `.claude/` already exists in the target, do not overwrite. Instead, diff the existing files against the expected structure and surface mismatches to the user; if the user already has their own `settings.json`, merge the `hooks` / `env` / `permissions` entries above into it rather than replacing it.
 - **Copy pre-authored agents and hooks verbatim.** Do not distill or re-derive them. `agents/` and `hooks/` are the source of truth.
 - **Substitute only the documented tokens, in Phase B.** Bash entries from `tech-stack.md`; runtime tokens like `[feature]` / `[N]` stay literal (the orchestrator fills them at dispatch).
 - **Do not write into `specs/` content.** Bootstrap creates only `specs/.pipeline-state/` (empty). Specs are the output of stages 00+.
-- **Phase A ends with a restart; Phase B does not.** After Phase A, write `specs/.pipeline-state/continue.md` (next step: Stage 01, scope-assessor dispatch) and ask the user to start a fresh session so `.claude/agents/`, the hooks and `settings.json` are loaded. This is the single, planned restart. Phase B changes only `permissions` (applied live) and existing agent bodies (picked up on `/agents` reload or the next session start); it must not change `hooks`, because hook edits are only applied after a restart/review.
+- **Phase A ends with a restart; Phase B does not.** After Phase A, write `specs/.pipeline-state/continue.md` (from `templates/continue.md`; next step: Stage 01, scope-assessor dispatch) and ask the user to start a fresh session so `.claude/agents/`, the hooks and `settings.json` are loaded. This is the single, planned restart. Phase B changes only `permissions` (applied live) and existing agent bodies (picked up on `/agents` reload or the next session start); it must not change `hooks`, because hook edits are only applied after a restart/review.
 
 ## Orchestrator dispatch prompt — Phase A (after Stage 00, before Stage 01)
 
 > You are the Bootstrap subagent, **Phase A**. `specs/constitution.md` must exist (Stage 00 done) — if not, stop and report it. You do **not** need `tech-stack.md` yet.
 >
-> 1. Copy every file under the pipeline's `agents/` to `.claude/agents/` in the target project, verbatim (16 files).
+> 1. Copy every file under the pipeline's `agents/` to `.claude/agents/` in the target project, verbatim (18 files).
 > 2. Copy **every** file under the pipeline's `hooks/` into `.claude/hooks/` verbatim — the 5 gate/guardrail hooks, `stop-after-handoff.sh`, **`lib-path.sh`, `lib-shell.sh`, `guard-bash.sh`, `run-python.sh`**, `validate-state.py`, `preflight-check.sh`, `test-hooks.sh` — and `chmod +x` the `.sh` files. Do NOT re-type or re-derive them. Create `specs/.pipeline-state/` (empty).
 > 3. Write `.claude/settings.json` per the template in `bootstrap/generate-claude-scaffolding.md` (hooks, `env`, base permissions). If the project already has one, merge. Adapt `Edit(**/src/**)` to the project's real layout. Leave the tech-stack `Bash(...)` entries out for now (Phase B). Expect Claude Code to prompt for each `.claude/` write (protected path); that is normal.
 > 4. Copy the pipeline's `product-map/` directory verbatim into the target project root as `product-map/` (the `product-mapper` and `browser-verifier` read its schemas/prompts/governance at runtime and run `product-map/validate-map.py`). Skip only if the operator has confirmed the product dimension will never be used. The copy includes `schemas/22_approval_ledger.schema.yaml` and `examples/approvals.yaml` (the format of the human approval ledger). The **real** ledger, `specs/product-map/approvals.yaml`, is created later by the orchestrator in Stage 01 and is **orchestrator-only**: `restrict-writes.sh` (Write/Edit) and `guard-bash.sh` (Bash) deny any subagent write to it; it records only what the operator approved in chat. Agents run the validator through `bash .claude/hooks/run-python.sh product-map/validate-map.py …`. `validate-map.py` needs Python 3 + PyYAML (`pip install pyyaml`).
 > 5. Run `bash .claude/hooks/preflight-check.sh`. If it exits non-zero (a required tool — `jq`, `git`, or Python/PyYAML when `product-map/` was copied — is missing), surface its output in plain language and STOP; the hooks degrade or fail otherwise.
 > 6. Run `bash .claude/hooks/test-hooks.sh`; every assertion must pass. This proves the copied gates fire, kept their stdin wiring, and fail closed. Do not proceed on a failure.
-> 7. Write `specs/.pipeline-state/continue.md`: current stage = 00 done, next = Stage 01 (dispatch `scope-assessor`), feature slug if known. Then output the file tree under `.claude/` and tell the user to **restart the session once** (so the new agents/hooks/settings load) and resume. Stop.
+> 7. Create the tracked `.env.example` at the project root (env var **names** the project needs so far, each with a one-line comment, **no values**; if nothing is known yet write just a header comment — Phase B and later stages append). Real secrets live only in the local git-ignored `.env`; make sure `.gitignore` ignores `.env` and `.env.*` except `.env.example`.
+> 8. Write `specs/.pipeline-state/continue.md` from `templates/continue.md`: current stage = 00 done, next = Stage 01 (dispatch `scope-assessor`), feature slug if known. Then output the file tree under `.claude/` and tell the user to **restart the session once** (so the new agents/hooks/settings load) and resume. Stop.
 >
 > Do NOT re-derive agents from `pipeline/*.md`. The `agents/` directory is the source of truth.
 
-## Orchestrator dispatch prompt — Phase B (after Stage 01 produced `tech-stack.md`; greenfield: after Stage 03 pins the stack)
+## Orchestrator dispatch prompt — Phase B (right after Stage 02.5 pinned `tech-stack.md`)
 
-> You are the Bootstrap subagent, **Phase B**. Read `tech-stack.md` from the target project root. If it is missing, stop and report that Stage 01 is incomplete. If it is `_TBD_`, this is greenfield — stop and run Phase B after Stage 03 pins the stack.
+> You are the Bootstrap subagent, **Phase B**. Read `tech-stack.md` from the target project root. If it is missing, stop and report that Stage 02.5 is incomplete. If it still says `_TBD — pinned at Stage 02.5 by the Architect_` (or `_TBD_`), the Architect has not pinned the stack yet — stop and run Phase B after Stage 02.5.
 >
 > 1. In `.claude/settings.json` `permissions`, add the test/build `Bash(<tool>*)` entries `tech-stack.md` pins (to `allow` or `ask` as the existing entries are) and **delete** the template entries that don't apply. Do not leave placeholders. Touch **only** `permissions` — never `hooks` or `env`.
 > 2. In `.claude/agents/browser-verifier.md`, substitute `mcp__BROWSER_MCP__*` with the real browser-MCP server wildcard (`/mcp` shows the server name), or remove that agent if no browser MCP is configured. Substitute any other documented per-project token; leave `[feature]`-style runtime tokens literal. If the project needs pinned model IDs, apply them here and record the pin in `tech-stack.md`.
-> 3. Re-run `bash .claude/hooks/test-hooks.sh` (cheap sanity check that nothing in `.claude/hooks/` changed) and `bash .claude/hooks/run-python.sh .claude/hooks/validate-state.py`.
-> 4. Output a diff summary of what changed. No restart is needed (permissions apply live; if the session does not pick up an edited agent, run `/agents` or restart). Continue the pipeline.
+> 3. Update `.env.example` with the env var **names** the pinned stack/approved APIs need (names + a one-line purpose each; never values), removing stale ones. Re-run `bash .claude/hooks/test-hooks.sh` (cheap sanity check that nothing in `.claude/hooks/` changed) and `bash .claude/hooks/run-python.sh .claude/hooks/validate-state.py`.
+> 4. Output a diff summary of what changed. Phase B is **re-runnable**: after an architecture amend that changes the stack, run it again — it re-pins `permissions` to the new `tech-stack.md`. No restart is needed (permissions apply live; if the session does not pick up an edited agent, run `/agents` or restart). Continue the pipeline.
 
 ## Stop conditions
 
-**Phase A:** `.claude/` exists in the target project with `settings.json`, all **16** agent files, and all **13** files of the pipeline repo's `hooks/` — the 2 sourced libs (`lib-path.sh`, `lib-shell.sh`); the 6 `PreToolUse` hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `guard-bash.sh`, `restrict-reads.sh`); `stop-after-handoff.sh` (`Stop`); `validate-state.py` (`SubagentStop`, via `run-python.sh`); and the standalones `run-python.sh`, `preflight-check.sh`, `test-hooks.sh` — copied verbatim and executable; `specs/.pipeline-state/` exists; `product-map/` copied (unless waived); `preflight-check.sh` reports all **required** tools present; `test-hooks.sh` passes with 0 failures; `continue.md` is written; and the user has been told to **restart once**. The orchestrator does not proceed to Stage 01 until the session has been restarted.
+**Phase A:** `.claude/` exists in the target project with `settings.json`, all **18** agent files, and all **13** files of the pipeline repo's `hooks/` — the 2 sourced libs (`lib-path.sh`, `lib-shell.sh`); the 6 `PreToolUse` hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `guard-bash.sh`, `restrict-reads.sh`); `stop-after-handoff.sh` (`Stop`); `validate-state.py` (`SubagentStop`, via `run-python.sh`); and the standalones `run-python.sh`, `preflight-check.sh`, `test-hooks.sh` — copied verbatim and executable; `specs/.pipeline-state/` exists; `product-map/` copied (unless waived); `preflight-check.sh` reports all **required** tools present; `test-hooks.sh` passes with 0 failures; `.env.example` exists (names only); `continue.md` is written; and the user has been told to **restart once**. The orchestrator does not proceed to Stage 01 until the session has been restarted.
 
-**Phase B:** `settings.json` `permissions` contain exactly the tech-stack's test/build `Bash(...)` entries (no unused template entries), `browser-verifier.md` has a real MCP wildcard (or is removed), `test-hooks.sh` still passes, and the diff summary has been shown. No restart required.
+**Phase B:** `settings.json` `permissions` contain exactly the tech-stack's test/build `Bash(...)` entries (no unused template entries), `browser-verifier.md` has a real MCP wildcard (or is removed), `test-hooks.sh` still passes, `.env.example` lists the pinned stack's env var names, and the diff summary has been shown. No restart required.

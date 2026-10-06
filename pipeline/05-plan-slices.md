@@ -1,7 +1,7 @@
 # Stage 05 — Plan Vertical Slices
 
 **Run by:** `Slice-Planner` subagent (fresh context)
-**Reads:** `specs/[feature]/phase-plan.md`, `specs/[feature]/design.md`, `specs/[feature]/eval-spec.md`, `specs/[feature]/walking-skeleton.md` (the kept skeleton each slice deepens), `tech-stack.md`, `specs/constitution.md`
+**Reads:** `specs/[feature]/phase-plan.md`, `specs/[feature]/design.md`, `specs/architecture/architecture.md` (slices must follow the chosen architecture's components and boundaries where relevant; a needed deviation is raised to the orchestrator, not decided here), `specs/[feature]/eval-spec.md`, `specs/[feature]/walking-skeleton.md` (the kept skeleton each slice deepens), `tech-stack.md`, `specs/constitution.md`
 **Produces:** `specs/[feature]/slice-plan.md`
 
 ## Purpose

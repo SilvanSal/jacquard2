@@ -100,6 +100,8 @@ setup_stage_cm()      { mk current-stage context-mapper; }
 setup_stage_dcm()     { mk current-stage domain-context-mapper; }
 setup_skeleton()      { mk current-stage walking-skeleton; }
 setup_stage_handoff() { mk current-stage handoff-writer; }
+setup_stage_architect() { mk current-stage architect; }
+setup_stage_stackres()  { mk current-stage stack-researcher; }
 setup_legacy_skeleton() { mkdir -p .claude/.state; echo walking-skeleton > .claude/.state/current-stage; }
 setup_winroot()       { export CLAUDE_PROJECT_DIR="$(pwd -W)"; }
 setup_nojq()          { mkdir -p fakebin; printf '#!/bin/sh\nexit 127\n' > fakebin/jq; chmod +x fakebin/jq; export PATH="$PWD/fakebin:$PATH"; }
@@ -255,6 +257,13 @@ assert "agent_type overrides wrong marker"           $RR '{"agent_type":"context
 assert "reviewer agent_type is unrestricted"         $RR '{"agent_type":"code-reviewer","tool_input":{"file_path":"specs/domain-context.md"}}' allow
 assert "coder denied OTHER slice (active-slice marker)" $RR '{"agent_type":"coder","tool_input":{"file_path":"specs/f/slices/S02/knowledge.md"}}' deny setup_active_s01
 assert "coder allowed its own slice"                 $RR '{"agent_type":"coder","tool_input":{"file_path":"specs/f/slices/S01/step-spec.md"}}' allow setup_active_s01
+assert "architect denied best-practices.md"          $RR '{"agent_type":"architect","tool_input":{"file_path":"best-practices.md"}}' deny
+assert "architect denied code-style.md"              $RR '{"agent_type":"architect","tool_input":{"file_path":"code-style.md"}}' deny
+assert "stack-researcher denied best-practices.md"   $RR '{"agent_type":"stack-researcher","tool_input":{"file_path":"best-practices.md"}}' deny
+assert "stack-researcher denied code-style.md"       $RR '{"agent_type":"stack-researcher","tool_input":{"file_path":"code-style.md"}}' deny
+assert "architect ALLOWED the schema + drivers"      $RR '{"agent_type":"architect","tool_input":{"file_path":"specs/feat/schema.md"}}' allow
+assert "architect ALLOWED tech-stack.md and context-map" $RR '{"agent_type":"architect","tool_input":{"file_path":"specs/context-map.md"}}' allow
+assert "stack-researcher ALLOWED drivers.md"         $RR '{"agent_type":"stack-researcher","tool_input":{"file_path":"specs/architecture/drivers.md"}}' allow
 assert_rc "guardrail crash fails OPEN with a systemMessage" $RR '{"agent_type":"coder","tool_input":{"file_path":"specs/context-map.md"}}' 0 setup_crashlib "systemMessage"
 
 echo "restrict-writes.sh"
@@ -266,6 +275,33 @@ assert "handoff-writer DENIED src write"          $RW '{"agent_type":"handoff-wr
 assert "handoff-writer DENIED other spec"         $RW '{"agent_type":"handoff-writer","tool_input":{"file_path":"specs/feat/design.md"}}' deny
 assert "handoff-writer DENIED src/handoff.md"     $RW '{"agent_type":"handoff-writer","tool_input":{"file_path":"src/handoff.md"}}' deny
 assert "handoff-writer via marker fallback denied" $RW '{"tool_input":{"file_path":"src/app.py"}}' deny setup_stage_handoff
+# architect / stack-researcher confinement (Stage 02.5)
+assert "stack-researcher ALLOWED landscape/<layer>.md" $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"specs/architecture/landscape/database.md"}}' allow
+assert "stack-researcher ALLOWED landscape (abs)"    $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"@ROOT@/specs/architecture/landscape/hosting.md"}}' allow
+assert "stack-researcher ALLOWED landscape (Windows path)" $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"@WIN@\\specs\\architecture\\landscape\\ui.md"}}' allow setup_winroot
+assert "stack-researcher DENIED drivers.md"          $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"specs/architecture/drivers.md"}}' deny
+assert "stack-researcher DENIED candidates.md"       $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"specs/architecture/candidates.md"}}' deny
+assert "stack-researcher DENIED tech-stack.md"       $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"tech-stack.md"}}' deny
+assert "stack-researcher DENIED src write"           $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"src/app.py"}}' deny
+assert "stack-researcher DENIED ../ escape from landscape" $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"specs/architecture/landscape/../architecture.md"}}' deny
+assert "stack-researcher DENIED landscape-lookalike dir" $RW '{"agent_type":"stack-researcher","tool_input":{"file_path":"specs/other/specs/architecture/landscape/x.md"}}' deny
+assert "stack-researcher via marker fallback denied" $RW '{"tool_input":{"file_path":"src/app.py"}}' deny setup_stage_stackres
+assert "architect ALLOWED drivers.md"                $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/architecture/drivers.md"}}' allow
+assert "architect ALLOWED architecture.md (abs)"     $RW '{"agent_type":"architect","tool_input":{"file_path":"@ROOT@/specs/architecture/architecture.md"}}' allow
+assert "architect ALLOWED an ADR"                    $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/architecture/adr/ADR-001-database.md"}}' allow
+assert "architect ALLOWED root tech-stack.md"        $RW '{"agent_type":"architect","tool_input":{"file_path":"tech-stack.md"}}' allow
+assert "architect ALLOWED root tech-stack.md (Windows path)" $RW '{"agent_type":"architect","tool_input":{"file_path":"@WIN@\\tech-stack.md"}}' allow setup_winroot
+assert "architect DENIED landscape/** (researchers' evidence)" $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/architecture/landscape/database.md"}}' deny
+assert "architect DENIED landscape via ../ trick"   $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/architecture/adr/../landscape/x.md"}}' deny
+assert "spec-author NOT confined (architecture-deviation.md)" $RW '{"agent_type":"spec-author","tool_input":{"file_path":"specs/feat/architecture-deviation.md"}}' allow
+assert "coder spike write to spikes/ not blocked here" $RW '{"agent_type":"coder","tool_input":{"file_path":"spikes/architecture/result.md"}}' allow
+assert "architect DENIED nested docs/tech-stack.md"  $RW '{"agent_type":"architect","tool_input":{"file_path":"docs/tech-stack.md"}}' deny
+assert "architect DENIED src write"                  $RW '{"agent_type":"architect","tool_input":{"file_path":"src/app.py"}}' deny
+assert "architect DENIED feature design.md"          $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/feat/design.md"}}' deny
+assert "architect DENIED code-style.md"              $RW '{"agent_type":"architect","tool_input":{"file_path":"code-style.md"}}' deny
+assert "architect DENIED ../ escape from architecture/" $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/architecture/../feat/schema.md"}}' deny
+assert "architect DENIED control file (marker)"      $RW '{"agent_type":"architect","tool_input":{"file_path":"specs/.pipeline-state/current-stage"}}' deny
+assert "architect via marker fallback denied"        $RW '{"tool_input":{"file_path":"src/app.py"}}' deny setup_stage_architect
 assert "non-confined agent (coder) allowed"       $RW '{"agent_type":"coder","tool_input":{"file_path":"src/app.py"}}' allow
 assert "no agent (orchestrator) allowed"          $RW '{"tool_input":{"file_path":"src/app.py"}}' allow
 # subagents may not touch control files; the main thread may
@@ -321,6 +357,28 @@ if bash "$HOOKS_DIR/run-python.sh" --probe >/dev/null 2>&1; then
     check "hook mode emits JSON with systemMessage on errors" $([[ "$out" == *systemMessage* ]] && echo 0 || echo 1)
   fi
   (cd "$W" && vs >/dev/null); check "standalone: exit 1 on errors (CLI behaviour kept)" $(( $? == 1 ? 0 : 1 ))
+  # stage ladder (greenfield): 02 present, 02.5 missing, 03 present -> ERROR; 02.5 satisfied -> ok
+  L="$(mktemp -d)"; mkdir -p "$L/specs/f" "$L/specs/.pipeline-state"
+  echo c > "$L/specs/constitution.md"; echo b > "$L/specs/product-brief.md"; echo s > "$L/specs/scope-assessment.md"
+  echo s > "$L/specs/f/schema.md"; echo d > "$L/specs/f/design.md"
+  lo="$(cd "$L" && vs)"; check "ladder: 03 present but 02.5 architecture missing -> ERROR" $([[ "$lo" == *"02.5 architecture"* ]] && echo 0 || echo 1)
+  (cd "$L" && vs >/dev/null); check "ladder: that ERROR exits 1" $(( $? == 1 ? 0 : 1 ))
+  mkdir -p "$L/specs/architecture"; echo a > "$L/specs/architecture/architecture.md"
+  lo="$(cd "$L" && vs)"; check "ladder: architecture.md but NO tech-stack.md -> still ERROR" $([[ "$lo" == *"02.5 architecture"* ]] && echo 0 || echo 1)
+  printf '# Tech
+_TBD — pinned at Stage 02.5 by the Architect_
+' > "$L/tech-stack.md"
+  lo="$(cd "$L" && vs)"; check "ladder: tech-stack.md still _TBD -> still ERROR" $([[ "$lo" == *"02.5 architecture"* ]] && echo 0 || echo 1)
+  printf '# Tech
+| Language | Python | 3.12.4 |
+| Cache | n/a | - |
+' > "$L/tech-stack.md"
+  (cd "$L" && vs >/dev/null); check "ladder: architecture + pinned tech-stack.md + 03 -> ok" $?
+  rm -f "$L/specs/product-brief.md"
+  lo="$(cd "$L" && vs)"; check "ladder: missing product-brief.md still flagged" $([[ "$lo" == *"01 product-brief+scope"* ]] && echo 0 || echo 1)
+  rm -rf "$L/specs/architecture" "$L/tech-stack.md" "$L/specs/f/design.md" "$L/specs/product-brief.md"; echo b > "$L/specs/product-brief.md"
+  (cd "$L" && vs >/dev/null); check "ladder: 02 present, 02.5 not reached yet (no 03) -> ok (silent mid-stage)" $?
+  rm -rf "$L"
   # markers are read from specs/.pipeline-state/, not .claude/.state/
   rm -rf "$W/specs/f"; mkdir -p "$W/.claude/.state"; echo bogus-slug > "$W/.claude/.state/current-stage"
   (cd "$W" && vs | grep -q "not a known role slug"); check "legacy .claude/.state marker is ignored" $(( $? == 0 ? 1 : 0 ))
@@ -328,7 +386,7 @@ if bash "$HOOKS_DIR/run-python.sh" --probe >/dev/null 2>&1; then
   (cd "$W" && vs | grep -q "not a known role slug"); check "specs/.pipeline-state marker is validated" $?
   rm -rf "$W"
 else
-  echo "  SKIP  no working Python 3 on this machine (run-python.sh --probe failed) — 4 checks skipped"; SKIP=$((SKIP+4))
+  echo "  SKIP  no working Python 3 on this machine (run-python.sh --probe failed) — 12 checks skipped"; SKIP=$((SKIP+12))
 fi
 # no Python at all: the hook mode must degrade to a non-blocking systemMessage, never a crash
 NOPY="$(mktemp -d)"; mkdir -p "$NOPY/bin"

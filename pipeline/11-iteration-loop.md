@@ -39,9 +39,9 @@ This is the load-bearing decision. Get it wrong and you either waste tokens (ful
    - Yes, and it enters un-mapped domain/product territory → New Feature
 
 3. **Architecture — does this require design decisions not already made?**
-   - No, works within existing design.md → Patch or Enhancement
-   - Extends existing architecture in a natural direction → Enhancement
-   - Needs new architectural thinking (new data flows, new services, new integrations) → New Feature
+   - No, works within the system architecture (`specs/architecture/architecture.md` + ADRs) and the existing design.md → Patch or Enhancement
+   - Extends existing architecture in a natural direction (new tables/endpoints/screens inside an existing component) → Enhancement
+   - Needs new architectural thinking (new component, datastore, external service, auth mechanism, dependency not in `tech-stack.md`, a contradicted ADR) → **New Feature, with the system architecture to be amended** (Stage 02.5 amend mode, see Track 3)
 
 4. **Existing coverage — does the current slice-plan account for this?**
    - It's fixing something already built → Patch
@@ -62,7 +62,7 @@ This is the load-bearing decision. Get it wrong and you either waste tokens (ful
 
 - **If ≥4 answers lean Patch** → Patch track
 - **If ≥3 answers lean Enhancement** → Enhancement track
-- **If ≥2 answers say New Feature, OR domain surface is un-mapped, OR architecture needs new decisions** → New Feature track
+- **If ≥2 answers say New Feature, OR domain surface is un-mapped, OR architecture needs new decisions** → New Feature track (and, when question 3 flagged a system-architecture change, run Stage 02.5 amend mode — Track 3)
 - **When in doubt between Patch and Enhancement** → Enhancement (the cost of extra research is low; the cost of skipping it can be high)
 - **When in doubt between Enhancement and New Feature** → ask the user: "This feels bigger than a quick enhancement — want me to do proper research and design for it, or keep it lightweight?"
 
@@ -161,7 +161,7 @@ Stage 09: Handoff (Handoff-Writer)
 
 **Where artifacts go:** `specs/[feature]/slices/[N+1]/` — the enhancement gets the next slice number after the last shipped slice. The slice-plan.md gets a new entry appended (orchestrator writes: `- [N+1]: [description] (iteration-loop enhancement)`).
 
-**What's skipped:** Domain research, architecture/design, slice planning ceremony. The existing design is assumed to be sufficient.
+**What's skipped:** Domain research, architecture/design, slice planning ceremony. The existing design is assumed to be sufficient. **If research or coding reveals that the system architecture must change, stop and re-triage as New Feature (architecture amend) — do not decide it inside the slice.**
 
 ---
 
@@ -189,6 +189,8 @@ Orchestrator decides re-entry point (01 or 02)
     │
     ▼
 Run pipeline from that stage forward
+(if triage Q3 flagged a system-architecture change: after the new schema's "Go",
+ run Stage 02.5 in AMEND mode before Stage 03 — new ADRs supersede old ones)
 (same as initial feature, with its own specs/[new-feature]/ directory)
     │
     ▼
@@ -198,7 +200,9 @@ Stage 10 critique (for the new feature)
 Back to iteration loop: "Anything else?"
 ```
 
-**Artifacts:** Gets its own `specs/[new-feature]/` directory. Completely separate from the original feature's artifacts.
+**Architecture amend (when triage Q3 flagged it):** after the new feature's schema is confirmed (Stage 02 "Go"), run `pipeline/02.5-architecture.md` § "Amend mode" — the Architect proposes options only for the decision being changed (recommendation-style, operator chooses), then records a superseding ADR and updates `architecture.md`/`tech-stack.md`. If the amendment shows the new schema already fits, it logs "no amendment needed" and Stage 03 proceeds. The Spec-Author's `architecture-deviation.md` (Stage 03) triggers the same path. Features already built that the amendment touches get an Enhancement slice.
+
+**Artifacts:** Gets its own `specs/[new-feature]/` directory. Completely separate from the original feature's artifacts; the system-level architecture stays shared under `specs/architecture/` (amended, never forked).
 
 ---
 
@@ -214,7 +218,7 @@ Back to iteration loop: "Anything else?"
 
 5. **Hallucination-traps stays current.** If a patch reveals a wrong-pattern/right-pattern pair, append it.
 
-6. **Context overflow in the loop.** Same protocol: write `specs/.pipeline-state/continue.md` with the current loop state (which track, what was requested, where in the track execution). The continuation file should note `loop-state: iteration` so the resuming orchestrator knows to re-enter the loop after completing the current track.
+6. **Context overflow in the loop.** Same protocol: update `specs/.pipeline-state/continue.md` (always kept current) with the current loop state (which track, what was requested, where in the track execution). The resume pointer should note `loop-state: iteration` so the resuming orchestrator knows to re-enter the loop after completing the current track.
 
 7. **Critique cadence.** If the user accumulates ≥3 enhancement-track iterations without a critique, the orchestrator may offer a lightweight critique run ("We've done a few rounds of changes — want me to do a quick pipeline health check?"). This is optional and soft — never block on it.
 

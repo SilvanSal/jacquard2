@@ -74,6 +74,12 @@ specs/constitution.md"
     deny_patterns="best-practices.md
 code-style.md"
     ;;
+  architect|stack-researcher)
+    # Stage 02.5 decides the architecture from drivers/research, not from coding conventions.
+    # Small deny-list on purpose — guardrail only.
+    deny_patterns="best-practices.md
+code-style.md"
+    ;;
   # NOTE: the Stage-08 reviewers are intentionally unrestricted here — the
   # Code-Reviewer legitimately reads specs/[feature]/schema.md and
   # specs/domain-context.md to check domain correctness (see agents/code-reviewer.md).

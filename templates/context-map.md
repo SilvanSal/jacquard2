@@ -1,26 +1,24 @@
 # Context Map — Code
 
-_Run: [YYYY-MM-DD] · Target: [repo path, or "greenfield"] · Depth: shallow / deep_
+_Run: [YYYY-MM-DD] · Sources: [`input/` paths mapped] · Depth: reference_
 
-> Produced by the `context-mapper` at Stage 01.2. The structured map of the **software the
-> change lands in** — its real contracts, conventions, and constraints — so Stage 02 can derive
-> a schema grounded in what already exists, not invented from scratch. Read at the depth the
-> scope assessment set. Greenfield: fill from reference docs + intended contracts and mark the
-> unknowns `_TBD_`.
+> Produced by the `context-mapper` at Stage 01.2, **only** when scope set Code to `reference`.
+> Greenfield: there is no target codebase. This is the structured map of the **existing assets the
+> new product must use or interoperate with** — reference docs, API specs, schemas, data files, a
+> library or codebase snapshot in `input/` — with their real contracts and constraints, so Stage 02
+> derives a schema grounded in what already exists. Mark unknowns `_TBD_`; the tech stack is NOT
+> chosen here (Stage 02.5 does that).
 
-## System overview
+## Overview
 
-[2–4 sentences: what the software is, its entry points (CLI / API / UI / library / job), and
-where the requested change sits within it.]
+[2–4 sentences: what the existing assets are (API / library / dataset / spec / legacy system), their
+entry points, and how the new product is meant to use them.]
 
-## Directly-affected surface
+## Assets the product uses
 
-The modules/files the change most likely touches, from the feedback. This is the `shallow`-depth
-core; `deep` adds the surrounding structure below.
-
-| Area | Path(s) | Responsibility | How the change touches it |
+| Asset | Source (`input/…` / URL) | Responsibility | How the new product uses it |
 |---|---|---|---|
-| [area] | `path/…` | [one phrase] | [create / modify / extend] |
+| [asset] | `input/…` | [one phrase] | [consume / extend / replace / emulate] |
 
 ## Data models / entities
 
@@ -30,39 +28,39 @@ core; `deep` adds the surrounding structure below.
 
 ## Public interfaces & contracts
 
-The existing contracts the change must honor or extend — the "have" surface Stage 02 builds on.
+The existing contracts the new product must honor or consume — the "have" surface Stage 02 builds on.
 
 - **API / CLI surface:** [endpoints or commands, request/response shapes, auth model] — `path`
-- **Internal interfaces / types:** [key interfaces, signatures the change plugs into] — `path`
+- **Internal interfaces / types:** [key interfaces, signatures the new product plugs into] — `path`
 - **Events / messages / schemas:** [queues, payloads, JSON/proto schemas] — `path`
 
 ## Conventions & idioms
 
-[How this codebase does things — naming, error handling, layering, test style — so generated
-code reads like the surrounding code. Point at exemplar files.]
+[Conventions the reference assets impose (naming, formats, error handling, auth) that new code must
+match when it talks to them. Point at exemplar files/pages.]
 
 ## Extension points
 
-[Where new behavior is meant to attach — plugin registries, hook points, service interfaces,
-config. If the change should extend rather than modify, name the seam.]
+[Where the new product attaches to the existing assets — APIs, plugin points, import/export
+formats, config.]
 
-## Constraints the change must respect
+## Constraints the product must respect
 
 - [invariant / backward-compat requirement / performance budget / security boundary]
 - [dependency or version pin that limits options]
 
 ## Integration context
 
-[Upstream sources, downstream consumers, external systems, data formats the change interacts
+[Upstream sources, downstream consumers, external systems, data formats the product interacts
 with.]
 
 ## Open code questions
 
-Things the code alone doesn't settle — routed into the Stage 02 assumptions ledger.
+Things the reference material alone doesn't settle — routed into the Stage 02 assumptions ledger.
 
-- [question, and why the code doesn't answer it]
+- [question, and why the reference material doesn't answer it]
 
 ## Links
 
 - Scope assessment: `specs/scope-assessment.md`
-- Triad (written alongside this map): `tech-stack.md`, `code-style.md`, `best-practices.md`
+- Triad (written alongside this map): `tech-stack.md` (`_TBD — pinned at Stage 02.5 by the Architect_`), `code-style.md`, `best-practices.md`

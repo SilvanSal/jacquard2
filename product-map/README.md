@@ -25,8 +25,8 @@ python3 validate-map.py     # use `python` where python3 is a Store stub (Window
 >
 > This is the **product / functionality context** dimension of jacquard_sober's Stage 01
 > (Ingest Context) — the third dimension alongside code (`context-map.md`) and domain/business
-> (`domain-context.md`). When the scope assessment marks `product: needed`, the `product-mapper`
-> agent (`agents/product-mapper.md`) runs the **mapping phase** below against the target product's
+> (`domain-context.md`). When the scope assessment marks `product: reference-product`, the `product-mapper`
+> agent (`agents/product-mapper.md`) runs the **mapping phase** below against the reference product's
 > docs + running app, producing structured records plus a distilled `specs/product-map.md`. Its
 > **pattern rules** and **verification assertions** then flow downstream: the `spec-author`
 > (Stage 03) cites approved patterns and turns assertions into `eval-spec.md` UI criteria, and the

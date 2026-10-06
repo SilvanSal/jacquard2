@@ -7,7 +7,8 @@
 #     definitions, and the human-approval ledger (written only by the main-thread orchestrator
 #     AFTER the human approves in chat). Main-thread (orchestrator) writes stay allowed.
 #
-#  2. PER-AGENT WRITE CONFINEMENT (handoff-writer → handoff.md + session-log.md). settings.json
+#  2. PER-AGENT WRITE CONFINEMENT (handoff-writer → handoff.md + session-log.md; stack-researcher →
+#     specs/architecture/landscape/**; architect → specs/architecture/** EXCEPT landscape/** + root tech-stack.md). settings.json
 #     permissions are SESSION-WIDE and the agent `tools:` field is tool-level, so neither can
 #     express "this agent may write only these paths"; this hook is the hard boundary.
 #     Identity falls back to the optional `current-stage` marker when `agent_type` is absent
@@ -62,6 +63,31 @@ case "$who" in
     fi
     [[ $ok -eq 1 ]] && hl_allow
     hl_deny "Agent $who is write-confined to its designated artifact(s) (handoff.md, session-log.md); $path is outside its write-scope. If you genuinely need to write elsewhere, the stage is mis-scoped — raise to the orchestrator."
+    ;;
+  stack-researcher)
+    # Stage 02.5 landscape research: one file per layer under specs/architecture/landscape/ only.
+    ok=0
+    if hl_rel "$path"; then
+      case "$HL_REL" in
+        specs/architecture/landscape/*) ok=1 ;;
+      esac
+    fi
+    [[ $ok -eq 1 ]] && hl_allow
+    hl_deny "Agent $who is write-confined to specs/architecture/landscape/**; $path is outside its write-scope. Evidence only — the Architect writes everything else. Raise it to the orchestrator."
+    ;;
+  architect)
+    # Stage 02.5: the architecture directory (drivers, agenda, candidates, architecture, ADRs) + root
+    # tech-stack.md. landscape/** is the stack-researchers' evidence (their own write-scope): the
+    # Architect reads it and decides, it does not edit it.
+    ok=0
+    if hl_rel "$path"; then
+      case "$HL_REL" in
+        specs/architecture/landscape|specs/architecture/landscape/*) ok=0 ;;
+        specs/architecture/*|tech-stack.md) ok=1 ;;
+      esac
+    fi
+    [[ $ok -eq 1 ]] && hl_allow
+    hl_deny "Agent $who is write-confined to specs/architecture/** (except landscape/**, the Stack-Researchers' evidence) and the root tech-stack.md; $path is outside its write-scope. The Architect never writes application code or other specs — raise it to the orchestrator."
     ;;
 esac
 # Anything not listed is unconfined here (still subject to require-step-spec / require-plan /

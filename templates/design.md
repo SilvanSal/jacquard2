@@ -3,90 +3,50 @@
 _Feature ID: [feature-slug] · Created: [YYYY-MM-DD]_
 
 > **Provenance:** a design element (entity, endpoint, flow) that rests on an assumptions-ledger entry cites its `A-NN`; if that entry is `accepted-as-interpreted` (never explicitly confirmed), mark the element `provisional` — it is listed at the Stage-03 fidelity gate.
+>
+> **This design lives inside the system architecture** (`specs/architecture/architecture.md` + ADRs, decided at Stage 02.5). It references them instead of re-deciding them: components, stack, hosting, auth, cross-cutting concerns and the feature-plug-in recipe are inherited. **A needed deviation is never decided here** — stop and write `specs/[feature]/architecture-deviation.md` (Stage 02.5 amend mode).
 
-## Approach (candidate bake-off optional)
+## Architecture conformance
 
-> **jacquard_sober:** the schema is already operator-confirmed, so the ≥3-candidate architecture
-> bake-off is **not required**. State, in 2–4 sentences, the implementation approach that most
-> directly realizes `schema.md` against the existing code, with a one-line rationale. Enumerate
-> alternatives (using the candidate table below) **only** if a genuine implementation fork remains
-> after the schema — never to re-open a decision the schema already settled.
-
-_Approach:_ [2–4 sentences + one-line rationale]
-
-<details><summary>Candidate comparison (optional — fill only if a real fork remains)</summary>
-
-Enumerate the candidate approaches. For each: name, 2-sentence description, explicit tradeoffs, and why it was selected or rejected.
-
-### Candidate 1: [Name]
-
-**Description:** [2 sentences]
-**Tradeoffs:**
-| Dimension | Assessment |
+| Architecture component (from `architecture.md` § 2) | Role in this feature |
 |---|---|
-| Latency | |
-| Cost | |
-| Operational complexity | |
-| Team skill fit | |
-| Scalability ceiling | |
+| [component] | [what this feature adds/uses there] |
 
-**Verdict:** Selected / Rejected — [one-sentence reason]
+- **ADRs relied on:** [ADR-NNN, …]
+- **Plug-in recipe followed:** `architecture.md` § 6 — [where this feature's code lives; what it registers]
+- **Deviations:** none _(if any: STOP — raise via `architecture-deviation.md`; do not proceed)_
 
-### Candidate 2: [Name]
+## Approach
 
-**Description:** [2 sentences]
-**Tradeoffs:**
-| Dimension | Assessment |
-|---|---|
-| Latency | |
-| Cost | |
-| Operational complexity | |
-| Team skill fit | |
-| Scalability ceiling | |
+_Approach:_ [2–4 sentences + one-line rationale: how this feature realizes `schema.md` most directly **within** the architecture above.]
 
-**Verdict:** Selected / Rejected — [one-sentence reason]
+<details><summary>Feature-internal fork (optional — only for a real fork INSIDE one component)</summary>
 
-### Candidate 3: [Name]
+Use only when two genuinely different ways to build a piece of this feature remain after the schema **and** both fit the architecture (same stack, same components, same boundaries). Never to re-open a system-level decision (stack, datastore, hosting, auth, component boundaries — those are ADRs; raise them instead).
 
-**Description:** [2 sentences]
-**Tradeoffs:**
-| Dimension | Assessment |
-|---|---|
-| Latency | |
-| Cost | |
-| Operational complexity | |
-| Team skill fit | |
-| Scalability ceiling | |
+### Option 1: [Name]
+**Description:** [2 sentences] · **Tradeoffs:** [key dimensions that matter here] · **Verdict:** Selected / Rejected — [one-sentence reason]
 
-**Verdict:** Selected / Rejected — [one-sentence reason]
+### Option 2: [Name]
+**Description:** [2 sentences] · **Tradeoffs:** [..] · **Verdict:** Selected / Rejected — [one-sentence reason]
 
 </details>
 
 ---
 
-## Architecture overview
+## Feature view
 
 ```mermaid
-%% System-level component diagram. Show every major component, its
-%% responsibility (one phrase), and how data flows between them.
-%% Include external systems from the constitution's integration context
-%% (upstream sources, downstream consumers, coexisting systems).
-%% Use subgraphs to group related components (e.g., "Backend", "Data layer").
-%% Label edges with the protocol or data format (REST, gRPC, CSV, SQL, etc.).
-
+%% ONLY the components this feature touches (names exactly as in architecture.md), plus the
+%% feature's own new modules inside them. Label edges with protocol/format.
 graph TD
-    subgraph External
-        A[Upstream source] -->|format| B[Your component]
-    end
+    A[Existing component] -->|format| B[New module in component]
 ```
 
 [1 paragraph narrating the diagram for a non-technical reader: what the boxes are, what the arrows mean, where data enters and leaves.]
 
 ```mermaid
-%% Data-flow diagram for the 1-2 most complex user actions.
-%% Show the path of a single request/event through the system
-%% from user action to final state change. Label each step.
-
+%% Data-flow for the 1-2 most complex user actions of THIS feature.
 sequenceDiagram
     participant User
     participant UI
@@ -101,18 +61,19 @@ sequenceDiagram
 
 [1 paragraph explaining the sequence to a non-technical reader.]
 
-## Tech-stack choices
+## Technology used
 
-| Concern | Choice | Version | Reason |
-|---|---|---|---|
-| Language | | | |
-| Framework | | | |
-| Database | | | |
-| Test runner | | | |
+Only pinned entries from `tech-stack.md` — name the ones this feature uses. **No new technology here.** A needed library/service not in `tech-stack.md` is an architecture deviation (raise it), not a design choice.
 
-## Data model
+| Concern | Used (from tech-stack.md) | Why this feature needs it |
+|---|---|---|
+| | | |
 
-### Entity: [Name]
+## Data model (feature level)
+
+Consistent with the system-level data model in `architecture.md` § 4 (entity ownership); this section adds fields and constraints.
+
+### Entity: [Name] _(owned by: [component])_
 
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
@@ -122,7 +83,7 @@ sequenceDiagram
 Relationships:
 - [Entity] has many [Entity] via [column]
 
-Migration path:
+Migration path (per `architecture.md` § 4 migration approach):
 - [If existing schema, how this ships without downtime]
 
 ## API surface
@@ -130,7 +91,7 @@ Migration path:
 ### [METHOD] [/path]
 
 **Purpose:** [one sentence]
-**Auth:** [required / none / specific role]
+**Auth:** [per the architecture's auth decision — required / none / specific role]
 **Request:**
 ```
 { ... }
@@ -139,7 +100,7 @@ Migration path:
 ```
 { ... }
 ```
-**Errors:** [4xx/5xx cases]
+**Errors:** [4xx/5xx cases, using the architecture's error conventions]
 
 ## Key sequence flows
 
@@ -160,6 +121,7 @@ Migration path:
 
 ## Links
 
+- System architecture: `specs/architecture/architecture.md` · ADRs: `specs/architecture/adr/` · Stack: `tech-stack.md`
 - Schema + ledger: `specs/[feature]/schema.md` · `specs/[feature]/assumptions.md`
 - Requirements: `specs/[feature]/requirements.md`
 - Eval spec: `specs/[feature]/eval-spec.md`

@@ -11,10 +11,10 @@ and records it in `specs/constitution.md`.
 
 ## Purpose
 
-Turn the operator's known-but-under-specified feedback into a **precise, verifiable schema** — and
-do it by **making the feedback's implicit assumptions explicit** so the operator (the domain
+Turn the operator's known-but-under-specified product brief into a **precise, verifiable schema** — and
+do it by **making the brief's implicit assumptions explicit** so the operator (the domain
 expert at the keyboard) can resolve each. This is the load-bearing stage of jacquard_sober:
-deriving detailed specs from raw feedback alone is not enough, because feedback is chronically
+deriving detailed specs from a raw brief alone is not enough, because a brief is chronically
 under-specified. The back-and-forth here is what renders the tacit intent into an unambiguous spec.
 
 **Posture (critical):** this is **intent-completing**, not **intent-challenging**. jacquard's
@@ -53,11 +53,11 @@ Fix the `[feature]` slug. (No marker write: Round 1 runs two drafters in paralle
    inputs, mode `draft`) writing to `specs/[feature]/drafts/a/` and `.../b/`. Neither reads the other.
 2. **Reconcile.** When both return, dispatch one `schema-drafter` in mode `reconcile`: it merges
    them into the canonical `schema.md` + `assumptions.md` and marks every point where the drafts
-   interpreted the feedback differently `Divergent: yes`.
+   interpreted the brief differently `Divergent: yes`.
 
 **Skip the dual draft** (single `draft` run straight to the canonical files, entries `Divergent: n/a`)
 only when the request is trivially small: `specs/scope-assessment.md` has every dimension
-`none`/`shallow` (product not `needed`) **and** `feedback-brief.md` describes a single change. State
+`none`/`shallow` (product not `reference-product`) **and** `product-brief.md` describes a single small product/feature. State
 the criterion and that it was met in the ledger header. *Cost: the dual draft is ~2× drafter cost
 plus a reconcile pass — spend it where silences are likely, skip it where they aren't.*
 
@@ -97,23 +97,23 @@ When converged, present a summary:
 > Here's what I now understand you want, made fully explicit: the core change, the [N] points your
 > request left open and how you resolved each, [M] I went ahead with my best reading on (you didn't
 > explicitly confirm these — tell me if any matter), and the resulting structure and behavior. Next
-> I'll turn this into detailed specs and contracts for the coding agents. Respond with **"Go"** to
+> I'll choose the architecture with you, then turn this into detailed specs and contracts for the coding agents. Respond with **"Go"** to
 > proceed, or correct anything.
 
-Do not dispatch Stage 03 until the operator says **"Go"**. (A "Go" here is confirmation of
-*fidelity* — "yes, that's what I meant" — not approval of an architecture.)
+Do not dispatch Stage 02.5 until the operator says **"Go"**. (A "Go" here is confirmation of
+*fidelity* — "yes, that's what I meant" — not approval of an architecture; that is the next stage, 02.5. The recommendation convention applies: each question's reading A is the recommended one, and "go with your recommendations" accepts all A's.)
 
 ## Dispatch prompts (Schema-Drafter — copy verbatim)
 
 **Draft** (Round 1; dispatch twice in parallel, once with output dir `specs/[feature]/drafts/a/`, once `.../b/`; or once with `specs/[feature]/` if the dual draft is skipped):
 > You are the Schema-Drafter, mode **draft**. Fresh context. Feature slug: `[feature]`. Output dir:
-> `[dir]`. Read `specs/feedback-brief.md`, `specs/context-map.md`, `specs/domain-context.md` and
+> `[dir]`. Read `specs/product-brief.md`, `specs/context-map.md`, `specs/domain-context.md` and
 > `specs/product-map.md` (whichever exist), and `specs/constitution.md`. Do NOT read any other
-> draft or existing `schema.md`/`assumptions.md` — interpret the feedback naturally and
+> draft or existing `schema.md`/`assumptions.md` — interpret the brief naturally and
 > independently; do not hedge to create disagreement.
 >
 > Write `[dir]/schema.md` (HAVE + PERFORM, per `templates/schema.md`) and `[dir]/assumptions.md`
-> (per `templates/assumptions.md`): an explicit entry for **every** point the feedback left silent
+> (per `templates/assumptions.md`): an explicit entry for **every** point the brief left silent
 > that you had to assume — be exhaustive about high-impact silences. Each entry: your best reading
 > (A), a runner-up (B) that is a different plausible reading of the **same request** (never a
 > different feature/goal), a concrete example making A vs B visible (payload / CLI call / screen
@@ -122,17 +122,17 @@ Do not dispatch Stage 03 until the operator says **"Go"**. (A "Go" here is confi
 > presupposes against the maps; any contradiction is a `context-conflict` entry, always high impact.
 > Never bury a high-impact guess in the schema. Self-rated confidence is a tiebreaker only.
 >
-> Do NOT design architecture, pick a stack, or write tests/contracts (Stage 03). Output the file
+> Do NOT design architecture, pick a stack, or write tests/contracts (architecture is Stage 02.5; contracts Stage 03). Output the file
 > paths + entry count. Stop — do not try to talk to the operator.
 
 **Reconcile** (after both drafts return):
 > You are the Schema-Drafter, mode **reconcile**. Fresh context. Feature slug: `[feature]`. Read the
-> two independent drafts in `specs/[feature]/drafts/a/` and `.../b/`, plus `specs/feedback-brief.md`,
+> two independent drafts in `specs/[feature]/drafts/a/` and `.../b/`, plus `specs/product-brief.md`,
 > the maps (`specs/context-map.md`, `specs/domain-context.md`, `specs/product-map.md` — whichever
 > exist), and `specs/constitution.md`. Write the canonical `specs/[feature]/schema.md` and
 > `specs/[feature]/assumptions.md`. Where the drafts agree, take it; where they differ, the
 > better-grounded reading is A and the other B. Compare the **schemas, not just the ledgers**: mark
-> `Divergent: yes` (and say what each draft assumed) wherever the drafts interpreted the feedback in
+> `Divergent: yes` (and say what each draft assumed) wherever the drafts interpreted the brief in
 > a way that would change a schema element, contract, behavior or golden-case output — including a
 > silence one draft ledgered and the other quietly decided, or one noticed and the other missed.
 > Wording-only differences are not divergence. Dedupe the union of both ledgers, keep every entry
@@ -142,12 +142,12 @@ Do not dispatch Stage 03 until the operator says **"Go"**. (A "Go" here is confi
 
 **Incorporate answers** (Rounds 2+, single run):
 > You are the Schema-Drafter, mode **incorporate-answers**. Fresh context. Feature slug: `[feature]`.
-> Read `specs/feedback-brief.md`, the maps, `specs/constitution.md`, and the current
+> Read `specs/product-brief.md`, the maps, `specs/constitution.md`, and the current
 > `specs/[feature]/assumptions.md` (with the operator's recorded answers) and `specs/[feature]/schema.md`.
 > Fold each recorded resolution into `schema.md` literally, update each entry's `Status`, spawn any
 > follow-up assumptions a correction reveals (same entry format: readings A/B, example, justified
 > impact, `Divergent: n/a`; a newly found context contradiction is a `context-conflict`), and update
-> the convergence status. Do NOT design architecture or write tests/contracts. Output the file paths
+> the convergence status. Do NOT design architecture, pick a stack, or write tests/contracts. Output the file paths
 > + convergence status (rounds done; high-impact unconfirmed count). Stop — do not try to talk to
 > the operator.
 

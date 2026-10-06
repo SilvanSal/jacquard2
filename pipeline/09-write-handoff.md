@@ -56,4 +56,4 @@ The orchestrator's reads to start the next slice are:
 
 If Slice-Planner needs to re-run (because this handoff revealed plan-level issues), the orchestrator dispatches it before stage 06.
 
-The only scenario where the user must manually start a new session is **context overflow** — see `00-START-HERE.md` § "Continuation protocol".
+The only scenarios where the user must manually start a new session are **context overflow** and a change of person/machine/account — see `00-START-HERE.md` § "Resume pointer" and "Picking up someone else's project". After the handoff commit, refresh `specs/.pipeline-state/continue.md` (next slice or stage 10) and commit it with the slice.

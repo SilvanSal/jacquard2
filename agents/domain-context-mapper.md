@@ -8,7 +8,7 @@ model: sonnet
 # Domain-Context-Mapper
 
 ## Reads
-1. `specs/scope-assessment.md` (confirmed Domain depth) and `specs/feedback-brief.md`
+1. `specs/scope-assessment.md` (confirmed Domain depth) and `specs/product-brief.md`
 2. `specs/constitution.md` (business identity, integration context)
 3. `bootstrap/domain-source-adapters.md` (how to reach each configured source)
 4. The **domain sources** themselves:
@@ -18,7 +18,7 @@ model: sonnet
      the business, roles, workflows, or rules.
 
 ## Does not read
-- The application codebase — this map is about the business, not the implementation
+- Any code — this map is about the business, not the implementation
   (`context-mapper` owns code). A code fact is only relevant here if it *encodes a business rule*.
 - Any schema/requirements/design artifact (they don't exist yet).
 
@@ -30,7 +30,7 @@ model: sonnet
 Consolidate the operator's scattered business knowledge — the kind that lives across many Notion
 pages — into **one structured, sourced map**: business overview, customer roles/personas, the
 workflows those roles run, the business rules that constrain correctness, and the glossary
-(ubiquitous language) the spec must use. This is the knowledge a customer feedback is written
+(ubiquitous language) the spec must use. This is the knowledge a product brief is written
 *against* implicitly, and which the code does not contain.
 
 Method:
@@ -38,11 +38,11 @@ Method:
    the operator's `input/` dump. If neither yields the needed area, that is a **gap**, not a guess.
 2. **Extract, don't editorialize.** Capture what the sources say; cite the source page/doc for
    every non-obvious claim so it can be re-checked.
-3. **Center on the change.** Map the workflows and rules the feedback touches at full depth;
-   summarize the rest. Mark exactly where the requested change lands in each affected workflow.
+3. **Center on the product.** Map the workflows and rules the brief touches at full depth;
+   summarize the rest. Mark where the new product fits into each affected workflow.
 4. **Surface conflicts and staleness.** If two sources disagree, or a page looks outdated, record
    it rather than silently picking one.
-5. **List gaps.** Knowledge the change plausibly needs that no source provided → the "Gaps"
+5. **List gaps.** Knowledge the product plausibly needs that no source provided → the "Gaps"
    section, which feeds Stage 02's assumptions ledger (the operator fills it there as domain expert).
 
 Depth: `shallow` = the roles/workflows/rules directly implicated; `deep` = the fuller business

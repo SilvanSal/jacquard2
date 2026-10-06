@@ -49,7 +49,7 @@ from pathlib import Path
 # orchestrator MUST write are `walking-skeleton` (Stage 04.7 gate) and the active-slice marker.
 ROLE_SLUGS = {
     "scope-assessor", "context-mapper", "domain-context-mapper", "product-mapper",
-    "schema-drafter", "spec-author",
+    "schema-drafter", "architect", "stack-researcher", "spec-author",
     "phase-planner", "walking-skeleton", "slice-planner",
     "step-researcher", "coder",
     "code-reviewer", "security-reviewer", "reviewer",
@@ -155,7 +155,7 @@ def check_feature(feat: Path, active_marker: str | None):
                     f"slice-plan.md.")
 
 def check_stage_ladder(repo: Path, specs: Path):
-    # Deterministic prerequisite ladder for the pre-slice stages (00 -> 03). If a LATER
+    # Deterministic prerequisite ladder for the pre-slice stages (00 -> 03, incl. 02.5 architecture). If a LATER
     # stage's artifacts exist while an EARLIER stage's required outputs are missing, a
     # stage was skipped (the real failure: design.md exists but no schema.md, i.e. Stage 02
     # was skipped). This is the deterministic guard for the case where the orchestrator
@@ -165,7 +165,9 @@ def check_stage_ladder(repo: Path, specs: Path):
     #
     # Note: the Stage-01 context maps (context-map.md / domain-context.md) are NOT in the
     # ladder — scope may legitimately set a dimension to `none`, so their absence is not a
-    # skip. scope-assessment.md + feedback-brief.md ARE always produced, so they anchor 01.
+    # skip. scope-assessment.md + product-brief.md ARE always produced, so they anchor 01.
+    # Stage 02.5 is satisfied once the chosen architecture exists AND the Architect has pinned
+    # tech-stack.md (a missing file or one still carrying the `_TBD — pinned at Stage 02.5 by the Architect_` / `_TBD_` placeholder means the stack is not pinned yet).
     def all_exist(*rel: str) -> bool:
         return all((repo / r).exists() for r in rel)
 
@@ -174,11 +176,19 @@ def check_stage_ladder(repo: Path, specs: Path):
             (d / name).exists() for d in specs.iterdir() if d.is_dir()
         )
 
+    def stack_pinned() -> bool:
+        ts = repo / "tech-stack.md"
+        if not ts.is_file():
+            return False
+        t = ts.read_text(encoding="utf-8", errors="replace")
+        return "_TBD_" not in t and "pinned at Stage 02.5 by the Architect" not in t
+
     ladder = [
         ("00 constitution",    all_exist("specs/constitution.md")),
-        ("01 feedback+scope",  all_exist("specs/feedback-brief.md",
-                                         "specs/scope-assessment.md")),
+        ("01 product-brief+scope", all_exist("specs/product-brief.md",
+                                             "specs/scope-assessment.md")),
         ("02 schema",          any_feature("schema.md")),
+        ("02.5 architecture",  all_exist("specs/architecture/architecture.md") and stack_pinned()),
         ("03 design",          any_feature("design.md")),
     ]
     reached = [i for i, (_, ok) in enumerate(ladder) if ok]

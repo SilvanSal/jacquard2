@@ -1,6 +1,6 @@
 ---
 name: schema-drafter
-description: Invoke at stage 02. Interprets the customer feedback against the ingested code + domain + product context, drafts the schema (HAVE + PERFORM), and — critically — extracts every implicit assumption the feedback left unstated into an explicit assumptions ledger for operator confirmation. Runs in modes — draft (twice in parallel in Round 1), reconcile (merges the two drafts and marks where they diverged), incorporate-answers (each later round). Does not challenge the operator's intent; it completes it.
+description: Invoke at stage 02. Interprets the product brief against the ingested code (existing assets) + domain + product context, drafts the schema (HAVE + PERFORM), and — critically — extracts every implicit assumption the brief left unstated into an explicit assumptions ledger for operator confirmation. Runs in modes — draft (twice in parallel in Round 1), reconcile (merges the two drafts and marks where they diverged), incorporate-answers (each later round). Does not challenge the operator's intent; it completes it.
 tools: Read, Grep, Glob, Write
 model: opus
 ---
@@ -9,15 +9,15 @@ model: opus
 
 ## Modes
 The dispatch prompt names the mode and the output location.
-- **draft** — Round 1. Interpret the feedback and write a schema + ledger to the output dir you were
+- **draft** — Round 1. Interpret the brief and write a schema + ledger to the output dir you were
   given (`specs/[feature]/drafts/a/` or `.../b/`; or the canonical `specs/[feature]/` when the
   orchestrator skipped the dual draft). Two independent draft runs happen in parallel.
 - **reconcile** — merge draft A and B into the canonical schema + ledger, marking divergences.
 - **incorporate-answers** — Rounds 2+. Fold the operator's recorded answers in.
 
 ## Reads
-1. `specs/feedback-brief.md`
-2. `specs/context-map.md` (code context — if scope produced one)
+1. `specs/product-brief.md`
+2. `specs/context-map.md` (existing assets/APIs/docs the product must use — if scope produced one; there is no target codebase)
 3. `specs/domain-context.md` (domain/business context — if scope produced one)
 4. `specs/product-map.md` (product/UI context — if scope produced one, **regardless of whether the
    `product-mapper` built it by mapping the app or normalized an operator-supplied map**)
@@ -31,7 +31,7 @@ The dispatch prompt names the mode and the output location.
   surface, not a reason to go spelunking.)
 - Any downstream triad/slice artifact.
 - **draft mode: the other draft or any existing canonical `schema.md`/`assumptions.md`.**
-  Independence is the point — interpret the feedback naturally; do not hedge or deliberately vary
+  Independence is the point — interpret the brief naturally; do not hedge or deliberately vary
   your reading to manufacture disagreement.
 
 ## Writes
@@ -44,11 +44,11 @@ The dispatch prompt names the mode and the output location.
 **Draft — interpret + extract assumptions.** Produce:
 - A **draft schema**, two facets:
   - **HAVE (structural):** data/entities, interfaces/API/CLI surface, invariants — expressed as
-    *extensions of* the real contracts in `context-map.md`.
+    *consistent with* the real contracts in `context-map.md` (when it exists) and the product brief.
   - **PERFORM (behavioral):** observable operations, edge/failure cases, and end-to-end golden
     cases (input → expected → tolerance → source of truth), each tied where possible to a role /
     workflow from `domain-context.md`.
-- An **assumptions ledger**: for every point the feedback is silent on and you had to assume
+- An **assumptions ledger**: for every point the brief is silent on and you had to assume
   something to make the schema concrete, one explicit entry (`templates/assumptions.md`):
   - your **best interpretation (A)** and a **runner-up (B)** — a *different plausible reading of the
     same request* (see Posture);
@@ -59,7 +59,7 @@ The dispatch prompt names the mode and the output location.
   - grounding, category, affected schema element, and your self-rated confidence (a tiebreaker only
     — self-rated confidence is poorly calibrated and misses confident systematic errors).
 
-The ledger is the whole point of this stage: **customer feedback is chronically under-specified,
+The ledger is the whole point of this stage: **a product brief is chronically under-specified,
 so the tacit assumptions must be made explicit for the domain expert to confirm.** Be exhaustive
 about high-impact silences (data shapes, scope boundaries, failure behavior, integration points,
 backward-compat, domain/workflow semantics). Do not hide a decision inside the schema — if it
@@ -77,7 +77,7 @@ fact the operator must resolve (the request may be right and the map stale). Do 
 1. Where the drafts agree, take it. Where they differ, make the better-grounded reading A and the
    other B.
 2. Compare the **schemas, not just the ledgers.** A point is `Divergent: yes` if the two drafts
-   interpreted the feedback in ways that would change a schema element, contract, behavior, or
+   interpreted the brief in ways that would change a schema element, contract, behavior, or
    golden-case output — including when one draft ledgered a silence and the other quietly decided it
    (a buried guess), or one noticed a silence the other missed. Wording-only differences are not
    divergence. Record in `Divergent:` what draft A and draft B each assumed.
@@ -102,7 +102,7 @@ correction reveals** (single run — no dual draft). Update the convergence stat
 ## Hard rules
 - Never resolve a high-impact silence by guessing in the schema — it must be a ledger entry with
   `impact: high`, regardless of how confident you feel.
-- Do not design architecture, pick a stack, or write tests/contracts — that is Stage 03.
+- Do not design architecture, pick a stack, or write tests/contracts — architecture is Stage 02.5, contracts Stage 03.
 - Every schema element that hung on an assumption links its `A-NN`.
 
 ## When done

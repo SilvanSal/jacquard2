@@ -17,26 +17,21 @@ _Active feature slug: [feature-slug — updated each time a new feature begins; 
 
 ## Human profile
 
-jacquard_sober assumes the **operator is the authority** on what to build — the domain expert (or the person who speaks for them) at the keyboard. There is no separate intent-discovery or challenge track: the operator's feedback is trusted, and it is *completed* — its implicit assumptions surfaced and confirmed — via the Stage-02 assumption-elicitation loop.
+jacquard_sober (greenfield) assumes the **operator is the authority** on what to build — the person (or the domain expert they speak for) at the keyboard. There is no separate intent-discovery or challenge track: the operator's idea is trusted, and it is *completed* — its implicit assumptions surfaced and confirmed — via the Stage-02 assumption-elicitation loop, and then built on an architecture the operator chooses at Stage 02.5.
 
 - **Operator technical profile:** _[non-technical / some-scripting / developer]_ — how the orchestrator talks to and acts for the person at the keyboard.
   - `non-technical` — no comfort with git, terminals, or reading code. The orchestrator hides all such mechanics, runs version control itself, and speaks only in plain language. **Assumed default when the field is blank or unset.**
   - `some-scripting` — has written scripts (e.g. Python for analysis) but does not manage git/build tooling or review diffs. Treated like `non-technical` for all version-control and recovery actions; light technical vocabulary is acceptable when it genuinely helps.
   - `developer` — comfortable with git, terminals, code review, and technical vocabulary. May opt to drive git themselves.
-  - Governs every operator-facing message and all version-control behavior. See `00-START-HERE.md` § "Operator-facing behavior".
+  - Governs every operator-facing message and all version-control behavior (and how architecture options are explained at Stage 02.5). See `00-START-HERE.md` § "Operator-facing behavior".
 
 ## Target context
 
-What software does this run act on? Sets brownfield vs greenfield for Stage 01 (Ingest Context).
+- **Mode:** `greenfield` — net-new software, no existing target codebase. The stack is chosen at Stage 02.5 by the Architect; `tech-stack.md` stays `_TBD — pinned at Stage 02.5 by the Architect_` until then.
+- **Collaboration:** _shared remote: [yes — private GitHub copy, pushed after every commit, never force-pushed / no — local only]_. _Operators: [original operator + profile; additional operators are appended here when someone picks the project up — never overwrite the original]._
+- **Domain knowledge sources / reference product to emulate:** _[filled at Stage 01 intake — e.g. "Notion workspace X", "exported into `input/`", "emulate product Y", or "none"]. See `bootstrap/domain-source-adapters.md`, `product-map/`._
 
-- **Mode:** _[brownfield / greenfield]_
-  - `brownfield` — an existing codebase the change lands in. Give its path below; the `context-mapper` reads it.
-  - `greenfield` — net-new software; no code yet. The `context-mapper` works from reference docs in `input/`, and `tech-stack.md` is researched at Stage 03.
-- **Target repo path:** _[path, or "n/a — greenfield"]_
-- **Domain knowledge sources:** _[where the business/domain context lives — e.g. "Notion workspace X (connector configured)", "exported into `input/`", or "none — code only"]. See `bootstrap/domain-source-adapters.md`._
-- **Product / functionality map:** _[if the operator has their own product map, its path in `input/product/`, or "n/a"]_ — when scope marks product `needed`, the built-in `product-mapper` (see `product-map/`) maps it; an operator-provided map is normalized instead of crawled. For deep browser capture, note whether the browser capability is available (same opt-in as the Browser-Verifier).
-
-## Non-negotiables (project-specific)
+## Non-negotiables (project-specific; may be none)
 
 Rules that cannot be traded off during design or execution. Each must be testable or auditable. These add to the pipeline invariants above — they may not weaken them.
 
@@ -44,33 +39,32 @@ Rules that cannot be traded off during design or execution. Each must be testabl
 2. [Rule] — _auditable via: [how]_
 3. [Rule] — _auditable via: [how]_
 
-## Integration context
+## Integration context (optional — only if the operator raised it)
 
-The app rarely exists in a vacuum. What surrounds it?
+What the app must connect to (NOT how it will be hosted or scaled — that is Stage 02.5).
 
 - **Upstream data sources:** _[What systems, files, or APIs feed data INTO this app? e.g., "SAP exports CSV nightly", "REST API from lab instruments", "manual Excel uploads" — or "standalone, no upstream"]_
 - **Downstream consumers:** _[What reads this app's output? e.g., "regulatory submission portal", "BI dashboard queries the DB directly", "downstream microservice via message queue" — or "end-user only, no downstream"]_
 - **Data formats / types:** _[Key data formats the app must ingest or produce. e.g., "HL7 FHIR bundles", "IFC/BIM files", "CSV with ISO 8601 timestamps", "PDF reports for auditors" — or "standard web I/O only"]_
 - **Existing systems it must coexist with:** _[e.g., "runs alongside legacy Oracle DB that cannot be modified", "must integrate with company SSO (Azure AD)", "shares infrastructure with [X]" — or "greenfield, no coexistence constraints"]_
-- **Deployment environment:** _[e.g., "on-prem Windows Server behind corporate firewall", "AWS eu-west-1, Kubernetes", "user's local machine (offline-capable)" — or "TBD"]_
 
-## Tech-stack locks
+## Tech-stack locks (optional)
 
-Specific tech the user has already committed to. Leave empty if the Spec-Author is free to choose.
+Specific tech the operator has **already committed to** (a hard lock the Architect must respect literally). Leave empty if the Architect is free to choose — the stack is researched, compared and pinned at Stage 02.5.
 
-- Language: _TBD / [lang + version]_
-- Runtime: _TBD / [runtime + version]_
-- Framework: _TBD / [framework + version]_
-- Database: _TBD / [db + version]_
-- Deployment target: _TBD / [target]_
+- Language / runtime: _none / [lang + version]_
+- Framework: _none / [framework + version]_
+- Database: _none / [db + version]_
+- Hosting / deployment target: _none / [target]_
+- Other must-use / must-avoid tech: _none / […]_
 
-## Compliance / legal constraints
+## Compliance / legal constraints (optional — only if the operator raised it)
 
 [GDPR, HIPAA, license compatibility, data residency — or "none identified" with reasoning.]
 
 ## Non-goals
 
-Explicit anti-features. The app will NOT do these, and stage 03 (spec authoring) will not design for them.
+Explicit anti-features. The app will NOT do these, and Stages 02.5 and 03 will not design for them.
 
 - [Anti-feature]
 - [Anti-feature]

@@ -2,17 +2,17 @@
 
 _Feature ID: [feature-slug] · Loop opened: [YYYY-MM-DD] · Status: open / converged_
 
-> **The centerpiece artifact of jacquard_sober.** Customer feedback is chronically
+> **The centerpiece artifact of jacquard_sober.** A product brief is chronically
 > under-specified: to turn it into a concrete schema, the `schema-drafter` must *assume* things
-> the feedback left silent. This ledger makes every one of those implicit assumptions **explicit**
+> the brief left silent. This ledger makes every one of those implicit assumptions **explicit**
 > so the operator (the domain expert at the keyboard) can resolve it — the "back-and-forth" that
-> renders the tacit content of the feedback into a precise spec. This is **not**
+> renders the tacit content of the brief into a precise spec. This is **not**
 > intent-challenging ("are you sure you want this?"); it is **intent-completing** ("your request
 > doesn't say X — is it reading A or reading B?"). Both readings are interpretations of *their*
 > request, never alternative features or goals.
 >
 > **Detection is by divergence, not self-confidence.** Round 1 is two independent drafts reconciled;
-> wherever they interpreted the feedback differently the entry is `Divergent: yes`. Self-rated
+> wherever they interpreted the brief differently the entry is `Divergent: yes`. Self-rated
 > confidence is poorly calibrated, so it is only a tiebreaker.
 >
 > Each round: the orchestrator relays at most 5 unresolved entries (priority order below); answers
@@ -43,7 +43,7 @@ _Feature ID: [feature-slug] · Loop opened: [YYYY-MM-DD] · Status: open / conve
 
 ### A-01
 - **Category:** [category]
-- **Feedback is silent on:** [the gap — what the request didn't say]
+- **Brief is silent on:** [the gap — what the request didn't say]
 - **Reading A (best):** [the drafter's interpretation]
 - **Reading B (runner-up):** [another plausible reading of the same request]
 - **Example:** [A → …; B → … — payload / CLI call / screen before-after / input→output]
@@ -57,7 +57,7 @@ _Feature ID: [feature-slug] · Loop opened: [YYYY-MM-DD] · Status: open / conve
 
 ### A-02
 - **Category:**
-- **Feedback is silent on:**
+- **Brief is silent on:**
 - **Reading A (best):**
 - **Reading B (runner-up):**
 - **Example:**
@@ -85,4 +85,4 @@ Append one block per elicitation round (audit trail of how the intent was comple
 
 - Schema (updated as entries resolve): `specs/[feature]/schema.md`
 - Independent drafts (audit trail): `specs/[feature]/drafts/a/`, `specs/[feature]/drafts/b/`
-- Feedback brief: `specs/feedback-brief.md`
+- Product brief: `specs/product-brief.md`

@@ -1,6 +1,6 @@
 ---
 name: scope-assessor
-description: Invoke at stage 01.0, before any context ingestion. Reads the feedback brief and proposes which context dimensions (code / domain-business / product) this run needs and at what depth, with rationale. Returns for operator confirmation. Does not ingest anything itself.
+description: Invoke at stage 01.0, before any context ingestion. Reads the product brief and proposes which context dimensions (code = existing assets / domain-business / product = reference product) this greenfield run needs and at what depth, with rationale. Returns for operator confirmation. Does not ingest anything itself.
 tools: Read, Grep, Glob, Write
 model: sonnet
 ---
@@ -8,12 +8,12 @@ model: sonnet
 # Scope-Assessor
 
 ## Reads
-1. `specs/feedback-brief.md`
+1. `specs/product-brief.md`
 2. `specs/constitution.md`
 3. `templates/scope-assessment.md` (the skeleton to fill)
 
 ## Does not read
-- The target codebase (that is the `context-mapper`'s job, only if scope calls for it).
+- Any existing assets in `input/` beyond a directory listing (that is the `context-mapper`'s job, only if scope calls for it).
 - Any domain source (Notion/`input/` dumps) — that is the `domain-context-mapper`'s job.
 - Any schema, requirements, or design artifact (they don't exist yet).
 
@@ -22,28 +22,30 @@ model: sonnet
 
 ## Job
 
-Decide, from the feedback alone, **how much context this run actually needs** — so the pipeline
-reads exactly enough and no more. For each of the three dimensions, propose a depth and justify it:
+Decide, from the product brief alone, **how much context this run needs** — so the pipeline
+reads exactly enough and no more. This is greenfield: there is no target codebase. For each of the
+three dimensions, propose a depth and justify it:
 
-- **Code** (`none` / `shallow` / `deep`): shallow = a targeted read of the directly-affected
-  surface; deep = a thorough map of the surrounding structure and its constraints. A localized
-  fix leans shallow; a change to shared structure, contracts, or cross-cutting behavior leans deep.
-- **Domain / business** (`none` / `shallow` / `deep`): needed whenever the change touches a
-  customer-facing workflow, a business rule, or anything whose *correctness* depends on knowing
-  the business rather than the code. Pure infra/UI-polish leans `none`.
-- **Product / functionality** (`none` / `needed`): `needed` when the change can't be specified
-  without knowing how the existing product's flows/UI work. When `needed`, the `product-mapper`
-  (Stage 01.2) **builds** the product/UI map — it maps the product's docs + running app via the
-  `product-map/` module, **or** normalizes an operator-supplied map if one has been dropped into
-  `input/product/`. Just mark it `needed`; do not assume the operator must supply the map (the
-  built-in mapper produces it either way). See `agents/product-mapper.md` and `product-map/README.md`.
+- **Code** (`none` / `reference`): `reference` when `input/` holds existing assets the product must
+  use or interoperate with — API specs, schemas, data files, a library or legacy codebase snapshot,
+  reference docs. `none` for a truly from-scratch product. (Technology is NOT assessed here: the
+  stack is chosen at Stage 02.5.)
+- **Domain / business** (`none` / `shallow` / `deep`): needed whenever the product's *correctness*
+  depends on knowing the business or field (rules, roles, workflows) rather than on general software
+  knowledge. A generic utility leans `none`.
+- **Product / functionality** (`none` / `reference-product`): `reference-product` when the operator
+  names an existing product whose workflows the new one should emulate, so those flows must be
+  understood to specify this one. When so, the `product-mapper` (Stage 01.2) **builds** the map — it
+  maps that product's docs + running app via the `product-map/` module, **or** normalizes an
+  operator-supplied map if one has been dropped into `input/product/`. Just mark it; do not assume
+  the operator must supply the map. See `agents/product-mapper.md` and `product-map/README.md`.
 
 Rules:
 - Depth is a cost/quality dial. State the risk of under-scoping each dimension in one clause.
 - Name the single dimension that most determines whether the resulting spec will be right.
-- If the feedback bundles multiple changes, note where their scope differs.
-- Greenfield (no target repo per `constitution.md` § Target context): Code source becomes
-  "reference docs"; say so.
+- If the brief bundles several products/features, note where their scope differs.
+- Present the proposal as the recommended option (the orchestrator relays it per the operator
+  interaction convention in `00-START-HERE.md`).
 
 After writing, STOP and return — do NOT try to confirm with the operator (a subagent can't; see
 `00-START-HERE.md` § "Human-gate relay"). The orchestrator relays the proposal, records the

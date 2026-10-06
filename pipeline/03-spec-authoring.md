@@ -1,13 +1,17 @@
 # Stage 03 — Spec Authoring (triad + formal contracts)
 
-**Run by:** `spec-author` subagent (fresh context; read-only + `WebSearch`/`WebFetch` for
-greenfield tech-stack research + Write for the triad, `contracts/`, and `tech-stack.md`). Replaces
-jacquard's Architect stage (04) with the steering machinery removed.
-**Reads:** `specs/[feature]/schema.md`, `specs/[feature]/assumptions.md`, `specs/context-map.md`,
-`specs/domain-context.md`, `specs/product-map.md` (if mapped), `specs/constitution.md`,
-`tech-stack.md` (if filled).
+**Run by:** `spec-author` subagent (fresh context; Write for the triad and `contracts/`; `WebSearch`/`WebFetch`
+only to verify a contract format or a pinned library's documented behavior — never to choose or change technology).
+Designs the feature **inside** the system architecture decided at Stage 02.5.
+**Reads:** `specs/[feature]/schema.md`, `specs/[feature]/assumptions.md`, `specs/architecture/architecture.md`
++ `specs/architecture/adr/*`, `tech-stack.md` (pinned by 02.5), `specs/context-map.md`,
+`specs/domain-context.md`, `specs/product-map.md` (if mapped), `specs/constitution.md`.
 **Produces:** `specs/[feature]/requirements.md`, `design.md`, `eval-spec.md`, and
-`specs/[feature]/contracts/**`.
+`specs/[feature]/contracts/**` (or, on a needed deviation, only `specs/[feature]/architecture-deviation.md`).
+
+**Precondition (orchestrator checks before dispatch):** `specs/architecture/architecture.md` exists and
+`tech-stack.md` is not `_TBD_`. If not, Stage 02.5 was skipped — **stop and report**; do not let the
+Spec-Author research or pin a stack.
 
 ## Purpose
 
@@ -17,27 +21,34 @@ unchanged), **plus** the formal `contracts/` layer that makes the schema's typab
 machine-checkable. This is "deriving very detailed specs for coding agents": the schema is settled;
 this stage makes it precise and gate-able, it does not re-decide it.
 
-## What's different from jacquard's Architect
+## Feature design conforms to the system architecture
 
-The schema is already operator-confirmed and its assumptions resolved, so the discovery machinery
-is **removed**:
-- **No "≥3 architecture candidates considered" bake-off.** Pick the approach that most directly
-  realizes the schema against the existing code; record a one-line "approach + why" in `design.md`.
-- **No Architect Q&A steering gate.** The only questions allowed are narrow **fidelity**
-  clarifications where the schema is genuinely ambiguous about something the design must pin down —
-  and those are routed back through Stage 02's ledger/relay (a new `A-NN` in the standard entry
-  format: readings A/B + example + justified impact), not asked as new direction-setting choices.
+The schema is operator-confirmed (Stage 02) and the **system architecture** is operator-chosen (Stage 02.5).
+This stage designs one feature inside both:
+- **Conform, don't re-decide.** The feature's components, stack, hosting, auth, error/logging/config conventions and
+  plug-in recipe come from `architecture.md` + ADRs; `design.md` references them (its "Architecture conformance"
+  block) instead of re-describing or re-choosing them.
+- **A needed deviation is raised, never decided locally.** If the feature cannot be designed within the
+  architecture (new component, datastore, external service, auth mechanism, a dependency not in `tech-stack.md`,
+  a contradicted ADR), STOP: write `specs/[feature]/architecture-deviation.md` (what is needed, which
+  `architecture.md` section/ADR blocks it, why, the smallest change you see) and return. The orchestrator runs
+  Stage 02.5 **amend mode**, then re-dispatches you.
+- **No technology research or pinning here.** The Architect owns `tech-stack.md`.
+- **No steering Q&A.** The only questions allowed are narrow **fidelity** clarifications where the schema is
+  ambiguous — routed back through Stage 02's ledger/relay (a new `A-NN`: readings A/B + example + justified
+  impact). A feature-internal fork (two ways to build one piece *inside* one component, same stack) may be
+  recorded in `design.md`'s optional block with a one-line choice; it never touches system-level decisions.
 
-Everything else jacquard's Stage 04 does — reader-specific triad, named tests (not bodies), golden
-cases, regression + security criteria, greenfield tech-stack research — carries over.
+Reader-specific triad, named tests (not bodies), golden cases, regression + security criteria carry over unchanged.
 
 ## The four outputs
 
 - **`requirements.md`** (`templates/requirements.md`) — user stories + testable acceptance criteria
   (PERFORM facet, human sign-off).
-- **`design.md`** (`templates/design.md`) — data model, API/CLI surface, sequence flows (HAVE
-  facet), Mermaid + plain-language paragraphs. Link existing contracts from `context-map.md`; do
-  not re-describe them. The candidate-comparison block is optional/omitted (see above).
+- **`design.md`** (`templates/design.md`) — architecture-conformance block, feature view, data model,
+  API/CLI surface, sequence flows (HAVE facet), Mermaid + plain-language paragraphs. Link the system
+  architecture/ADRs and existing contracts from `context-map.md`; do not re-describe them. The
+  feature-internal fork block is optional (see above).
 - **`eval-spec.md`** (`templates/eval-spec.md`) — per-criterion evaluator + threshold + named test
   signature; regression criteria; golden cases carried from `schema.md` §2.3; security checks.
   **Contract-bound criteria use `schema-check` or the new `contract-test` evaluator and name the
@@ -70,13 +81,16 @@ contracts **and a "provisional" list** — every contract/criterion resting on a
 confirm (or confirm/correct those specifically) before any planning/code. A correction to a
 provisional item is a schema change (→ Stage 02, then re-derive the dependents). On "Go", auto-advance to
 Stage 04.5 (Phase-Planning). If the operator corrects intent here, that is a schema change → return
-to Stage 02, not a redesign in place.
+to Stage 02, not a redesign in place. If what the operator wants cannot be accommodated by the architecture,
+that is an architecture change → Stage 02.5 amend mode, not a local redesign.
 
 ## Dispatch prompt (copy verbatim)
 > You are the Spec-Author. Fresh context. Read in order: `specs/[feature]/schema.md`,
-> `specs/[feature]/assumptions.md` (respect every operator resolution literally), `specs/context-map.md`,
-> `specs/domain-context.md`, `specs/product-map.md` (if it exists), `specs/constitution.md`,
-> `tech-stack.md` (if not `_TBD_`).
+> `specs/[feature]/assumptions.md` (respect every operator resolution literally),
+> `specs/architecture/architecture.md` and every `specs/architecture/adr/*` (the system architecture your
+> design must conform to), `tech-stack.md` (pinned; if it is `_TBD_` or `architecture.md` is missing, STOP
+> and report that Stage 02.5 was skipped), `specs/context-map.md`, `specs/domain-context.md`,
+> `specs/product-map.md` (if it exists), `specs/constitution.md`.
 >
 > Produce under `specs/[feature]/`: `requirements.md`, `design.md`, `eval-spec.md` (from the
 > `templates/`), and `contracts/**` (one contract file per typable HAVE element in `schema.md` §1,
@@ -87,18 +101,22 @@ to Stage 02, not a redesign in place.
 > provisional items. Author golden cases/tests from the confirmed schema and operator resolutions,
 > never from the implementation.
 >
-> Do NOT enumerate architecture candidates or run a steering Q&A — the schema is settled; implement
-> it the most direct way against the existing code and record a one-line rationale. If the schema is
+> Do NOT run a steering Q&A and do NOT research, choose or pin technology — the schema is settled and
+> the architecture is decided. Design the feature inside it: fill `design.md`'s Architecture-conformance
+> block (components touched, ADRs relied on, plug-in recipe), use only pinned `tech-stack.md` entries, and
+> follow the architecture's conventions. If the feature cannot be designed within the architecture, do NOT
+> decide it locally: write `specs/[feature]/architecture-deviation.md` (what is needed, the blocking
+> `architecture.md` section/ADR, why, smallest change) and STOP — produce no triad. If the schema is
 > genuinely ambiguous about something you must decide, do NOT invent it: add a narrow `A-NN` to
 > `specs/[feature]/assumptions.md` (standard entry: readings A/B, example, justified impact), STOP, and let the orchestrator relay it via Stage 02.
 >
-> If `tech-stack.md` is `_TBD_`, research and pin the stack (honor constitution locks; verify
-> current versions/breaking changes). Name tests, don't write them. Output the file paths + a
-> 3-bullet design summary + the contracts written. Stop.
+> Name tests, don't write them. Output the file paths + a 3-bullet design summary + the contracts
+> written (or the deviation file). Stop.
 
 ## Stop condition
 All of `requirements.md`, `design.md`, `eval-spec.md` exist and are committed; `contracts/` exists
 (populated, or empty with a stated reason); every schema §1 typable element has a contract or an
 explicit note why not; every contract and eval criterion lists its `A-NN` dependencies and
-`provisional` ones are flagged and were shown to the operator; `tech-stack.md` is no longer
-`_TBD_`; the operator has confirmed ("Go").
+`provisional` ones are flagged and were shown to the operator; `design.md`'s Architecture-conformance block
+shows no deviations (or Stage 02.5 amend mode ran and the design was re-derived); `tech-stack.md` was not
+modified by this stage; the operator has confirmed ("Go").
