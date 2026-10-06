@@ -147,8 +147,8 @@ gates. Between slices, continue into the next slice's Stage 06 automatically (af
 | Block verdict | After stage 08 | Return to stage 07 with fixes |
 | Iteration loop | After stage 10 | User describes next change (loops) or says "done" (exits) |
 
-At each transition and gate, refresh the resume pointer (`continue.md`, see "Resume pointer"), regenerate `specs/[feature]/STATUS.md` from the canonical artifacts,
-and at milestones write a plain-language report into `reports/`. At each slice boundary run
+At each transition and gate, refresh the resume pointer (`continue.md`, see "Resume pointer"); at the four
+milestones in "User-facing reports" write a plain-language report in `reports/`. At each slice boundary run
 `bash .claude/hooks/run-python.sh .claude/hooks/validate-state.py` — a non-zero exit is a gate: resolve
 before advancing. (The same script also runs as a `SubagentStop` hook, but that output is only an
 early warning to the user/subagent — it is not guaranteed to reach you; this standalone run is the gate.)
@@ -221,6 +221,24 @@ back to its author rather than relaying it.
 
 **Framing Stage 02.5:** the Architect writes the operator-facing text in the operator's vocabulary; you relay it in full (`pipeline/02.5-architecture.md`). Gate A is optional and tiny (≤3 questions, only where the answer would change which architecture wins; often skipped). Gate B always happens: genuinely different candidates in plain language, the Architect's best-fit pick first with why the others lose, "confirm, or pick another?". The Architect optimizes for the *best* architecture for this product — fitness to what it must do, correctness/robustness, the quality attributes it needs, evolvability, buildability by AI agents — never for cheapest/simplest/fastest; cost is not a criterion (a hard budget lock in the constitution is only a constraint). Unlike Stage 02 this offers *directions for the build* — intended: the operator's intent (what the software does) is fixed; how to build it is the decision being confirmed.
 
+## User-facing reports (four milestones)
+
+"Where are we right now" is the itinerary page (live, derived from the real files) — there is no hand-written
+status file. What the itinerary can't give a non-technical operator is a **plain-language explanation of what a
+milestone means for them**; that is what `reports/` is for. Only these four, nothing per slice (each slice's
+`handoff.md` § "What shipped" already says what it delivered):
+
+| When | Report (plain title) | Written from |
+|---|---|---|
+| Stage 02 "Go" | "What we're building, made precise" | `schema.md` + `assumptions.md` (what it must have and do, the gaps you filled, what was accepted as interpreted) |
+| Stage 02.5 finalized | "How it will be built, and why" | `architecture.md`, `candidates.md`, ADRs (the chosen architecture in plain words, why it beat the others) |
+| Stage 05 slice-plan approved | "The plan: what we'll build, in order" | `slice-plan.md` (pieces as user-visible outcomes) |
+| End-of-feature verification | "What was built, and that it works" | the handoffs' "What shipped" + the verification verdicts |
+
+Write `reports/NN-short-title.md` from `templates/report.md` (NN = chronological order), commit it with the
+artifact, and mention it in **one line** in chat. Plain language, no stage numbers / paths / git terms, readable in
+under a minute. A **derived view**: never read back as authority, never the only place a decision lives.
+
 ## Drift check (Stage 05.5, N ≥ 2)
 
 Before each slice after the first, diff the repo against the prior slice's `touched-files.txt`.
@@ -237,6 +255,26 @@ unanswered question IDs and the artifact they live in, last committed artifact, 
 the walking-skeleton window is open). Same commit as the artifact where there is one; push per the shared-remote
 rule. Context overflow and the Phase-A restart use the same file — the user starts a fresh session and pastes
 `@specs/.pipeline-state/continue.md` (or just says "Go"; you read it at start).
+
+### Who's driving (one orchestrator at a time)
+
+Only one session may run the pipeline on a project at a time — two orchestrators would write the same
+markers, specs and resume pointer and answer the same gates differently. Collaboration is sequential, via git.
+The `Driving:` line in `continue.md` says who holds the wheel.
+
+- **At session start:** if the shared remote is on, `git pull --ff-only` first. Then read `Driving:`.
+  - `nobody`, or the same person (`git config user.name`) → claim it: set `Driving: <name>, since <now>`, commit
+    (and push per the shared-remote rule), continue.
+  - **Someone else** → do not start work. Tell the operator in plain language: *"<name> has been running this
+    project (last activity <Updated>). If two of us work on it at once, we'll overwrite each other. Has <name>
+    stopped? (A, recommended if their last activity is more than a few hours old: yes — take over / B: no — wait)"*.
+    A cut-off session leaves the line set, so a stale `Updated` usually means they ran out of tokens. Take over
+    only on an explicit yes: set the line to the new person, commit, push.
+- **When the session ends cleanly** (operator says "done", or you stop for the day): set `Driving: nobody`,
+  commit, push.
+- **A push is rejected** because someone else pushed in the meantime → stop, `git pull --ff-only`, re-read
+  `continue.md`, and tell the operator someone else is working on it. Never force-push, never merge pipeline
+  state silently.
 
 ## Picking up someone else's project
 
@@ -265,7 +303,7 @@ needed is in the repo; do this **before** continuing the pipeline:
 6. **Keys and connectors.** Compare `.env.example` with what the stack needs and tell them which keys to add
    to their own local, git-ignored `.env`; never ask them to paste secrets into chat or commit them.
    Connector-sourced domain knowledge (e.g. Notion) is already captured in `specs/domain-context.md` / `input/`, so
-   they do not need the connector. Then record this pickup in `continue.md`, commit, and continue.
+   they do not need the connector. Then record this pickup in `continue.md` (including the `Driving:` line — see "Who's driving"), commit, and continue.
 
 ## After the feature ships
 

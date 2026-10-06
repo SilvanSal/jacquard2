@@ -14,7 +14,7 @@ the one place it offers directions is *how to build it*, where it recommends and
 Open a Claude Code session in this folder and say `Go`. The orchestrator takes it from there (run it on
 Opus — it will tell you how if you aren't).
 
-**Hand it off:** the resume pointer (`specs/.pipeline-state/continue.md`) is kept current and committed at every step, so if you run out of Claude time you push the repo, your friend clones it, opens Claude Code in the folder and says `Go` — they continue exactly where you stopped (decisions already made are never re-asked; they only add their own API keys, per `.env.example`). Stage 00 asks once whether to keep a private shared copy on GitHub; say yes and the pushes happen automatically.
+**Hand it off:** the resume pointer (`specs/.pipeline-state/continue.md`) is kept current and committed at every step, so if you run out of Claude time you push the repo, your friend clones it, opens Claude Code in the folder and says `Go` — they continue exactly where you stopped (decisions already made are never re-asked; they only add their own API keys, per `.env.example`). Stage 00 asks once whether to keep a private shared copy on GitHub; say yes and the pushes happen automatically. Only one person drives at a time: the resume pointer records who (`Driving:`), and a second session asks before taking over instead of colliding.
 
 ---
 

@@ -2,6 +2,7 @@
 
 _Orchestrator-only. Rewritten and committed at EVERY stage transition, every gate opening, and after each batch of recorded operator answers — so a stranger (or a fresh session after a context overflow, a token cut-off or the Phase-A restart) can continue from exactly here. Keep it to a few lines; facts only, no prose._
 
+- **Driving:** [git `user.name` of the person whose session is running the pipeline, since YYYY-MM-DD HH:MM — or `nobody` when the session ended cleanly] _(see 00-START-HERE "Who's driving")_
 - **Updated:** [YYYY-MM-DD HH:MM]
 - **Stage:** [e.g. 02 schema-definition / 02.5 architecture — Gate B / 07 execute-step]
 - **Feature slug:** [feature-slug]
