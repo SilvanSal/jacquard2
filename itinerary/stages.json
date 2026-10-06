@@ -1,0 +1,322 @@
+{
+  "_comment": [
+    "Single source of truth for the itinerary page. The diagram is generated from this file at runtime;",
+    "build-state.py evaluates the `done` rules against the target project. Mirrors pipeline/README.md and",
+    "the stage ladder in hooks/validate-state.py (`ladder` fields name its labels). After changing the pipeline,",
+    "run:  python itinerary/build-state.py --check   (it fails if a stage doc, agent or ladder label drifted).",
+    "Glob placeholders: {feature} = the current feature slug, {slice} = a slice id (S01, S02a, ...).",
+    "done rule: all = every glob matches >=1 file; any = at least one glob matches; checks = named special checks",
+    "(stack_pinned mirrors validate-state.py); inferred = no artifact of its own, done once a later stage has outputs."
+  ],
+  "version": 1,
+  "phases": [
+    { "id": "start",      "title": "Getting started" },
+    { "id": "understand", "title": "Understanding what you want" },
+    { "id": "design",     "title": "Deciding how to build it" },
+    { "id": "plan",       "title": "Planning the build" },
+    { "id": "build",      "title": "Building it, piece by piece", "loop": "Repeats for every piece (slice) of the plan" },
+    { "id": "finish",     "title": "Finishing and improving" }
+  ],
+  "agents": {
+    "scope-assessor":        { "title": "Scope assessor",        "does": "Proposes how much background material needs to be read before writing anything." },
+    "context-mapper":        { "title": "Existing-assets mapper", "does": "Reads existing assets you must build on (APIs, files, docs in input/) and maps them." },
+    "domain-context-mapper": { "title": "Business-context mapper", "does": "Extracts your business rules, roles, workflows and vocabulary from your knowledge sources." },
+    "product-mapper":        { "title": "Reference-product mapper", "does": "Maps how a product you want to emulate actually works." },
+    "schema-drafter":        { "title": "Schema drafter",        "does": "Turns your idea into a precise list of what the software must have and do, and lists every unspoken assumption as a question for you." },
+    "architect":             { "title": "Architect",             "does": "Works out what the system must be good at, proposes genuinely different ways to build it, recommends one and writes down every decision." },
+    "stack-researcher":      { "title": "Technology researcher", "does": "Researches the current options for one part of the system (with sources and dates)." },
+    "spec-author":           { "title": "Spec writer",           "does": "Writes the detailed requirements, design, test criteria and machine-checkable contracts." },
+    "phase-planner":         { "title": "Milestone planner",     "does": "Splits the work into user-visible milestones." },
+    "slice-planner":         { "title": "Slice planner",         "does": "Breaks the chosen milestone into small end-to-end pieces." },
+    "step-researcher":       { "title": "Step researcher",       "does": "Looks up exactly what the next piece needs (library versions, API details) and writes the to-do list." },
+    "coder":                 { "title": "Builder",               "does": "Writes the code, tests first. Also runs throwaway experiments and the first end-to-end skeleton." },
+    "code-reviewer":         { "title": "Code reviewer",         "does": "Independently checks the new code for bugs, style and missing tests. Can block." },
+    "security-reviewer":     { "title": "Security reviewer",     "does": "Independently checks the new code for security problems. Can block." },
+    "browser-verifier":      { "title": "Screen tester",         "does": "Optional: clicks through the finished screens in a real browser." },
+    "system-verifier":       { "title": "End-to-end checker",    "does": "Runs real example cases through the finished system and compares the results with the known-correct answers." },
+    "handoff-writer":        { "title": "Handoff writer",        "does": "Summarises what a finished piece delivered, from the actual changes and test results (not from the builder's own account)." },
+    "pipeline-critic":       { "title": "Process critic",        "does": "Reviews how the process itself went and suggests improvements." }
+  },
+  "stages": [
+    {
+      "id": "constitution", "number": "00", "title": "Ground rules", "phase": "start",
+      "summary": "A handful of questions: what it is, how you like to work, hard rules, what it is not.",
+      "what": "Before anything else, a short set of ground rules is written down: what the project is, how technical you are (so I know how to talk to you), any hard rules or limits, and what the software is deliberately NOT. One screen, kept short.",
+      "inputs": ["Your opening message"],
+      "outputs": [{ "glob": "specs/constitution.md", "label": "Ground rules" }],
+      "agents": [],
+      "gates": [],
+      "decides": ["Your technical profile (how I talk to you)", "Hard rules and things it must not be", "Whether to keep a shared private copy online"],
+      "doc": "pipeline/00-constitution.md",
+      "done": { "all": ["specs/constitution.md"] },
+      "ladder": "00 constitution"
+    },
+    {
+      "id": "bootstrap-a", "number": "00.5", "title": "Setting up the tools", "phase": "start",
+      "summary": "Installs the specialist helpers and safety checks, then one restart.",
+      "what": "The project gets its helpers (the specialist agents) and its safety checks (hooks that stop code being written before it is planned, among others). This ends with the one planned restart of the session.",
+      "inputs": ["Ground rules"],
+      "outputs": [{ "glob": "specs/.pipeline-state/continue.md", "label": "Resume note" }, { "glob": ".claude/settings.json", "label": "Tool settings" }],
+      "agents": [],
+      "gates": [{ "id": "restart", "title": "One restart", "optional": false, "kind": "action", "what": "You restart the session once so the new helpers load." }],
+      "decides": ["Nothing to decide - just one restart"],
+      "doc": "bootstrap/generate-claude-scaffolding.md",
+      "done": { "any": [".claude/agents/architect.md", "specs/.pipeline-state/continue.md"] }
+    },
+    {
+      "id": "intake", "number": "01", "title": "Writing down your idea", "phase": "understand",
+      "summary": "Your idea in your own words, plus only the background it needs.",
+      "what": "Your idea is written down faithfully, in your words (no interpretation yet). Then I propose how much background to read - your business, existing assets or APIs you must use, a product you want to emulate - you confirm, and helpers read exactly that.",
+      "inputs": ["Your idea", "Materials you put in input/"],
+      "outputs": [
+        { "glob": "specs/product-brief.md", "label": "Your idea, in your words" },
+        { "glob": "specs/scope-assessment.md", "label": "How much background to read" },
+        { "glob": "specs/domain-context.md", "label": "Business context" },
+        { "glob": "specs/context-map.md", "label": "Existing assets you must use" },
+        { "glob": "specs/product-map.md", "label": "Reference product map" }
+      ],
+      "steps": [
+        { "title": "Write down the idea", "agents": [], "outputs": ["specs/product-brief.md"] },
+        { "title": "Decide how much background to read", "agents": ["scope-assessor"], "outputs": ["specs/scope-assessment.md"], "gate": "scope" },
+        { "title": "Read the background", "agents": ["context-mapper", "domain-context-mapper", "product-mapper"], "outputs": ["specs/domain-context.md", "specs/context-map.md", "specs/product-map.md"] }
+      ],
+      "agents": ["scope-assessor", "context-mapper", "domain-context-mapper", "product-mapper"],
+      "gates": [{ "id": "scope", "title": "Confirm the scope", "optional": false, "what": "You confirm (or adjust) which background gets read and how deeply." }],
+      "decides": ["Which background is worth reading (business, existing assets, a product to emulate) and how deeply"],
+      "doc": "pipeline/01-ingest-context.md",
+      "done": { "all": ["specs/product-brief.md", "specs/scope-assessment.md"] },
+      "ladder": "01 product-brief+scope"
+    },
+    {
+      "id": "schema", "number": "02", "title": "Pinning down the details", "phase": "understand",
+      "summary": "What it must have and do - and every unspoken assumption, checked with you.",
+      "what": "Two independent drafts of what the software must HAVE (data) and DO (operations) are written and compared. Everything your idea left unsaid becomes a short question - \"best reading A, or B?\" - at most five per round, until nothing important is left open and you say Go.",
+      "inputs": ["Your idea", "Background read in the previous step"],
+      "outputs": [
+        { "glob": "specs/{feature}/schema.md", "label": "What it must have and do" },
+        { "glob": "specs/{feature}/assumptions.md", "label": "Assumptions and your answers" },
+        { "glob": "specs/{feature}/drafts/**/*.md", "label": "The two independent drafts" }
+      ],
+      "agents": ["schema-drafter"],
+      "gates": [{ "id": "elicitation", "title": "Answer the open details", "optional": false, "what": "Rounds of up to 5 questions (reading A or B?) until every high-impact detail is settled; you say Go." }],
+      "decides": ["Every detail your idea left unspoken that changes what gets built (high-impact ones must be answered)"],
+      "doc": "pipeline/02-schema-definition.md",
+      "done": { "any": ["specs/*/schema.md"] },
+      "ladder": "02 schema"
+    },
+    {
+      "id": "architecture", "number": "02.5", "title": "Choosing how to build it", "phase": "design",
+      "summary": "Researched options, a firm recommendation, your confirmation.",
+      "what": "The architect works out what the system must be good at, researchers gather current evidence for each part (with sources), and at least three genuinely different ways to build it are compared. You see the recommended one first, with why the others lose, and confirm or choose another. Every choice is written down as a decision record and the exact technology versions are pinned.",
+      "inputs": ["What it must have and do", "Your answers", "Ground rules"],
+      "outputs": [
+        { "glob": "specs/architecture/drivers.md", "label": "What the system must be good at" },
+        { "glob": "specs/architecture/research-agenda.md", "label": "What to research" },
+        { "glob": "specs/architecture/landscape/*.md", "label": "Technology research (sourced)" },
+        { "glob": "specs/architecture/candidates.md", "label": "The options compared + your choice" },
+        { "glob": "specs/architecture/architecture.md", "label": "The chosen architecture" },
+        { "glob": "specs/architecture/adr/*.md", "label": "Decision records (ADRs)" },
+        { "glob": "tech-stack.md", "label": "Pinned technology versions" }
+      ],
+      "steps": [
+        { "title": "Work out what matters most", "agents": ["architect"], "outputs": ["specs/architecture/drivers.md", "specs/architecture/research-agenda.md"], "gate": "gate-a" },
+        { "title": "Research the options", "agents": ["stack-researcher"], "outputs": ["specs/architecture/landscape/*.md"] },
+        { "title": "Compare candidates and recommend", "agents": ["architect"], "outputs": ["specs/architecture/candidates.md"], "gate": "gate-b" },
+        { "title": "Quick throwaway test (only if needed)", "agents": ["coder"], "outputs": [] },
+        { "title": "Write it all down and pin versions", "agents": ["architect"], "outputs": ["specs/architecture/architecture.md", "specs/architecture/adr/*.md", "tech-stack.md"] }
+      ],
+      "agents": ["architect", "stack-researcher", "coder"],
+      "gates": [
+        { "id": "gate-a", "title": "Gate A - a few priorities", "optional": true, "what": "Only if an answer would change which approach wins: up to 3 quick questions, each with a recommended answer." },
+        { "id": "gate-b", "title": "Gate B - confirm the approach", "optional": false, "what": "Always: you confirm the recommended way to build it (or pick another), seeing why the alternatives lose." }
+      ],
+      "decides": ["(Maybe) up to 3 priorities that would change the pick", "Which architecture to build on - the recommended one or an alternative"],
+      "doc": "pipeline/02.5-architecture.md",
+      "done": { "all": ["specs/architecture/architecture.md"], "checks": ["stack_pinned"] },
+      "ladder": "02.5 architecture"
+    },
+    {
+      "id": "bootstrap-b", "number": "B", "title": "Locking in the tools", "phase": "design",
+      "summary": "Allows the chosen technology's test and build commands. Automatic.",
+      "what": "Once the technology is pinned, the project's permissions are updated so the builder can run that technology's test and build commands. Automatic - nothing to decide, no restart.",
+      "inputs": ["Pinned technology versions"],
+      "outputs": [{ "glob": ".claude/settings.json", "label": "Tool settings" }, { "glob": ".env.example", "label": "Names of the keys the project needs" }],
+      "agents": [],
+      "gates": [],
+      "decides": ["Nothing - automatic"],
+      "doc": "bootstrap/generate-claude-scaffolding.md",
+      "done": { "inferred": true }
+    },
+    {
+      "id": "spec", "number": "03", "title": "Writing the detailed specs", "phase": "design",
+      "summary": "Requirements, design, pass/fail tests and contracts - you confirm they match your intent.",
+      "what": "The confirmed details become precise specs: requirements, a design that fits the chosen architecture, an evaluation spec with pass/fail tests, and machine-checkable contracts. Anything resting on an assumption you only accepted 'as interpreted' is flagged provisional and shown to you.",
+      "inputs": ["What it must have and do", "Your answers", "The chosen architecture"],
+      "outputs": [
+        { "glob": "specs/{feature}/requirements.md", "label": "Requirements" },
+        { "glob": "specs/{feature}/design.md", "label": "Design" },
+        { "glob": "specs/{feature}/eval-spec.md", "label": "Pass/fail tests (evaluation spec)" },
+        { "glob": "specs/{feature}/contracts/**/*", "label": "Contracts" },
+        { "glob": "specs/{feature}/architecture-deviation.md", "label": "Requested architecture change" }
+      ],
+      "agents": ["spec-author"],
+      "gates": [{ "id": "fidelity", "title": "Confirm the specs", "optional": false, "what": "You confirm the specs capture what you meant, including the provisional items (Go)." }],
+      "decides": ["Whether the specs say what you meant (including provisional items)"],
+      "doc": "pipeline/03-spec-authoring.md",
+      "done": { "any": ["specs/*/design.md"] },
+      "ladder": "03 design"
+    },
+    {
+      "id": "phase-plan", "number": "04.5", "title": "Choosing milestones", "phase": "plan",
+      "summary": "User-visible milestones; you pick which one to build first.",
+      "what": "The work is split into milestones you could actually show someone (first usable version, then improvements). You approve the plan and choose which milestone to build.",
+      "inputs": ["Requirements", "Design", "Pass/fail tests"],
+      "outputs": [{ "glob": "specs/{feature}/phase-plan.md", "label": "Milestone plan" }],
+      "agents": ["phase-planner"],
+      "gates": [{ "id": "phase", "title": "Approve milestones", "optional": false, "what": "You approve the milestones and pick which one to build." }],
+      "decides": ["Which milestone to build first"],
+      "doc": "pipeline/04.5-phase-planning.md",
+      "done": { "all": ["specs/{feature}/phase-plan.md"] }
+    },
+    {
+      "id": "skeleton", "number": "04.7", "title": "Proving the foundation works", "phase": "plan",
+      "summary": "A thin end-to-end skeleton proves the chosen parts really connect.",
+      "what": "Before building features deeply, a thin 'walking skeleton' runs data through every major part end to end. If the chosen technology turns out not to fit, we go back and re-choose before investing more.",
+      "inputs": ["The chosen architecture", "Pinned technology versions", "Design"],
+      "outputs": [{ "glob": "specs/{feature}/walking-skeleton.md", "label": "Skeleton report (connects / needs adjustment)" }],
+      "agents": ["coder"],
+      "gates": [],
+      "returns": [{ "to": "architecture", "when": "the chosen technology does not fit" }],
+      "decides": ["Nothing, unless the foundation does not fit - then the architecture choice is revisited"],
+      "doc": "pipeline/04.7-walking-skeleton.md",
+      "done": { "all": ["specs/{feature}/walking-skeleton.md"] }
+    },
+    {
+      "id": "slice-plan", "number": "05", "title": "Breaking the work into pieces", "phase": "plan",
+      "summary": "3-8 small end-to-end pieces (slices), each testable; you approve.",
+      "what": "The chosen milestone is broken into 3-8 thin pieces, each delivering something you can see, end to end, and each checkable by automated tests. You approve the list (and can make any piece more or less carefully reviewed).",
+      "inputs": ["Milestone plan", "Design", "Skeleton report"],
+      "outputs": [{ "glob": "specs/{feature}/slice-plan.md", "label": "The pieces (slice plan)" }],
+      "agents": ["slice-planner"],
+      "gates": [{ "id": "slices", "title": "Approve the pieces", "optional": false, "what": "You approve the list of pieces and how carefully each is reviewed." }],
+      "decides": ["The list and order of pieces, and how carefully each is reviewed"],
+      "doc": "pipeline/05-plan-slices.md",
+      "done": { "all": ["specs/{feature}/slice-plan.md"] }
+    },
+    {
+      "id": "drift", "number": "05.5", "title": "Checking nothing changed underneath", "phase": "build", "per_slice": true,
+      "summary": "Before each piece after the first: did anything change outside the plan?",
+      "what": "Before each piece after the first, the project files are compared with what the previous piece touched. If something changed outside the plan, I stop and ask what to do.",
+      "inputs": ["Previous piece's list of touched files"],
+      "outputs": [],
+      "agents": [],
+      "gates": [{ "id": "drift", "title": "Unexpected changes", "optional": true, "what": "Only if something changed: keep it, ignore it, or undo it." }],
+      "decides": ["Only if files changed unexpectedly: absorb, ignore or revert"],
+      "doc": "00-START-HERE.md",
+      "slice_done": { "inferred": true }
+    },
+    {
+      "id": "research", "number": "06", "title": "Researching the next piece", "phase": "build", "per_slice": true,
+      "summary": "Exact library versions, API details and a to-do list for one piece.",
+      "what": "For one piece, a researcher looks up exactly what is needed - current library versions, API shapes, known pitfalls - with sources, and writes the step-by-step to-do list (tests first).",
+      "inputs": ["Design", "Pinned technology versions", "Previous pieces' research"],
+      "outputs": [
+        { "glob": "specs/{feature}/slices/{slice}/step-spec.md", "label": "To-do list for this piece" },
+        { "glob": "specs/{feature}/slices/{slice}/knowledge.md", "label": "Research notes for this piece" }
+      ],
+      "agents": ["step-researcher"],
+      "gates": [],
+      "decides": ["Nothing - automatic"],
+      "doc": "pipeline/06-research-step.md",
+      "slice_done": { "all": ["specs/{feature}/slices/{slice}/step-spec.md", "specs/{feature}/slices/{slice}/knowledge.md"] }
+    },
+    {
+      "id": "execute", "number": "07", "title": "Building it, tests first", "phase": "build", "per_slice": true,
+      "summary": "Tests written first (failing), then the code that makes them pass.",
+      "what": "The builder writes each test first and watches it fail, then writes the code that makes it pass, saving after each step. This is the only place application code is written.",
+      "inputs": ["To-do list", "Research notes", "Previous piece's handoff"],
+      "outputs": [
+        { "glob": "specs/{feature}/slices/{slice}/test-run.md", "label": "Test results" },
+        { "glob": "specs/{feature}/slices/{slice}/touched-files.txt", "label": "Files changed" }
+      ],
+      "agents": ["coder"],
+      "gates": [],
+      "decides": ["Nothing - automatic"],
+      "doc": "pipeline/07-execute-step.md",
+      "docs_extra": ["pipeline/07a-eval-harness.md"],
+      "slice_done": { "all": ["specs/{feature}/slices/{slice}/test-run.md", "specs/{feature}/slices/{slice}/touched-files.txt"] }
+    },
+    {
+      "id": "review", "number": "08", "title": "Independent review", "phase": "build", "per_slice": true,
+      "summary": "Two separate reviewers (code + security); either can block.",
+      "what": "Two reviewers who did not write the code check it in parallel: one for bugs, style and missing tests, one for security. A 'block' sends the piece back to the builder.",
+      "inputs": ["The changes", "Test results"],
+      "outputs": [
+        { "glob": "specs/{feature}/slices/{slice}/review.md", "label": "Review verdict" },
+        { "glob": "specs/{feature}/slices/{slice}/review-code.md", "label": "Code review" },
+        { "glob": "specs/{feature}/slices/{slice}/review-security.md", "label": "Security review" }
+      ],
+      "agents": ["code-reviewer", "security-reviewer"],
+      "gates": [],
+      "returns": [{ "to": "execute", "when": "a reviewer blocks" }],
+      "decides": ["Nothing, unless a reviewer blocks"],
+      "doc": "pipeline/08-review.md",
+      "slice_done": { "all": ["specs/{feature}/slices/{slice}/review.md"] }
+    },
+    {
+      "id": "handoff", "number": "09", "title": "Writing the handoff", "phase": "build", "per_slice": true,
+      "summary": "A short summary of what the piece delivered, from the real changes.",
+      "what": "A separate writer summarises what the piece delivered, from the actual changes, test results and review verdicts (not the builder's own story). The next piece starts from this summary; then the next piece begins automatically.",
+      "inputs": ["The changes", "Test results", "Review verdict"],
+      "outputs": [
+        { "glob": "specs/{feature}/slices/{slice}/handoff.md", "label": "Handoff" },
+        { "glob": "specs/{feature}/session-log.md", "label": "Session log" }
+      ],
+      "agents": ["handoff-writer"],
+      "gates": [],
+      "decides": ["Nothing - automatic"],
+      "doc": "pipeline/09-write-handoff.md",
+      "slice_done": { "all": ["specs/{feature}/slices/{slice}/handoff.md"] }
+    },
+    {
+      "id": "verify", "number": "08·end", "title": "Checking the whole thing", "phase": "finish",
+      "summary": "Once all pieces are built: the screens and real example cases are checked.",
+      "what": "After the last piece, the finished feature is checked as a whole: real example cases go through the assembled system and are compared with the known-correct answers, and screens are checked (by default with you, following a short checklist; automated clicking is optional).",
+      "inputs": ["Pass/fail tests (golden cases)", "The finished feature"],
+      "outputs": [
+        { "glob": "specs/{feature}/system-verification.md", "label": "End-to-end check" },
+        { "glob": "specs/{feature}/ui-verification.md", "label": "Screen check" }
+      ],
+      "agents": ["system-verifier", "browser-verifier"],
+      "gates": [{ "id": "ui-check", "title": "Screen checklist", "optional": true, "what": "For features with screens: you follow a short checklist (or opt into automated clicking)." }],
+      "decides": ["For features with screens: whether it looks and behaves as you expect"],
+      "doc": "pipeline/08-review.md",
+      "done": { "any": ["specs/{feature}/system-verification.md", "specs/{feature}/ui-verification.md"] }
+    },
+    {
+      "id": "critique", "number": "10", "title": "Reviewing how it went", "phase": "finish",
+      "summary": "A critique of the process itself (not the code), to improve it.",
+      "what": "A critic reads the trail every step left behind and points out where the process itself caused avoidable friction, with concrete improvement suggestions.",
+      "inputs": ["Reviews", "Handoffs", "Session log"],
+      "outputs": [{ "glob": "PIPELINE_IMPROVEMENT_CRITIQUE/{feature}-*.md", "label": "Process critique" }],
+      "agents": ["pipeline-critic"],
+      "gates": [],
+      "decides": ["Nothing to decide"],
+      "doc": "pipeline/10-pipeline-critique.md",
+      "done": { "any": ["PIPELINE_IMPROVEMENT_CRITIQUE/{feature}-*.md"] }
+    },
+    {
+      "id": "iterate", "number": "11", "title": "Improvements and new ideas", "phase": "finish",
+      "summary": "Describe the next change; it is sorted into fix / improvement / new feature and built.",
+      "what": "From here you describe the next thing you want. Each request is sorted into a small fix, an improvement, or a new feature, and runs just the steps it needs (a new feature goes back to 'Pinning down the details', and to 'Choosing how to build it' if it needs a new technical decision). This continues until you say done.",
+      "inputs": ["Your next request"],
+      "outputs": [],
+      "agents": [],
+      "gates": [{ "id": "next", "title": "Your next request", "optional": false, "what": "You describe the next change, or say done." }],
+      "returns": [{ "to": "schema", "when": "a new feature" }, { "to": "architecture", "when": "a new technical decision is needed" }],
+      "decides": ["What to change or add next - or that you are done"],
+      "doc": "pipeline/11-iteration-loop.md",
+      "done": { "never": true }
+    }
+  ]
+}

@@ -16,6 +16,12 @@
 specs/.pipeline-state/current-stage
 specs/.pipeline-state/active-slice
 
+# Itinerary page (itinerary/): state.json is DERIVED (rebuilt from specs/ + the events log at any
+# time), so it is ignored. specs/.pipeline-state/events.jsonl (which helper ran when) is TRACKED on
+# purpose: it is history a person continuing the project can't recreate.
+itinerary/**/state.json
+itinerary/**/state.json.*.tmp
+
 # Private strategy docs (not part of the pipeline). Anchored to the repo ROOT with a
 # leading slash so it does NOT also swallow product-map/docs/ (which IS part of the
 # bundle and is listed in product-map/MANIFEST.txt). An un-anchored `docs/` matches at

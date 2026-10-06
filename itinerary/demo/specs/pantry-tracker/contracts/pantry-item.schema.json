@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PantryItem",
+  "type": "object",
+  "required": [
+    "name",
+    "best_before"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "quantity": {
+      "type": "string"
+    },
+    "best_before": {
+      "type": "string",
+      "format": "date"
+    }
+  },
+  "x-assumptions": [
+    "A-02"
+  ]
+}

@@ -1,0 +1,1005 @@
+#!/usr/bin/env python3
+"""build-state.py — derive the itinerary's live state from what is REALLY in the project.
+
+Reads (never writes) the target project: specs/**, tech-stack.md, specs/.pipeline-state/continue.md,
+specs/.pipeline-state/events.jsonl (agent start/stop lines written by hooks/itinerary-events.sh), the
+git markers, and one cheap `git log`. Writes ONE derived file: itinerary/state.json (git-ignored).
+
+Ground truth is the filesystem, exactly like hooks/validate-state.py: a stage is "done" when its
+artifacts exist (the rules live in itinerary/stages.json, which mirrors validate-state's ladder).
+"Where we are" comes from, in order: a subagent that is running right now (events log) > the
+orchestrator's resume note (continue.md, kept current at every transition) > the first stage whose
+artifacts are missing. Parsing of decisions is best effort and forgiving: when unsure, the file is
+linked instead of parsed.
+
+Pure standard library. Never needs the network.
+
+Usage:
+  python itinerary/build-state.py                       # repo = parent of itinerary/, out = itinerary/state.json
+  python itinerary/build-state.py --repo itinerary/demo --out itinerary/demo/state.json
+  python itinerary/build-state.py --check               # drift check of stages.json vs the pipeline files
+  add --quiet to print nothing (hook use).
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CATALOGUE = HERE / "stages.json"
+NON_FEATURE_DIRS = {"architecture", "research", "product-map", "drafts"}
+STALE_RUN_HOURS = 12          # a start with no stop older than this is shown as "no finish recorded"
+SUMMARY_CHARS = 600
+
+
+# ───────────────────────────── small helpers ─────────────────────────────
+
+def read(p: Path, limit: int = 600_000) -> str:
+    try:
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            return f.read(limit)
+    except OSError:
+        return ""
+
+
+def iso(ts: float | None) -> str | None:
+    if ts is None:
+        return None
+    return dt.datetime.fromtimestamp(ts, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_ts(s) -> float | None:
+    if not s or not isinstance(s, str):
+        return None
+    s = s.strip()
+    try:
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        d = dt.datetime.fromisoformat(s)
+        if d.tzinfo is None:
+            d = d.replace(tzinfo=dt.timezone.utc)
+        return d.timestamp()
+    except ValueError:
+        return None
+
+
+PLACEHOLDER = re.compile(r"^\s*(?:_+|-+|—|\[.*\]|_\[.*\]_?|n/?a\s*\[.*)\s*$")
+
+
+def clean(v: str | None) -> str | None:
+    """Strip markdown decoration; None for template placeholders / blanks."""
+    if v is None:
+        return None
+    v = v.strip()
+    # drop trailing italic notes like  _(yes ⇒ recreate …)_
+    v = re.sub(r"\s*_\([^)]*\)_\s*$", "", v)
+    v = v.strip()
+    if v.startswith("_") and v.endswith("_") and len(v) > 1:
+        v = v[1:-1].strip()
+    v = v.strip("*").strip()
+    if not v or PLACEHOLDER.match(v) or "_____" in v or v.startswith("[") or v.startswith("_["):
+        return None
+    return v
+
+
+def bullet_fields(text: str) -> dict[str, str]:
+    """'- **Key:** value' → {'key': 'value'} (first occurrence wins)."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        m = re.match(r"^\s*[-*]\s+\*\*([^*]+?)\*\*\s*:?\s*(.*)$", line)
+        if m:
+            k = m.group(1).strip().rstrip(":").strip().lower()
+            out.setdefault(k, m.group(2).strip())
+    return out
+
+
+def field(block: str, name: str) -> str | None:
+    """Value of '- **<name>…:** value' inside a block (prefix match on the bold label)."""
+    m = re.search(r"^\s*[-*]\s+\*\*" + re.escape(name) + r"[^*\n]*\*\*\s*:?\s*(.*)$", block, re.M | re.I)
+    return clean(m.group(1)) if m else None
+
+
+def first_heading(text: str) -> str | None:
+    m = re.search(r"^#\s+(.+)$", text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def slice_order_key(sid: str):
+    m = re.match(r"S(\d+)([a-z]?)", sid)
+    return (int(m.group(1)), m.group(2)) if m else (9999, sid)
+
+
+# ───────────────────────────── project access ─────────────────────────────
+
+class Project:
+    def __init__(self, root: Path):
+        self.root = root
+        self.specs = root / "specs"
+        self.state_dir = self.specs / ".pipeline-state"
+        self.file_first: dict[str, float] = {}
+        self.file_last: dict[str, float] = {}
+        self.commits: list[dict] = []
+        self._git_index()
+
+    def rel(self, p: Path) -> str:
+        try:
+            return p.resolve().relative_to(self.root.resolve()).as_posix()
+        except ValueError:
+            return p.as_posix()
+
+    def _git_index(self):
+        """One cheap git call: recent commits touching this folder → per-file first/last commit time."""
+        try:
+            r = subprocess.run(
+                ["git", "-C", str(self.root), "log", "-n", "400", "--relative", "--date=iso-strict",
+                 "--format=%x1e%H%x1f%cI%x1f%s", "--name-only", "--", "."],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=4, stdin=subprocess.DEVNULL)
+            if r.returncode != 0:
+                return
+        except (OSError, subprocess.SubprocessError):
+            return
+        for chunk in r.stdout.split("\x1e"):
+            chunk = chunk.strip("\n")
+            if not chunk:
+                continue
+            head, _, rest = chunk.partition("\n")
+            parts = head.split("\x1f")
+            if len(parts) < 3:
+                continue
+            ts = parse_ts(parts[1])
+            files = [f.strip() for f in rest.splitlines() if f.strip()]
+            self.commits.append({"sha": parts[0][:10], "time": ts, "subject": parts[2][:160], "files": files[:40]})
+            if ts is None:
+                continue
+            for f in files:
+                self.file_last.setdefault(f, ts)     # log is newest-first
+                self.file_first[f] = ts
+
+    def glob(self, pattern: str, feature: str | None, slice_id: str | None = None) -> list[Path]:
+        if "{feature}" in pattern:
+            if not feature:
+                return []
+            pattern = pattern.replace("{feature}", feature)
+        if "{slice}" in pattern:
+            if not slice_id:
+                return []
+            pattern = pattern.replace("{slice}", slice_id)
+        try:
+            return sorted(p for p in self.root.glob(pattern) if p.is_file())
+        except (OSError, ValueError):
+            return []
+
+    def times(self, p: Path) -> tuple[float | None, float | None]:
+        """(first, last) time for a file: git commit times when committed, else mtime."""
+        r = self.rel(p)
+        try:
+            mt = p.stat().st_mtime
+        except OSError:
+            mt = None
+        if r in self.file_first:
+            # committed: commit times survive a clone (mtimes do not)
+            return self.file_first[r], self.file_last.get(r)
+        return mt, mt
+
+    def file_info(self, p: Path, label: str | None = None) -> dict:
+        first, last = self.times(p)
+        try:
+            size = p.stat().st_size
+        except OSError:
+            size = None
+        d = {"path": self.rel(p), "time": iso(last), "size": size}
+        if label:
+            d["label"] = label
+        return d
+
+
+# ───────────────────────────── parsers (forgiving) ─────────────────────────────
+
+def parse_continue(text: str) -> dict:
+    f = bullet_fields(text)
+    keys = {
+        "updated": "updated", "stage": "stage", "feature slug": "feature", "slice": "slice",
+        "walking-skeleton window open": "skeleton_window", "loop state": "loop",
+        "pending gate": "pending_gate", "unanswered question ids": "unanswered",
+        "last committed artifact": "last_artifact", "next dispatch": "next",
+        "needs on a new machine": "needs",
+    }
+    out = {}
+    for k, name in keys.items():
+        v = clean(f.get(k))
+        if v:
+            out[name] = v.strip("`")
+    return out
+
+
+def is_none(v: str | None) -> bool:
+    return v is None or v.strip().lower().strip(".") in {"none", "no", "n/a", "-", "nothing"}
+
+
+def parse_assumptions(text: str, path: str) -> tuple[list[dict], list[dict]]:
+    items = []
+    parts = re.split(r"^###\s+(A-\d+\w*)\b[^\n]*$", text, flags=re.M)
+    for i in range(1, len(parts) - 1, 2):
+        aid, block = parts[i], parts[i + 1]
+        status = (field(block, "Status") or "unconfirmed").split()[0].strip("`*_").lower()
+        impact_raw = field(block, "Impact") or ""
+        impact = (re.match(r"\s*(high|med|medium|low)", impact_raw, re.I) or [None, None])[1]
+        items.append({
+            "kind": "assumption", "id": aid,
+            "title": field(block, "Brief is silent on") or field(block, "Category") or aid,
+            "options": [o for o in [("A", field(block, "Reading A")), ("B", field(block, "Reading B"))] if o[1]],
+            "impact": impact.lower() if impact else None,
+            "category": field(block, "Category"),
+            "status": status,
+            "answer": field(block, "Operator resolution"),
+            "answered": status not in {"unconfirmed", ""},
+            "file": path,
+        })
+    facts = []
+    conv = bullet_fields(text)
+    for k, label in [("converged", "Converged"), ("rounds completed", "Rounds of questions"),
+                     ("high-impact assumptions", "High-impact assumptions")]:
+        v = clean(conv.get(k))
+        if v and "/" not in v[:12]:
+            facts.append({"label": label, "value": v, "file": path})
+    if items:
+        open_high = [a["id"] for a in items if not a["answered"] and a["impact"] == "high"]
+        facts.insert(0, {"label": "Assumptions answered",
+                         "value": f"{sum(a['answered'] for a in items)} of {len(items)}"
+                                  + (f" - {len(open_high)} important one(s) still open" if open_high else ""),
+                         "file": path})
+    return items, facts
+
+
+def parse_drivers(text: str, path: str) -> tuple[list[dict], list[dict]]:
+    decisions, facts = [], []
+    for line in text.splitlines():
+        if re.match(r"^\|\s*D-\d+\s*\|", line):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) >= 3:
+                val = clean(cells[2])
+                if val:
+                    facts.append({"label": f"{cells[0]} {re.sub(r'[*_]', '', cells[1])[:60]}",
+                                  "value": val + (f"  ({clean(cells[4])})" if len(cells) > 4 and clean(cells[4]) else ""),
+                                  "file": path})
+    parts = re.split(r"^###\s+(Q-\d+)\s*[—–-]*\s*([^\n]*)$", text, flags=re.M)
+    for i in range(1, len(parts) - 2, 3):
+        qid, title, block = parts[i], parts[i + 1], parts[i + 2]
+        opts = []
+        for m in re.finditer(r"^\s*[-*]\s+\*\*([A-D])\s*(\(recommended\))?\s*[—–-]*\s*\*\*\s*(.*)$", block, re.M):
+            o = clean(m.group(3))
+            if o:
+                opts.append([m.group(1) + (" (recommended)" if m.group(2) else ""), o])
+        status = (field(block, "Status") or "unanswered").split()[0].lower()
+        decisions.append({"kind": "question", "id": qid, "title": clean(re.sub(r"_\(.*?\)_", "", title)) or qid,
+                          "context": field(block, "Context"), "options": opts, "status": status,
+                          "answer": field(block, "Answer"),
+                          "answered": status not in {"unanswered", ""}, "file": path})
+    m = re.search(r"Gate A:\s*([^·_\n]+)", text)
+    if m and "/" not in m.group(1):
+        facts.insert(0, {"label": "Gate A", "value": m.group(1).strip(), "file": path})
+    return decisions, facts
+
+
+def parse_candidates(text: str, path: str) -> tuple[list[dict], list[dict]]:
+    facts, decisions = [], []
+    cands = []
+    for m in re.finditer(r"^###\s+Candidate\s+([A-D])\s*:\s*(.+)$", text, re.M):
+        name = m.group(2).strip()
+        rec = "(recommended)" in name and "not recommended" not in name and " / " not in name
+        name = re.sub(r"\s*[—–-]+\s*\(recommended\).*$|\s*[—–-]+\s*not recommended.*$", "", name).strip()
+        if clean(name):
+            cands.append(f"{m.group(1)}: {name}" + ("  (recommended)" if rec else ""))
+    if cands:
+        facts.append({"label": "Candidates compared", "value": " · ".join(cands), "file": path})
+    m = re.search(r"^\*\*Recommended:\s*(.+?)\*\*(.*)$", text, re.M)
+    if m and clean(m.group(1)):
+        facts.append({"label": "Architect's recommendation", "value": (m.group(1) + m.group(2)).strip(" *")[:400], "file": path})
+    rec_block = text.split("## Operator decision record", 1)
+    if len(rec_block) == 2:
+        blk = rec_block[1].split("\n## ", 1)[0]
+        chosen = field(blk, "Chosen candidate")
+        status = field(blk, "Status")
+        decisions.append({
+            "kind": "choice", "id": "Gate B", "title": "Which architecture to build on",
+            "options": [[c.split(":")[0], c.split(":", 1)[1].strip()] for c in cands],
+            "status": (status or ("answered" if chosen else "unanswered")).split()[0].lower() if (status or chosen) else "unanswered",
+            "answer": chosen, "words": field(blk, "Operator's words"), "date": field(blk, "Date"),
+            "sub": field(blk, "Sub-choice"), "answered": bool(chosen), "file": path})
+    m = re.search(r"## Spike result.*?\*\*Verdict:\*\*\s*([^·\n]+)", text, re.S)
+    if m and clean(m.group(1)) and "/" not in m.group(1):
+        facts.append({"label": "Throwaway test result", "value": m.group(1).strip(), "file": path})
+    for m in re.finditer(r"^###\s+(AM-\d+)\s*[—–-]*\s*(.+)$", text, re.M):
+        if clean(m.group(2)):
+            facts.append({"label": f"Amendment {m.group(1)}", "value": m.group(2).strip()[:200], "file": path})
+    return decisions, facts
+
+
+def parse_adr(text: str, path: str) -> dict:
+    title = first_heading(text) or Path(path).stem
+    m = re.search(r"Status:\s*([^·_\n]+)", text)
+    st = m.group(1).strip() if m else None
+    if st and "/" in st:
+        st = None
+    src = None
+    m = re.search(r"Decision source:\s*([^_\n]+)", text)
+    if m and "/" not in m.group(1):
+        src = m.group(1).strip()
+    m = re.search(r"^Chosen:\s*(.+)$", text, re.M)
+    chosen = clean(m.group(1))[:300] if m and clean(m.group(1)) else None
+    m = re.match(r"(ADR-\d+)", Path(path).stem, re.I)
+    return {"kind": "adr", "id": m.group(1).upper() if m else Path(path).stem,
+            "title": re.sub(r"^ADR-\d+:\s*", "", title), "status": (st or "recorded").lower(),
+            "answer": chosen, "source": src, "answered": True, "file": path}
+
+
+def parse_scope(text: str, path: str) -> list[dict]:
+    facts = []
+    for line in text.splitlines():
+        m = re.match(r"^\|\s*\*\*([^*]+)\*\*[^|]*\|\s*([^|]+)\|", line)
+        if m:
+            depth = clean(m.group(2))
+            if depth and "/" not in depth:
+                facts.append({"label": f"Background: {m.group(1).strip()}", "value": depth, "file": path})
+    return facts
+
+
+def parse_phase_plan(text: str, path: str) -> list[dict]:
+    facts = []
+    f = bullet_fields(text.split("## Phases", 1)[0])
+    v = clean(f.get("active phase id"))
+    phases = {m.group(1): m.group(2).strip() for m in re.finditer(r"^###\s+(P\d+)\s*:\s*(.+)$", text, re.M)
+              if clean(m.group(2))}
+    if v:
+        facts.append({"label": "Milestone chosen", "value": v + (f" - {phases[v]}" if v in phases else ""), "file": path})
+    if phases:
+        facts.append({"label": "Milestones", "value": " · ".join(f"{k}: {n}" for k, n in phases.items()), "file": path})
+    return facts
+
+
+def verdict_in(text: str, words: str) -> str | None:
+    for line in text.splitlines():
+        if "erdict" in line:
+            m = re.search(r"\b(" + words + r")\b", line, re.I)
+            if m and "/" not in line[m.start():m.end() + 3]:
+                return m.group(1).lower()
+    return None
+
+
+def parse_constitution(text: str) -> dict:
+    out = {}
+    h = first_heading(text)
+    if h:
+        n = clean(re.sub(r"^Constitution\s*:\s*", "", h, flags=re.I))
+        if n and n.lower() != "constitution":
+            out["name"] = n
+    m = re.search(r"Operator technical profile:\*\*\s*_?\[?\s*(non-technical|some-scripting|developer)\b(?!\s*/)", text, re.I)
+    if m:
+        out["operator_profile"] = m.group(1).lower()
+    m = re.search(r"Active feature slug:\s*`?([a-z0-9][\w-]*)`?", text)
+    if m:
+        out["feature"] = m.group(1)
+    return out
+
+
+# ───────────────────────────── the build ─────────────────────────────
+
+class Builder:
+    def __init__(self, repo: Path, out: Path, catalogue: dict, now: float | None = None):
+        self.frozen = now is not None
+        self.now = now or time.time()
+        self.p = Project(repo)
+        self.out = out
+        self.cat = catalogue
+        self.stages = catalogue["stages"]
+        self.by_id = {s["id"]: s for s in self.stages}
+        self.order = [s["id"] for s in self.stages]
+        self.warnings: list[str] = []
+
+    # ---- feature / slices ----
+    def features(self) -> list[str]:
+        if not self.p.specs.is_dir():
+            return []
+        out = []
+        for d in sorted(self.p.specs.iterdir()):
+            if d.is_dir() and not d.name.startswith(".") and d.name not in NON_FEATURE_DIRS:
+                if any((d / f).exists() for f in ("schema.md", "assumptions.md", "design.md", "slice-plan.md")):
+                    out.append(d.name)
+        return out
+
+    def pick_feature(self, feats, resume, const) -> str | None:
+        for cand in (resume.get("feature"), const.get("feature")):
+            if cand:
+                cand = cand.strip("`[] ")
+                if cand in feats or (self.p.specs / cand).is_dir():
+                    return cand
+        if not feats:
+            return None
+        return max(feats, key=lambda f: max((p.stat().st_mtime for p in (self.p.specs / f).rglob("*") if p.is_file()),
+                                            default=0))
+
+    def slices(self, feature) -> list[dict]:
+        if not feature:
+            return []
+        fdir = self.p.specs / feature
+        plan = read(fdir / "slice-plan.md")
+        found = {}
+        for m in re.finditer(r"^###\s+(S\d+[a-z]?)\s*:\s*(.*)$", plan, re.M):
+            found.setdefault(m.group(1), clean(m.group(2)) or "")
+        sdir = fdir / "slices"
+        if sdir.is_dir():
+            for d in sdir.iterdir():
+                if d.is_dir() and re.fullmatch(r"S\d+[a-z]?", d.name):
+                    found.setdefault(d.name, "")
+        out = []
+        for sid in sorted(found, key=slice_order_key):
+            steps = {}
+            for st in self.stages:
+                if st.get("per_slice") and "all" in st.get("slice_done", {}):
+                    steps[st["id"]] = all(self.p.glob(g, feature, sid) for g in st["slice_done"]["all"])
+            rv = read(fdir / "slices" / sid / "review.md")
+            verdicts = {m.group(1): m.group(2).strip()[:60]
+                        for m in re.finditer(r"^##\s*(Code-Reviewer|Security-Reviewer)\s*:\s*(.+)$", rv, re.M)}
+            out.append({"id": sid, "title": found[sid], "done": steps.get("handoff", False),
+                        "steps": steps, "verdicts": verdicts})
+        return out
+
+    # ---- events → runs ----
+    def runs(self) -> list[dict]:
+        path = self.p.state_dir / "events.jsonl"
+        runs: dict[str, dict] = {}
+        open_by_type: dict[str, list[str]] = {}
+        n = 0
+        for line in read(path, 20_000_000).splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(e, dict):
+                continue
+            n += 1
+            ev = str(e.get("event") or e.get("hook_event_name") or "").lower()
+            kind = "start" if "start" in ev else "stop" if "stop" in ev else None
+            if not kind:
+                continue
+            atype = str(e.get("agent_type") or "unknown")
+            aid = str(e.get("agent_id") or "")
+            ts = parse_ts(e.get("ts"))
+            if kind == "start":
+                key = aid or f"{atype}#{n}"
+                runs[key] = {"key": key, "agent": atype, "start": ts, "end": None,
+                             "slice": clean(str(e.get("active_slice") or "")) or None,
+                             "marker": clean(str(e.get("stage_marker") or "")) or None,
+                             "summary": None}
+                open_by_type.setdefault(atype, []).append(key)
+            else:
+                key = aid if aid in runs else None
+                if key is None:
+                    q = [k for k in open_by_type.get(atype, []) if runs[k]["end"] is None]
+                    key = q[0] if q else None
+                if key is None:          # stop without a start (log began mid-run): keep it anyway
+                    key = aid or f"{atype}#{n}"
+                    runs[key] = {"key": key, "agent": atype, "start": None, "end": None,
+                                 "slice": clean(str(e.get("active_slice") or "")) or None,
+                                 "marker": None, "summary": None}
+                r = runs[key]
+                r["end"] = ts or self.now
+                s = e.get("summary") or e.get("last_assistant_message")
+                if s:
+                    r["summary"] = str(s)[:SUMMARY_CHARS]
+        self.events_count = n
+        return list(runs.values())
+
+    # ---- main ----
+    def build(self) -> dict:
+        p = self.p
+        resume = parse_continue(read(p.state_dir / "continue.md"))
+        const = parse_constitution(read(p.specs / "constitution.md"))
+        feats = self.features()
+        feature = self.pick_feature(feats, resume, const)
+        slices = self.slices(feature)
+
+        # 1. artifact evidence per stage
+        ev: dict[str, dict] = {}
+        for st in self.stages:
+            files, checklist = [], []
+            for o in st.get("outputs", []):
+                if st.get("per_slice"):
+                    continue
+                hits = p.glob(o["glob"], feature)
+                checklist.append({"glob": o["glob"].replace("{feature}", feature or "[feature]"),
+                                  "label": o["label"], "found": len(hits)})
+                many = "*" in o["glob"]
+                files += [p.file_info(h, f'{o["label"]}: {h.name}' if many else o["label"]) for h in hits[:60]]
+            ev[st["id"]] = {"files": files, "checklist": checklist}
+
+        def rule_ok(st) -> bool | None:
+            r = st.get("done") or {}
+            if r.get("never"):
+                return False
+            if r.get("inferred"):
+                return None
+            ok = True
+            if "all" in r:
+                ok = ok and all(p.glob(g, feature) for g in r["all"])
+            if "any" in r:
+                ok = ok and any(p.glob(g, feature) for g in r["any"])
+            for c in r.get("checks", []):
+                if c == "stack_pinned":
+                    ts = p.root / "tech-stack.md"
+                    t = read(ts)
+                    ok = ok and ts.is_file() and "_TBD_" not in t and "pinned at Stage 02.5 by the Architect" not in t
+            return ok
+
+        loop_ids = [s["id"] for s in self.stages if s.get("per_slice")]
+        done: dict[str, bool | None] = {}
+        for st in self.stages:
+            if st.get("per_slice"):
+                done[st["id"]] = bool(slices) and all(s["done"] for s in slices)
+            else:
+                done[st["id"]] = rule_ok(st)
+        # inferred stages: done once any LATER stage has evidence
+        for i, sid in enumerate(self.order):
+            if done[sid] is None:
+                done[sid] = any(done[o] is True or ev[o]["files"] for o in self.order[i + 1:]
+                                if not self.by_id[o].get("per_slice")) or any(s["steps"].get("research") for s in slices)
+
+        # current slice
+        marker_slice = clean(read(p.state_dir / "active-slice").strip()) if (p.state_dir / "active-slice").exists() else None
+        cur_slice = None
+        ids = [s["id"] for s in slices]
+        for cand in (marker_slice, resume.get("slice")):
+            if cand:
+                m = re.search(r"S\d+[a-z]?", cand)
+                if m and m.group(0) in ids:
+                    cur_slice = m.group(0)
+                    break
+        if cur_slice is None:
+            cur_slice = next((s["id"] for s in slices if not s["done"]), None)
+        cur_sl = next((s for s in slices if s["id"] == cur_slice), None)
+
+        def slice_step(sl) -> str:
+            """first not-done loop step for a slice"""
+            idx = ids.index(sl["id"])
+            if idx > 0 and not any(sl["steps"].values()):
+                return "drift"
+            for lid in loop_ids:
+                if lid == "drift":
+                    continue
+                if not sl["steps"].get(lid):
+                    return lid
+            return "handoff"
+
+        # frontier = first stage whose artifacts are missing
+        frontier = None
+        for sid in self.order:
+            st = self.by_id[sid]
+            if st.get("per_slice"):
+                if done["slice-plan"] and not done[sid]:
+                    frontier = slice_step(cur_sl) if cur_sl else sid
+                    break
+                continue
+            if not done[sid]:
+                frontier = sid
+                break
+        frontier = frontier or "iterate"
+
+        # 2. agent runs
+        runs = self.runs()
+        agent_stages: dict[str, list[str]] = {}
+        for st in self.stages:
+            for a in st.get("agents", []):
+                agent_stages.setdefault(a, []).append(st["id"])
+        arch_files = p.glob("specs/architecture/architecture.md", feature)
+        arch_time = p.times(arch_files[0])[0] if arch_files else None
+        cand_files = sorted(p.glob("specs/**/*", feature) + p.glob("*.md", feature) +
+                            p.glob("PIPELINE_IMPROVEMENT_CRITIQUE/*", feature))
+        cand_times = []
+        for f in cand_files:
+            r = p.rel(f)
+            if r.startswith("specs/.pipeline-state/"):
+                continue
+            try:
+                cand_times.append((f.stat().st_mtime, r))
+            except OSError:
+                pass
+        now = self.now
+        out_runs = []
+        for r in sorted(runs, key=lambda r: r["start"] or r["end"] or 0):
+            a = r["agent"]
+            cands = agent_stages.get(a, [])
+            if a == "coder":
+                if (r["marker"] or "") == "walking-skeleton":
+                    stage = "skeleton"
+                elif arch_time is None or (r["start"] and r["start"] < arch_time):
+                    stage = "architecture"
+                else:
+                    stage = "execute"
+            else:
+                stage = cands[0] if cands else None
+            if r["end"] is not None:
+                status = "done"
+            elif r["start"] and now - r["start"] > STALE_RUN_HOURS * 3600:
+                status = "unknown"
+            else:
+                status = "running"
+            changed, commits = [], []
+            if r["start"]:
+                hi = (r["end"] or now) + 3
+                changed = [rel for (mt, rel) in cand_times if r["start"] - 1 <= mt <= hi][:30]
+                commits = [{"sha": c["sha"], "subject": c["subject"], "time": iso(c["time"])}
+                           for c in p.commits if c["time"] and r["start"] - 1 <= c["time"] <= hi][:15]
+            sl = r["slice"] if stage and self.by_id.get(stage, {}).get("per_slice") else None
+            m = re.search(r"\b(blocked|needs-research|questions:\s*\d+|no-amendment|fyi-only|connects|needs-adjustment|"
+                          r"incompatible|resolved-ok|resolved-fails|inconclusive|pass-with-notes|pass|block)\b",
+                          r["summary"] or "", re.I)
+            out_runs.append({
+                "id": r["key"], "agent": a, "agent_title": self.cat["agents"].get(a, {}).get("title", a),
+                "stage": stage, "slice": sl, "start": iso(r["start"]), "end": iso(r["end"]),
+                "status": status, "outcome": m.group(1).lower() if m else None,
+                "summary": r["summary"], "files_changed": changed, "commits": commits,
+            })
+        running = [r for r in out_runs if r["status"] == "running"]
+
+        # 3. where are we
+        cont_stage = self.map_stage_text(resume.get("stage"))
+        if cont_stage in loop_ids and cur_sl is None:
+            cont_stage = None
+        source, current = "files", frontier
+        if running:
+            known = [r["stage"] for r in running if r["stage"]]
+            if known:
+                current = max(known, key=self.order.index)
+                source = "running-agent"
+        elif cont_stage:
+            current, source = cont_stage, "resume-note"
+        note = None
+        if source == "resume-note" and cont_stage != frontier and frontier != "iterate":
+            fi, ci = self.order.index(frontier), self.order.index(cont_stage)
+            if fi > ci and not self.by_id[cont_stage].get("per_slice") and cont_stage != "iterate":
+                note = (f"The resume note says '{resume.get('stage')}', but the files show later steps "
+                        f"already have results (next missing: {self.by_id[frontier]['title']}).")
+            elif fi < ci and not done.get(frontier):
+                note = (f"The resume note says '{resume.get('stage')}', but an earlier step has no results yet: "
+                        f"{self.by_id[frontier]['title']}.")
+
+        # waiting on the operator?
+        waiting_for = None
+        if not running:
+            pg = resume.get("pending_gate")
+            if pg and not is_none(pg):
+                waiting_for = pg
+                if resume.get("unanswered") and not is_none(resume.get("unanswered")):
+                    waiting_for += f" (open: {resume['unanswered']})"
+
+        # 4. per-stage status + decisions
+        cur_idx = self.order.index(current)
+        in_loop = current in loop_ids
+        stages_out = {}
+        for i, sid in enumerate(self.order):
+            st = self.by_id[sid]
+            d = done[sid]
+            inferred = (st.get("done") or {}).get("inferred", False)
+            if st.get("per_slice"):
+                if in_loop and cur_sl:
+                    li, ci = loop_ids.index(sid), loop_ids.index(current)
+                    status = "current" if sid == current else ("done" if li < ci else "pending")
+                    if sid == "drift" and ids.index(cur_sl["id"]) == 0:
+                        status = "skipped" if li < ci else status
+                elif cur_idx > self.order.index(loop_ids[-1]):
+                    status = "done" if d else "missing"
+                else:
+                    status = "pending"
+            elif i < cur_idx:
+                status = "done" if d else ("skipped" if st.get("gates") and all(g.get("optional") for g in st["gates"]) else "missing")
+            elif i == cur_idx:
+                status = "current"
+            else:
+                status = "done" if d else "pending"
+            if status == "current" and waiting_for:
+                status = "blocked"
+            entry = {"status": status, "inferred": bool(inferred and status == "done"),
+                     "files": ev[sid]["files"], "checklist": ev[sid]["checklist"],
+                     "decisions": [], "facts": [], "warnings": []}
+            if status == "missing":
+                entry["warnings"].append("This step looks skipped: a later step has results but this one's files are missing.")
+            self.stage_details(sid, entry, feature, slices)
+            st_runs = [r for r in out_runs if r["stage"] == sid]
+            entry["runs"] = [r["id"] for r in st_runs]
+            # resume note / settings are rewritten all the time: their dates say nothing about this stage
+            times = [parse_ts(f["time"]) for f in entry["files"] if f.get("time")
+                     and not f["path"].startswith(("specs/.pipeline-state/", ".claude/"))]
+            times += [parse_ts(r["start"]) for r in st_runs if r["start"]] + [parse_ts(r["end"]) for r in st_runs if r["end"]]
+            times = [t for t in times if t]
+            entry["started"] = iso(min(times)) if times and status != "pending" else None
+            entry["finished"] = iso(max(times)) if times and status == "done" else None
+            if status in ("current", "blocked") and not waiting_for and not running:
+                w = self.implicit_wait(sid, entry)
+                if w:
+                    waiting_for = w
+                    entry["status"] = "blocked"
+            stages_out[sid] = entry
+
+        resume_file = p.state_dir / "continue.md"
+        return {
+            "generated_at": iso(time.time()),
+            "now": iso(self.now),
+            "clock_frozen": self.frozen,
+            "generator": "itinerary/build-state.py",
+            "root": self.root_url(),
+            "repo_name": p.root.resolve().name,
+            "repo_path": str(p.root.resolve()),
+            "pipeline_path": str(HERE.parent),
+            "project": {"name": const.get("name"), "operator_profile": const.get("operator_profile"),
+                        "feature": feature, "features": feats},
+            "resume": dict(resume, file=p.rel(resume_file) if resume_file.exists() else None),
+            "current": {"stage": current, "source": source, "slice": cur_slice if (in_loop or current in loop_ids) else None,
+                        "frontier": frontier, "waiting_for": waiting_for, "note": note,
+                        "session_log_last": self.session_log_last(feature)},
+            "stages": stages_out,
+            "slices": [dict(s, current=(s["id"] == cur_slice and in_loop), step=slice_step(s) if not s["done"] else None)
+                       for s in slices],
+            "runs": out_runs,
+            "running": [r["id"] for r in running],
+            "events": {"file": "specs/.pipeline-state/events.jsonl", "count": getattr(self, "events_count", 0)},
+            "warnings": self.warnings,
+        }
+
+    def root_url(self) -> str:
+        try:
+            rel = os.path.relpath(self.p.root.resolve(), HERE)
+        except ValueError:      # different drive on Windows
+            return "/"
+        rel = Path(rel).as_posix()
+        return "" if rel == "." else rel.rstrip("/") + "/"
+
+    def map_stage_text(self, text: str | None) -> str | None:
+        if not text:
+            return None
+        t = text.lower()
+        if re.search(r"\bphase b\b|^b\b", t):
+            return "bootstrap-b"
+        if re.search(r"end-of-feature|verification", t):
+            return "verify"
+        m = re.search(r"(?<![\w.])(\d{2}(?:\.\d)?)[a-z]?(?![\d])", t)
+        if m:
+            num = m.group(1)
+            nums = {s["number"]: s["id"] for s in self.stages}
+            if num in nums:
+                return nums[num]
+            base = num.split(".")[0]
+            if base in nums:
+                return nums[base]
+        for word, sid in [("iteration", "iterate"), ("critique", "critique"), ("drift", "drift"),
+                          ("handoff", "handoff"), ("review", "review"), ("execute", "execute"),
+                          ("research-step", "research"), ("slice", "slice-plan"), ("skeleton", "skeleton"),
+                          ("phase", "phase-plan"), ("spec", "spec"), ("architect", "architecture"),
+                          ("schema", "schema"), ("intake", "intake"), ("bootstrap", "bootstrap-a"),
+                          ("constitution", "constitution")]:
+            if word in t:
+                return sid
+        return None
+
+    def session_log_last(self, feature):
+        if not feature:
+            return None
+        rows = [l for l in read(self.p.specs / feature / "session-log.md").splitlines()
+                if l.startswith("|") and not re.match(r"^\|\s*(Date|-)", l) and "[YYYY" not in l]
+        return rows[-1].strip() if rows else None
+
+    def implicit_wait(self, sid, entry) -> str | None:
+        """No resume note says so, but the files show an unanswered operator question."""
+        open_q = [d for d in entry["decisions"] if d.get("kind") in ("question", "choice", "assumption")
+                  and not d.get("answered") and (d.get("kind") != "assumption" or d.get("impact") == "high")]
+        if sid == "schema" and open_q:
+            return f"{len(open_q)} important detail(s) waiting for your answer"
+        if sid == "architecture" and open_q:
+            return "Your choice: " + ", ".join(d["id"] for d in open_q)
+        return None
+
+    def stage_details(self, sid, entry, feature, slices):
+        p, root = self.p, self.p.root
+        try:
+            if sid == "constitution":
+                c = parse_constitution(read(p.specs / "constitution.md"))
+                if c.get("operator_profile"):
+                    entry["facts"].append({"label": "How I talk to you", "value": c["operator_profile"], "file": "specs/constitution.md"})
+                m = re.search(r"shared remote:\s*\**\s*(yes|no)", read(p.specs / "constitution.md"), re.I)
+                if m:
+                    entry["facts"].append({"label": "Shared private copy online", "value": m.group(1).lower(), "file": "specs/constitution.md"})
+            elif sid == "intake":
+                entry["facts"] += parse_scope(read(p.specs / "scope-assessment.md"), "specs/scope-assessment.md")
+            elif sid == "schema" and feature:
+                rel = f"specs/{feature}/assumptions.md"
+                items, facts = parse_assumptions(read(root / rel), rel)
+                entry["decisions"] += items
+                entry["facts"] += facts
+            elif sid == "architecture":
+                a = "specs/architecture/"
+                d, f = parse_drivers(read(root / (a + "drivers.md")), a + "drivers.md")
+                entry["decisions"] += d
+                entry["facts"] += f
+                d, f = parse_candidates(read(root / (a + "candidates.md")), a + "candidates.md")
+                entry["decisions"] += d
+                entry["facts"] += f
+                for adr in p.glob(a + "adr/*.md", feature):
+                    entry["decisions"].append(parse_adr(read(adr), p.rel(adr)))
+                land = p.glob(a + "landscape/*.md", feature)
+                if land:
+                    entry["facts"].append({"label": "Technology research", "value": f"{len(land)} part(s) researched: "
+                                           + ", ".join(x.stem for x in land)})
+            elif sid == "spec" and feature:
+                n = len(p.glob(f"specs/{feature}/contracts/**/*", feature))
+                if n:
+                    entry["facts"].append({"label": "Contracts", "value": f"{n} file(s)"})
+                prov = len(re.findall(r"provisional", read(root / f"specs/{feature}/requirements.md"), re.I))
+                if prov:
+                    entry["facts"].append({"label": "Provisional mentions in requirements", "value": str(prov),
+                                           "file": f"specs/{feature}/requirements.md"})
+            elif sid == "phase-plan" and feature:
+                rel = f"specs/{feature}/phase-plan.md"
+                entry["facts"] += parse_phase_plan(read(root / rel), rel)
+            elif sid == "skeleton" and feature:
+                rel = f"specs/{feature}/walking-skeleton.md"
+                v = verdict_in(read(root / rel), "connects|needs-adjustment|incompatible")
+                if v:
+                    entry["facts"].append({"label": "Result", "value": v, "file": rel})
+            elif sid == "slice-plan" and slices:
+                entry["facts"].append({"label": "Pieces", "value": " · ".join(f"{s['id']}: {s['title']}" for s in slices),
+                                       "file": f"specs/{feature}/slice-plan.md"})
+            elif sid == "verify" and feature:
+                for name in ("system-verification.md", "ui-verification.md"):
+                    rel = f"specs/{feature}/{name}"
+                    v = verdict_in(read(root / rel), "pass|partial|fail|inconclusive")
+                    if v:
+                        entry["facts"].append({"label": name.replace(".md", ""), "value": v, "file": rel})
+            if self.by_id[sid].get("per_slice") and feature:
+                files = []
+                for s in slices:
+                    for o in self.by_id[sid].get("outputs", []):
+                        for h in p.glob(o["glob"], feature, s["id"]):
+                            fi = p.file_info(h, f"{s['id']} · {o['label']}")
+                            fi["slice"] = s["id"]
+                            files.append(fi)
+                entry["files"] = files
+                if sid == "review":
+                    for s in slices:
+                        for who, v in s["verdicts"].items():
+                            entry["facts"].append({"label": f"{s['id']} {who}", "value": v,
+                                                   "file": f"specs/{feature}/slices/{s['id']}/review.md"})
+        except Exception as e:   # a parser bug must never stop the page from updating
+            entry["warnings"].append(f"Could not read the details of this step ({type(e).__name__}); the files are linked instead.")
+
+
+# ───────────────────────────── write / check ─────────────────────────────
+
+def write_atomic(path: Path, data: dict):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    for attempt in range(5):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:      # Windows: reader holds the file for a moment
+            time.sleep(0.05 * (attempt + 1))
+    try:
+        tmp.unlink()
+    except OSError:
+        pass
+
+
+def load_catalogue() -> dict:
+    return json.loads(CATALOGUE.read_text(encoding="utf-8"))
+
+
+def demo_clock(repo: Path) -> float | None:
+    """The bundled demo is frozen at a fixed time (itinerary/demo/demo-clock.txt) so its running agent stays running."""
+    try:
+        repo.resolve().relative_to(HERE)
+    except ValueError:
+        return None
+    return parse_ts(read(repo / "demo-clock.txt").strip())
+
+
+def build(repo: Path, out: Path, clock: float | None = None) -> dict:
+    data = Builder(repo, out, load_catalogue(), clock or demo_clock(repo)).build()
+    write_atomic(out, data)
+    return data
+
+
+def check(pipeline_root: Path) -> int:
+    """Drift check: stages.json vs the pipeline's own files. Exit 1 on drift."""
+    problems = []
+    cat = load_catalogue()
+    stage_ids = [s["id"] for s in cat["stages"]]
+    if len(stage_ids) != len(set(stage_ids)):
+        problems.append("duplicate stage ids in stages.json")
+    phases = {p["id"] for p in cat["phases"]}
+    referenced_docs = set()
+    used_agents = set()
+    for s in cat["stages"]:
+        if s.get("phase") not in phases:
+            problems.append(f"stage {s['id']}: unknown phase {s.get('phase')}")
+        for d in [s.get("doc")] + s.get("docs_extra", []):
+            if d:
+                referenced_docs.add(d)
+                if not (pipeline_root / d).exists():
+                    problems.append(f"stage {s['id']}: doc {d} does not exist")
+        for a in s.get("agents", []):
+            used_agents.add(a)
+            if a not in cat["agents"]:
+                problems.append(f"stage {s['id']}: agent {a} not in the agents catalogue")
+        for r in s.get("returns", []):
+            if r["to"] not in stage_ids:
+                problems.append(f"stage {s['id']}: returns to unknown stage {r['to']}")
+        if not (s.get("done") or s.get("slice_done")):
+            problems.append(f"stage {s['id']}: no completion rule")
+    agents_dir = pipeline_root / "agents"
+    if not agents_dir.is_dir():
+        agents_dir = pipeline_root / ".claude" / "agents"
+    if agents_dir.is_dir():
+        real = {p.stem for p in agents_dir.glob("*.md")}
+        for a in sorted(real - used_agents):
+            problems.append(f"agent {a} exists in {agents_dir.name}/ but no stage lists it")
+        for a in sorted(set(cat["agents"]) - real):
+            problems.append(f"agent {a} is in stages.json but not in {agents_dir.name}/")
+    pdir = pipeline_root / "pipeline"
+    if pdir.is_dir():
+        for f in sorted(pdir.glob("[0-9]*.md")):
+            if f"pipeline/{f.name}" not in referenced_docs:
+                problems.append(f"pipeline/{f.name} is not referenced by any stage in stages.json")
+    for vs in (pipeline_root / "hooks" / "validate-state.py", pipeline_root / ".claude" / "hooks" / "validate-state.py"):
+        if vs.is_file():
+            labels = set(re.findall(r'^\s*\("(\d[^"]*)",', read(vs), re.M))
+            mine = {s["ladder"] for s in cat["stages"] if s.get("ladder")}
+            for l in sorted(labels - mine):
+                problems.append(f"validate-state.py ladder step '{l}' has no stage with that `ladder` label")
+            for l in sorted(mine - labels):
+                problems.append(f"stages.json ladder label '{l}' is not in validate-state.py")
+            break
+    for pr in problems:
+        print(f"DRIFT {pr}")
+    print(f"itinerary check: {'ok' if not problems else str(len(problems)) + ' problem(s)'}")
+    return 1 if problems else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--repo", default=None, help="target project root (default: parent of itinerary/)")
+    ap.add_argument("--out", default=None, help="output file (default: itinerary/state.json)")
+    ap.add_argument("--check", action="store_true", help="drift check stages.json against the pipeline files")
+    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--clock", default=None, help="evaluate as of this ISO time (demo/testing)")
+    args = ap.parse_args()
+    repo = Path(args.repo).resolve() if args.repo else HERE.parent
+    if args.check:
+        return check(repo)
+    out = Path(args.out).resolve() if args.out else HERE / "state.json"
+    try:
+        data = build(repo, out, parse_ts(args.clock))
+    except Exception as e:
+        if not args.quiet:
+            print(f"build-state: failed: {e!r}", file=sys.stderr)
+        return 1
+    if not args.quiet:
+        c = data["current"]
+        print(f"build-state: wrote {out} - current: {c['stage']} ({c['source']})"
+              + (f", waiting for: {c['waiting_for']}" if c["waiting_for"] else "")
+              + (f", running: {len(data['running'])}" if data["running"] else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

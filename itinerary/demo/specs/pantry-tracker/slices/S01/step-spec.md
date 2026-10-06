@@ -1,0 +1,4 @@
+# Step spec: S01 — Add and list pantry items
+
+1. RED: `test_add_item_requires_best_before` → GREEN: validation in `POST /items`
+2. RED: `test_items_listed_on_page` → GREEN: `GET /` renders rows

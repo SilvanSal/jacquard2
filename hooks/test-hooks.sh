@@ -395,6 +395,45 @@ out="$(echo '{}' | PATH="$NOPY/bin" "$(command -v bash)" "$HOOKS_DIR/run-python.
 check "run-python.sh: no interpreter → systemMessage + exit 0 in --hook mode" $([[ $rc -eq 0 && "$out" == *systemMessage* ]] && echo 0 || echo 1)
 rm -rf "$NOPY"
 
+# itinerary-events.sh is an OBSERVER (SubagentStart/SubagentStop → specs/.pipeline-state/events.jsonl):
+# it must never block or fail the pipeline, and every line it writes must be valid JSON.
+if [[ -f "$HOOKS_DIR/itinerary-events.sh" ]] && [[ -z "${TEST_FILTER:-}" || "itinerary-events" =~ $TEST_FILTER ]]; then
+  echo "itinerary-events.sh (observer: always exit 0, silent, valid JSON lines)"
+  IE="$HOOKS_DIR/itinerary-events.sh"
+  jsonl_ok() {   # every line of $1 parses as JSON (jq, else python, else a shape check)
+    if command -v jq >/dev/null 2>&1 && jq -e . "$1" >/dev/null 2>&1; then return 0; fi
+    if bash "$HOOKS_DIR/run-python.sh" --probe >/dev/null 2>&1; then
+      bash "$HOOKS_DIR/run-python.sh" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if l.strip()]' "$1" 2>/dev/null
+      return $?
+    fi
+    ! grep -qv '^{.*}$' "$1"
+  }
+  W="$(mktemp -d)"; mkdir -p "$W/specs/.pipeline-state"; echo S01 > "$W/specs/.pipeline-state/active-slice"
+  EV="$W/specs/.pipeline-state/events.jsonl"
+  out="$(printf '%s' '{"hook_event_name":"SubagentStop","agent_id":"x1","agent_type":"coder","last_assistant_message":"done \"quoted\"\nnext line","stop_hook_active":false}' \
+        | CLAUDE_PROJECT_DIR="$W" ITINERARY_NO_REGEN=1 bash "$IE" stop 2>/dev/null)"; rc=$?
+  check "itinerary-events: exit 0 and nothing on stdout" $([[ $rc -eq 0 && -z "$out" ]] && echo 0 || echo 1)
+  check "itinerary-events: appends one valid JSON line (agent, event, slice)" \
+        $([[ "$(wc -l < "$EV" 2>/dev/null)" -eq 1 ]] && jsonl_ok "$EV" && grep -q '"agent_type":"coder"' "$EV" && grep -q '"active_slice":"S01"' "$EV" && echo 0 || echo 1)
+  mkdir -p "$W/fakebin"; printf '#!/bin/sh\nexit 127\n' > "$W/fakebin/jq"; chmod +x "$W/fakebin/jq"
+  out="$(printf '%s' 'not json "agent_type":"x\" ; rm -rf / $(id)' \
+        | PATH="$W/fakebin:$PATH" CLAUDE_PROJECT_DIR="$W" ITINERARY_NO_REGEN=1 bash "$IE" start 2>/dev/null)"; rc=$?
+  check "itinerary-events: garbage payload + no jq → exit 0, still valid JSON" \
+        $([[ $rc -eq 0 && -z "$out" && "$(wc -l < "$EV")" -eq 2 ]] && jsonl_ok "$EV" && echo 0 || echo 1)
+  W2="$(mktemp -d)"
+  printf '{}' | CLAUDE_PROJECT_DIR="$W2" bash "$IE" start >/dev/null 2>&1; rc=$?
+  check "itinerary-events: project not bootstrapped → exit 0, creates nothing" $([[ $rc -eq 0 && ! -e "$W2/specs" ]] && echo 0 || echo 1)
+  rm -rf "$W" "$W2"
+  # the itinerary's stage catalogue must not drift from the pipeline (only where itinerary/ exists)
+  for IT in "$HOOKS_DIR/../itinerary" "$HOOKS_DIR/../../itinerary"; do
+    if [[ -f "$IT/build-state.py" ]] && bash "$HOOKS_DIR/run-python.sh" --probe >/dev/null 2>&1; then
+      bash "$HOOKS_DIR/run-python.sh" "$IT/build-state.py" --check >/dev/null 2>&1
+      check "itinerary: stages.json matches the pipeline (build-state.py --check)" $?
+      break
+    fi
+  done
+fi
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed, $SKIP skipped"
 [[ $FAIL -eq 0 ]]

@@ -24,6 +24,7 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
 ├── code-style.md                    # skeleton written in stage 01
 ├── best-practices.md                # skeleton written in stage 01
 ├── product-map/                     # copied verbatim from the pipeline repo (Phase A; unless the product dimension is never used)
+├── itinerary/                       # optional visual progress page, copied verbatim (Phase A); see itinerary/README.md
 ├── specs/
 │   ├── .pipeline-state/             # Phase A creates it. Orchestrator-owned: markers + continue.md (see "Markers")
 │   └── ...                          # written by stages 00+
@@ -42,6 +43,7 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
         ├── stop-after-handoff.sh    # Stop: reminder after a handoff commit
         ├── run-python.sh            # launcher: first WORKING of python3 / python / py -3 (skips the Windows Store stub)
         ├── validate-state.py        # SubagentStop (--hook) + standalone: bookkeeping consistency check
+        ├── itinerary-events.sh      # SubagentStart/SubagentStop observer: agent-run log for the itinerary page (never blocks)
         ├── preflight-check.sh       # standalone: jq / git / python (/ PyYAML) / gh present?
         └── test-hooks.sh            # standalone: regression suite asserting each hook's decision
 ```
@@ -203,6 +205,18 @@ Keep the reviewers, the coder, and the mechanical stages (scope-assessor, contex
         "hooks": [
           { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/run-python.sh \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/validate-state.py --hook" }
         ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/itinerary-events.sh stop", "async": true, "timeout": 30 }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/itinerary-events.sh start", "async": true, "timeout": 30 }
+        ]
       }
     ]
   }
@@ -218,6 +232,7 @@ Why each part is the way it is:
 - **Matcher is an unanchored regex on the tool name.** `Write|Edit|MultiEdit|NotebookEdit` is spelled out so intent is explicit (note `Write|Edit` alone would also match `NotebookEdit`). `NotebookEdit` carries `notebook_path`, not `file_path`; every hook treats it as the write target. The `Read` matcher does **not** cover Grep, Glob, or Bash reads.
 - **`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "2"`.** Subagents can nest (3 layers by default). The constitution's rule is depth ≤ 1 below a stage agent: *orchestrator → stage agent → at most one Explore-style helper*. Depth `2` allows exactly that and stops a stage agent's helper from fanning out further (each layer re-reads context and multiplies cost). Raise it only deliberately.
 - **`SubagentStop` → `run-python.sh … validate-state.py --hook`.** `python3` is often missing (or the Windows Store stub); `run-python.sh` finds a *working* interpreter (`python3`, `python`, `py -3`, verified by executing a trivial `-c`) and, if none exists, emits a non-blocking `systemMessage` instead of failing silently. `--hook` mode is silent when consistent and, on ERRORs, prints JSON with `systemMessage` (shown to the user) and `hookSpecificOutput.additionalContext` (fed back to Claude). See the table below for what this does and doesn't guarantee.
+- **`SubagentStart` / `SubagentStop` → `itinerary-events.sh` (optional; the itinerary page).** An observer, never a gate: it appends one JSON line per subagent start/stop to `specs/.pipeline-state/events.jsonl` (tracked: the run history travels with the repo) and rebuilds `itinerary/state.json` in the background; it always exits 0 and prints nothing (a `SubagentStop` exit 2 / `decision` would keep the subagent running). `async: true` keeps it off the critical path. If you leave the itinerary out, omit these two entries and the script.
 - **`Edit(**/.env)` etc. are listed explicitly, not as `.env*`,** so the real secret files stay un-editable by the agents while the tracked, value-free `.env.example` remains writable by the orchestrator.
 - **The `deny` Bash rules are defense in depth** for the hook-bypass flags; `no-bypass-hooks.sh` is the real check (a permission pattern can't see `-n` or `HUSKY=0`).
 
@@ -242,6 +257,7 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 | `stop-after-handoff.sh` | Stop | Reminder only (does not block): nudges the orchestrator to auto-advance after a handoff commit. |
 | `run-python.sh` | launcher | Runs a script with the first Python 3 that actually executes. `--probe` prints it. In `--hook` mode with no Python, emits a non-blocking `systemMessage` and exits 0. |
 | `validate-state.py` | `SubagentStop` (`--hook`) + standalone | Deterministic consistency check of the pipeline's own bookkeeping. **Standalone** (orchestrator runs it at session start and at each slice boundary): prints WARN/ERROR lines, exit 1 on ERROR — *this* is the authoritative gate. **`--hook`**: silent when consistent; on ERRORs prints one JSON object (`systemMessage` + `additionalContext`) and exits 0. |
+| `itinerary-events.sh` | `SubagentStart` + `SubagentStop` (`async`) | **Observer (optional).** Logs each subagent start/stop (agent_type, agent_id, active slice, the first 600 chars of its last message) to `specs/.pipeline-state/events.jsonl` for the itinerary page and rebuilds `itinerary/state.json` in the background. Always exit 0, silent, never blocks; writes only once `specs/.pipeline-state/` exists. |
 | `preflight-check.sh` | standalone (Phase A) | Verifies `jq` + `git` (required), a **working** Python 3 (warn; **required** if `product-map/` is used, together with PyYAML), `gh` (optional). Dependency-free. |
 | `test-hooks.sh` | standalone (Phase A, dev/CI) | Regression suite: pipes fixture JSON through each hook and asserts the decision (including exemption-bypass, control-file, hook-bypass, no-jq and crash→exit 2 cases). Sets `CLAUDE_PROJECT_DIR` to a temp dir per case. |
 
@@ -271,8 +287,9 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 > You are the Bootstrap subagent, **Phase A**. `specs/constitution.md` must exist (Stage 00 done) — if not, stop and report it. You do **not** need `tech-stack.md` yet.
 >
 > 1. Copy every file under the pipeline's `agents/` to `.claude/agents/` in the target project, verbatim (18 files).
-> 2. Copy **every** file under the pipeline's `hooks/` into `.claude/hooks/` verbatim — the 5 gate/guardrail hooks, `stop-after-handoff.sh`, **`lib-path.sh`, `lib-shell.sh`, `guard-bash.sh`, `run-python.sh`**, `validate-state.py`, `preflight-check.sh`, `test-hooks.sh` — and `chmod +x` the `.sh` files. Do NOT re-type or re-derive them. Create `specs/.pipeline-state/` (empty).
+> 2. Copy **every** file under the pipeline's `hooks/` into `.claude/hooks/` verbatim — the 5 gate/guardrail hooks, `stop-after-handoff.sh`, **`lib-path.sh`, `lib-shell.sh`, `guard-bash.sh`, `run-python.sh`**, `validate-state.py`, `itinerary-events.sh`, `preflight-check.sh`, `test-hooks.sh` — and `chmod +x` the `.sh` files. Do NOT re-type or re-derive them. Create `specs/.pipeline-state/` (empty).
 > 3. Write `.claude/settings.json` per the template in `bootstrap/generate-claude-scaffolding.md` (hooks, `env`, base permissions). If the project already has one, merge. Adapt `Edit(**/src/**)` to the project's real layout. Leave the tech-stack `Bash(...)` entries out for now (Phase B). Expect Claude Code to prompt for each `.claude/` write (protected path); that is normal.
+> 3b. **Itinerary (optional, recommended).** If the target project is not this pipeline folder itself, copy the pipeline's `itinerary/` directory verbatim to the target root **without `itinerary/demo/`** (the demo is only for the pipeline repo). The `SubagentStart`/`SubagentStop` entries for `itinerary-events.sh` in the template above feed it; omit them (and the script) to leave the feature out. Make sure the target's `.gitignore` ignores `itinerary/**/state.json` (derived) and does NOT ignore `specs/.pipeline-state/events.jsonl` (history, tracked).
 > 4. Copy the pipeline's `product-map/` directory verbatim into the target project root as `product-map/` (the `product-mapper` and `browser-verifier` read its schemas/prompts/governance at runtime and run `product-map/validate-map.py`). Skip only if the operator has confirmed the product dimension will never be used. The copy includes `schemas/22_approval_ledger.schema.yaml` and `examples/approvals.yaml` (the format of the human approval ledger). The **real** ledger, `specs/product-map/approvals.yaml`, is created later by the orchestrator in Stage 01 and is **orchestrator-only**: `restrict-writes.sh` (Write/Edit) and `guard-bash.sh` (Bash) deny any subagent write to it; it records only what the operator approved in chat. Agents run the validator through `bash .claude/hooks/run-python.sh product-map/validate-map.py …`. `validate-map.py` needs Python 3 + PyYAML (`pip install pyyaml`).
 > 5. Run `bash .claude/hooks/preflight-check.sh`. If it exits non-zero (a required tool — `jq`, `git`, or Python/PyYAML when `product-map/` was copied — is missing), surface its output in plain language and STOP; the hooks degrade or fail otherwise.
 > 6. Run `bash .claude/hooks/test-hooks.sh`; every assertion must pass. This proves the copied gates fire, kept their stdin wiring, and fail closed. Do not proceed on a failure.
@@ -292,6 +309,6 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 
 ## Stop conditions
 
-**Phase A:** `.claude/` exists in the target project with `settings.json`, all **18** agent files, and all **13** files of the pipeline repo's `hooks/` — the 2 sourced libs (`lib-path.sh`, `lib-shell.sh`); the 6 `PreToolUse` hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `guard-bash.sh`, `restrict-reads.sh`); `stop-after-handoff.sh` (`Stop`); `validate-state.py` (`SubagentStop`, via `run-python.sh`); and the standalones `run-python.sh`, `preflight-check.sh`, `test-hooks.sh` — copied verbatim and executable; `specs/.pipeline-state/` exists; `product-map/` copied (unless waived); `preflight-check.sh` reports all **required** tools present; `test-hooks.sh` passes with 0 failures; `.env.example` exists (names only); `continue.md` is written; and the user has been told to **restart once**. The orchestrator does not proceed to Stage 01 until the session has been restarted.
+**Phase A:** `.claude/` exists in the target project with `settings.json`, all **18** agent files, and all **14** files of the pipeline repo's `hooks/` — the 2 sourced libs (`lib-path.sh`, `lib-shell.sh`); the 6 `PreToolUse` hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `guard-bash.sh`, `restrict-reads.sh`); `stop-after-handoff.sh` (`Stop`); `validate-state.py` (`SubagentStop`, via `run-python.sh`); `itinerary-events.sh` (`SubagentStart`/`SubagentStop` observer; optional); and the standalones `run-python.sh`, `preflight-check.sh`, `test-hooks.sh` — copied verbatim and executable; `specs/.pipeline-state/` exists; `product-map/` copied (unless waived); `preflight-check.sh` reports all **required** tools present; `test-hooks.sh` passes with 0 failures; `.env.example` exists (names only); `continue.md` is written; and the user has been told to **restart once**. The orchestrator does not proceed to Stage 01 until the session has been restarted.
 
 **Phase B:** `settings.json` `permissions` contain exactly the tech-stack's test/build `Bash(...)` entries (no unused template entries), `browser-verifier.md` has a real MCP wildcard (or is removed), `test-hooks.sh` still passes, `.env.example` lists the pinned stack's env var names, and the diff summary has been shown. No restart required.
