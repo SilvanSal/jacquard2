@@ -23,7 +23,7 @@ _[N] of [M] pieces finished._
 
 ## What's been decided along the way
 
-[0–5 plain-language bullets of choices that affect what the operator will see, drawn from handoffs / the concept's decisions. Skip anything purely internal. Example: "We're keeping the first version email-only; phone sign-in is noted for later." Omit this section entirely if there's nothing meaningful yet.]
+[0–5 plain-language bullets of choices that affect what the operator will see, drawn from handoffs, the assumptions ledger and the architecture decisions. Skip anything purely internal. Example: "We're keeping the first version email-only; phone sign-in is noted for later." Omit this section entirely if there's nothing meaningful yet.]
 
 ## If you need to step away
 

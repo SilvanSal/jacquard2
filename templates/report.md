@@ -11,7 +11,7 @@ _Report [NN] · [YYYY-MM-DD]_
 [2–5 short paragraphs or bullets, in plain language. No jargon, no file paths, no stage numbers. Describe it the way you'd explain it to the domain expert over coffee.]
 
 ## What this means for you / what you decided
-[The decisions made here and their consequences — especially anything you chose or confirmed. If this milestone resolved a disagreement (e.g. your description vs. what the research implied), say what it was and how it was settled.]
+[The decisions made here and their consequences — especially anything you chose or confirmed. If this milestone resolved a disagreement (e.g. two readings of your idea, or a recommended architecture you overrode), say what it was and how it was settled.]
 
 ## What's next
 [One or two sentences: the next thing that will happen, or what (if anything) is needed from you.]
