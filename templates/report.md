@@ -17,4 +17,4 @@ _Report [NN] · [YYYY-MM-DD]_
 [One or two sentences: the next thing that will happen, or what (if anything) is needed from you.]
 
 ---
-_Previous: [reports/NN-1-...] · Status any time: STATUS_
+_Previous: [reports/NN-1-...] · Live progress: the itinerary page_

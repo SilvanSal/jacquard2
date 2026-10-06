@@ -74,5 +74,4 @@ Versioned copies: `slice-plan.v1.md`, `slice-plan.v2.md` — the current file is
 - Requirements: `specs/[feature]/requirements.md`
 - Design: `specs/[feature]/design.md`
 - Eval spec: `specs/[feature]/eval-spec.md`
-- Plain-language status page (derived; for the operator): `specs/[feature]/STATUS.md`
 - Latest handoff: `specs/[feature]/slices/[N]/handoff.md` (if any)

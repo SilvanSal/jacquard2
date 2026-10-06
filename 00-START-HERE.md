@@ -133,8 +133,8 @@ gates. Between slices, continue into the next slice's Stage 06 automatically (af
 | Block verdict | After stage 08 | Return to stage 07 with fixes |
 | Iteration loop | After stage 10 | User describes next change (loops) or says "done" (exits) |
 
-At each transition and gate, refresh the resume pointer (`continue.md`, see "Resume pointer"), regenerate `specs/[feature]/STATUS.md` (see "Status surface"),
-and at milestones write and announce a plain-language report in `reports/` (see "User-facing reports"). At each slice boundary run
+At each transition and gate, refresh the resume pointer (`continue.md`, see "Resume pointer"); at the four
+milestones in "User-facing reports" write a plain-language report in `reports/`. At each slice boundary run
 `bash .claude/hooks/run-python.sh .claude/hooks/validate-state.py` — a non-zero exit is a gate: resolve
 before advancing. (The same script also runs as a `SubagentStop` hook, but that output is only an
 early warning to the user/subagent — it is not guaranteed to reach you; this standalone run is the gate.)
@@ -207,46 +207,23 @@ back to its author rather than relaying it.
 
 **Framing Stage 02.5:** the Architect writes the operator-facing text in the operator's vocabulary; you relay it in full (`pipeline/02.5-architecture.md`). Gate A is optional and tiny (≤3 questions, only where the answer would change which architecture wins; often skipped). Gate B always happens: genuinely different candidates in plain language, the Architect's best-fit pick first with why the others lose, "confirm, or pick another?". The Architect optimizes for the *best* architecture for this product — fitness to what it must do, correctness/robustness, the quality attributes it needs, evolvability, buildability by AI agents — never for cheapest/simplest/fastest; cost is not a criterion (a hard budget lock in the constitution is only a constraint). Unlike Stage 02 this offers *directions for the build* — intended: the operator's intent (what the software does) is fixed; how to build it is the decision being confirmed.
 
-## Status surface (`STATUS.md`)
+## User-facing reports (four milestones)
 
-`specs/[feature]/STATUS.md` (template: `templates/status.md`) is the operator's "where are we right now" page.
-**Regenerate the whole file** after every stage transition (before dispatching the next stage), at every human
-gate (so it says "waiting for you to …"), on entering the iteration loop and after each iteration, and whenever
-you refresh the resume pointer.
+"Where are we right now" is the itinerary page (live, derived from the real files) — there is no hand-written
+status file. What the itinerary can't give a non-technical operator is a **plain-language explanation of what a
+milestone means for them**; that is what `reports/` is for. Only these four, nothing per slice (each slice's
+`handoff.md` § "What shipped" already says what it delivered):
 
-- Plain language only — no stage numbers, git terms or file paths in operator-visible sections; translate slices
-  into capabilities (copy each slice's "User-visible outcome", not its technical title).
-- "Where we are right now" says in one sentence what you're doing or exactly what you need from the operator.
-- Mark each piece ✅ done / 🔨 building now / ⬜ coming up, with "[N] of [M] pieces finished".
-- For every operator profile; the jargon discipline above still applies.
-
-## User-facing reports (dual-save + notify)
-
-The operator should be able to *read what actually happened* at each turning point, in plain language, without
-opening `specs/`. Every significant analysis is **saved twice**: the canonical artifact in `specs/` (for the
-pipeline) and a **plain-language mirror** in a top-level **`reports/`** folder (for the operator). `STATUS.md`
-answers "where are we now"; `reports/` is the accumulating story of "what happened, and what it means for you".
-
-**At each milestone below:** write `reports/NN-short-title.md` from `templates/report.md` (NN = zero-padded
-chronological order), commit it with the artifact, **and** tell the operator in one line: _"📄 New report you
-can read: `reports/NN-short-title.md` — [one-line what it covers]."_ The notification is not optional.
-
-| When | Report (plain title) | Mirrors |
+| When | Report (plain title) | Written from |
 |---|---|---|
 | Stage 02 "Go" | "What we're building, made precise" | `schema.md` + `assumptions.md` (what it must have and do, the gaps you filled, what was accepted as interpreted) |
-| Stage 02.5 finalized | "How it will be built, and why" | `architecture.md`, `candidates.md`, ADRs (the chosen architecture in plain words, why it beat the others, the pinned technologies) |
-| Stage 03 fidelity "Go" | "The detailed plan for this feature" | `requirements.md`, `eval-spec.md` (what "done" means, how it will be checked, the provisional items) |
-| Stage 04.7 skeleton `connects` | "A thin version runs end-to-end" | `walking-skeleton.md` (what's wired vs still stubbed) |
+| Stage 02.5 finalized | "How it will be built, and why" | `architecture.md`, `candidates.md`, ADRs (the chosen architecture in plain words, why it beat the others) |
 | Stage 05 slice-plan approved | "The plan: what we'll build, in order" | `slice-plan.md` (pieces as user-visible outcomes) |
-| Each Stage 09 handoff | "Shipped: [what you can now do]" | that slice's `handoff.md` § "What shipped" |
-| End-of-feature verification | "Checked it works" | `ui-verification.md` / `qa-run.yaml` gate verdict / `system-verification.md` |
-| Stage 10 critique | "How this build went" | the critique (friction, what improved) |
+| End-of-feature verification | "What was built, and that it works" | the handoffs' "What shipped" + the verification verdicts |
 
-- Plain language only — no stage numbers, file paths or git terms in the body; translate into capabilities and decisions.
-- A **derived view**: written from the canonical artifact, never read back as authority. Fix the artifact and
-  re-derive; never store a decision only in `reports/`.
-- Short — graspable in under a minute. Link the previous report so they read as a story.
-- For every operator profile, written *for* the non-technical reader.
+Write `reports/NN-short-title.md` from `templates/report.md` (NN = chronological order), commit it with the
+artifact, and mention it in **one line** in chat. Plain language, no stage numbers / paths / git terms, readable in
+under a minute. A **derived view**: never read back as authority, never the only place a decision lives.
 
 ## Drift check (Stage 05.5, N ≥ 2)
 
