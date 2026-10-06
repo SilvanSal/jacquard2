@@ -35,7 +35,8 @@
     "browser-verifier":      { "title": "Screen tester",         "does": "Optional: clicks through the finished screens in a real browser." },
     "system-verifier":       { "title": "End-to-end checker",    "does": "Runs real example cases through the finished system and compares the results with the known-correct answers." },
     "handoff-writer":        { "title": "Handoff writer",        "does": "Summarises what a finished piece delivered, from the actual changes and test results (not from the builder's own account)." },
-    "pipeline-critic":       { "title": "Process critic",        "does": "Reviews how the process itself went and suggests improvements." }
+    "pipeline-critic":       { "title": "Process critic",        "does": "Reviews how the process itself went and suggests improvements." },
+    "report-writer":         { "title": "Report writer",         "does": "Turns a finished milestone into a short plain-language report for you (a cheap, fast model; it only summarizes)." }
   },
   "stages": [
     {
@@ -97,7 +98,7 @@
         { "glob": "specs/{feature}/assumptions.md", "label": "Assumptions and your answers" },
         { "glob": "specs/{feature}/drafts/**/*.md", "label": "The two independent drafts" }
       ],
-      "agents": ["schema-drafter"],
+      "agents": ["schema-drafter", "report-writer"],
       "gates": [{ "id": "elicitation", "title": "Answer the open details", "optional": false, "what": "Rounds of up to 5 questions (reading A or B?) until every high-impact detail is settled; you say Go." }],
       "decides": ["Every detail your idea left unspoken that changes what gets built (high-impact ones must be answered)"],
       "doc": "pipeline/02-schema-definition.md",
@@ -125,7 +126,7 @@
         { "title": "Quick throwaway test (only if needed)", "agents": ["coder"], "outputs": [] },
         { "title": "Write it all down and pin versions", "agents": ["architect"], "outputs": ["specs/architecture/architecture.md", "specs/architecture/adr/*.md", "tech-stack.md"] }
       ],
-      "agents": ["architect", "stack-researcher", "coder"],
+      "agents": ["architect", "stack-researcher", "coder", "report-writer"],
       "gates": [
         { "id": "gate-a", "title": "Gate A - a few priorities", "optional": true, "what": "Only if an answer would change which approach wins: up to 3 quick questions, each with a recommended answer." },
         { "id": "gate-b", "title": "Gate B - confirm the approach", "optional": false, "what": "Always: you confirm the recommended way to build it (or pick another), seeing why the alternatives lose." }
@@ -197,7 +198,7 @@
       "what": "The chosen milestone is broken into 3-8 thin pieces, each delivering something you can see, end to end, and each checkable by automated tests. You approve the list (and can make any piece more or less carefully reviewed).",
       "inputs": ["Milestone plan", "Design", "Skeleton report"],
       "outputs": [{ "glob": "specs/{feature}/slice-plan.md", "label": "The pieces (slice plan)" }],
-      "agents": ["slice-planner"],
+      "agents": ["slice-planner", "report-writer"],
       "gates": [{ "id": "slices", "title": "Approve the pieces", "optional": false, "what": "You approve the list of pieces and how carefully each is reviewed." }],
       "decides": ["The list and order of pieces, and how carefully each is reviewed"],
       "doc": "pipeline/05-plan-slices.md",
@@ -287,7 +288,7 @@
         { "glob": "specs/{feature}/system-verification.md", "label": "End-to-end check" },
         { "glob": "specs/{feature}/ui-verification.md", "label": "Screen check" }
       ],
-      "agents": ["system-verifier", "browser-verifier"],
+      "agents": ["system-verifier", "browser-verifier", "report-writer"],
       "gates": [{ "id": "ui-check", "title": "Screen checklist", "optional": true, "what": "For features with screens: you follow a short checklist (or opt into automated clicking)." }],
       "decides": ["For features with screens: whether it looks and behaves as you expect"],
       "doc": "pipeline/08-review.md",
