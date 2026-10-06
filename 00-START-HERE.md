@@ -54,7 +54,7 @@ restart, and if you did not start this project (fresh clone, new machine, differ
 
 The agents and hooks exist in the target project only after bootstrap (`bootstrap/generate-claude-scaffolding.md`
 — read it when you reach 00.5 / 02.5), so it cannot wait until after Stage 01:
-- **Phase A — after Stage 00, before Stage 01.** Copy the 18 agents to `.claude/agents/`, the hooks (+ libs)
+- **Phase A — after Stage 00, before Stage 01.** Copy the 19 agents to `.claude/agents/`, the hooks (+ libs)
   to `.claude/hooks/`, write `.claude/settings.json`, copy `product-map/`, create the tracked `.env.example`
   (env var NAMES only, no values), run `preflight-check.sh` and
   `test-hooks.sh`, write `specs/.pipeline-state/continue.md`, then **ask the user to restart the session —
@@ -170,7 +170,7 @@ prompt the operator), and only two are mandatory:
   `ROLE_SLUGS` in `validate-state.py`): `scope-assessor`, `context-mapper`, `domain-context-mapper`,
   `product-mapper`, `schema-drafter`, `architect`, `stack-researcher`, `spec-author`, `phase-planner`, `walking-skeleton`,
   `slice-planner`, `step-researcher`, `coder`, `reviewer` (shared by both Stage-08 reviewers),
-  `browser-verifier`, `system-verifier`, `handoff-writer`, `pipeline-critic`, `orchestrator`.
+  `browser-verifier`, `system-verifier`, `handoff-writer`, `report-writer`, `pipeline-critic`, `orchestrator`.
 
 **Subagents cannot write the control files**: `specs/.pipeline-state/**`, `.claude/hooks/**`,
 `.claude/settings*.json`, `.claude/agents/**`, and `specs/product-map/approvals.yaml` are denied to
@@ -221,8 +221,9 @@ milestone means for them**; that is what `reports/` is for. Only these four, not
 | Stage 05 slice-plan approved | "The plan: what we'll build, in order" | `slice-plan.md` (pieces as user-visible outcomes) |
 | End-of-feature verification | "What was built, and that it works" | the handoffs' "What shipped" + the verification verdicts |
 
-Write `reports/NN-short-title.md` from `templates/report.md` (NN = chronological order), commit it with the
-artifact, and mention it in **one line** in chat. Plain language, no stage numbers / paths / git terms, readable in
+Dispatch the **`report-writer`** (Haiku — cheap; it only summarizes) with the milestone's artifacts and the
+file name `reports/NN-short-title.md` (NN = chronological order); commit the report with the artifact and post its
+one-line summary in chat. Don't write reports yourself. Plain language, no stage numbers / paths / git terms, readable in
 under a minute. A **derived view**: never read back as authority, never the only place a decision lives.
 
 ## Drift check (Stage 05.5, N ≥ 2)

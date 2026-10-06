@@ -2,7 +2,7 @@
 
 **Run by:** Orchestrator, ONCE per target project, in **two phases**:
 
-- **Phase A — after Stage 00, before Stage 01.** Installs everything that must exist *before the first subagent is dispatched*: the 18 agents, the hooks (+ their libs), `settings.json` (hooks, base permissions, env), and verifies them. Ends with **the one session restart** (a newly created `.claude/agents/` is only loaded at session start; hooks and settings are also snapshotted at start).
+- **Phase A — after Stage 00, before Stage 01.** Installs everything that must exist *before the first subagent is dispatched*: the 19 agents, the hooks (+ their libs), `settings.json` (hooks, base permissions, env), and verifies them. Ends with **the one session restart** (a newly created `.claude/agents/` is only loaded at session start; hooks and settings are also snapshotted at start).
 - **Phase B — right after Stage 02.5 (Architecture), once the Architect has pinned `tech-stack.md`** (until then it is `_TBD — pinned at Stage 02.5 by the Architect_`; this is greenfield, so there is no earlier path). Pins the tech-stack-dependent parts: test/build `Bash(...)` permission entries and the per-project agent substitutions. Phase B touches **only `permissions` and agent bodies** — never `hooks` — so it needs **no restart**.
 
 Why split: Stage 01 already dispatches named agents (`scope-assessor`, the mappers) and relies on hook-enforced read isolation. Those exist in the target only after bootstrap, so the old "after Stage 01" ordering left Stage 01 with neither. Only the tech-stack-dependent bits genuinely have to wait for Stage 02.5, when the stack is pinned.
@@ -29,7 +29,7 @@ Turn the playbook (these files) into *target-project-native* Claude Code scaffol
 │   └── ...                          # written by stages 00+
 └── .claude/
     ├── settings.json                # permissions + hooks + env
-    ├── agents/                      # 18 files, copied verbatim (Phase A)
+    ├── agents/                      # 19 files, copied verbatim (Phase A)
     └── hooks/
         ├── lib-path.sh              # SOURCED: fail-closed trap, jq-free payload parsing, path normalization
         ├── lib-shell.sh             # SOURCED: quote-aware command splitter/tokenizer for the Bash guards
@@ -54,7 +54,7 @@ Subagent definitions live at `agents/[name].md`. **Copy them into `.claude/agent
 
 > The repo-root `agents/` directory is **not** loaded by Claude Code; only `.claude/agents/` (project) or a plugin are. Until Phase A has run **and the session has been restarted**, `subagent_type: "scope-assessor"` etc. do not resolve.
 
-### Agents to copy (18)
+### Agents to copy (19)
 ```
 agents/scope-assessor.md
 agents/context-mapper.md
@@ -73,6 +73,7 @@ agents/security-reviewer.md
 agents/browser-verifier.md
 agents/system-verifier.md
 agents/handoff-writer.md
+agents/report-writer.md
 agents/pipeline-critic.md
 ```
 
@@ -101,7 +102,9 @@ Default is `sonnet`. The **critical-thinking stages are pinned to `opus`** — t
 
 Keep the reviewers, the coder, and the mechanical stages (scope-assessor, context-mapper, domain-context-mapper, product-mapper, **stack-researcher**, step-researcher, handoff-writer, verifiers, pipeline-critic) on `sonnet` — they execute against already-settled structure or gather/relay evidence (the stack-researchers are a parallel web-research fan-out that reports sourced evidence and recommends nothing, so the cheaper tier is the right one), and the reviewers' parallel dispatch benefits from faster, cheaper runs. The agent frontmatter is the source of truth for each; this note just records the rationale.
 
-**Aliases vs pinned model IDs (a conscious choice).** The agents use the floating aliases `sonnet` / `opus` rather than dated full IDs. Claude Code's `model` field accepts either an alias (`sonnet`, `opus`, `haiku`, `fable`) or a full ID (e.g. `claude-opus-5`). Aliases are chosen deliberately here for **portability** — a project bootstrapped today keeps tracking the current best model in each tier without editing 18 files each model generation. The tradeoff is **reproducibility**: an alias can silently resolve to a newer model over time, so two runs months apart are not guaranteed to use the same weights. If a target project needs strict reproducibility (e.g. an audited pipeline), substitute the full model ID for each agent's `model:` at bootstrap and record the pin in `tech-stack.md`. Default to aliases unless the project asks for pinning.
+`report-writer` runs on `haiku`: it only turns finished artifacts into a short plain-language summary — no judgment, so the cheapest tier is enough.
+
+**Aliases vs pinned model IDs (a conscious choice).** The agents use the floating aliases `sonnet` / `opus` rather than dated full IDs. Claude Code's `model` field accepts either an alias (`sonnet`, `opus`, `haiku`, `fable`) or a full ID (e.g. `claude-opus-5`). Aliases are chosen deliberately here for **portability** — a project bootstrapped today keeps tracking the current best model in each tier without editing 19 files each model generation. The tradeoff is **reproducibility**: an alias can silently resolve to a newer model over time, so two runs months apart are not guaranteed to use the same weights. If a target project needs strict reproducibility (e.g. an audited pipeline), substitute the full model ID for each agent's `model:` at bootstrap and record the pin in `tech-stack.md`. Default to aliases unless the project asks for pinning.
 
 ### Constraints that must survive the copy
 - **All reviewers are read-only.** No Write/Edit in `tools:`; Bash confined by `guard-bash.sh` (above).
@@ -270,7 +273,7 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 
 > You are the Bootstrap subagent, **Phase A**. `specs/constitution.md` must exist (Stage 00 done) — if not, stop and report it. You do **not** need `tech-stack.md` yet.
 >
-> 1. Copy every file under the pipeline's `agents/` to `.claude/agents/` in the target project, verbatim (18 files).
+> 1. Copy every file under the pipeline's `agents/` to `.claude/agents/` in the target project, verbatim (19 files).
 > 2. Copy **every** file under the pipeline's `hooks/` into `.claude/hooks/` verbatim — the 5 gate/guardrail hooks, `stop-after-handoff.sh`, **`lib-path.sh`, `lib-shell.sh`, `guard-bash.sh`, `run-python.sh`**, `validate-state.py`, `preflight-check.sh`, `test-hooks.sh` — and `chmod +x` the `.sh` files. Do NOT re-type or re-derive them. Create `specs/.pipeline-state/` (empty).
 > 3. Write `.claude/settings.json` per the template in `bootstrap/generate-claude-scaffolding.md` (hooks, `env`, base permissions). If the project already has one, merge. Adapt `Edit(**/src/**)` to the project's real layout. Leave the tech-stack `Bash(...)` entries out for now (Phase B). Expect Claude Code to prompt for each `.claude/` write (protected path); that is normal.
 > 4. Copy the pipeline's `product-map/` directory verbatim into the target project root as `product-map/` (the `product-mapper` and `browser-verifier` read its schemas/prompts/governance at runtime and run `product-map/validate-map.py`). Skip only if the operator has confirmed the product dimension will never be used. The copy includes `schemas/22_approval_ledger.schema.yaml` and `examples/approvals.yaml` (the format of the human approval ledger). The **real** ledger, `specs/product-map/approvals.yaml`, is created later by the orchestrator in Stage 01 and is **orchestrator-only**: `restrict-writes.sh` (Write/Edit) and `guard-bash.sh` (Bash) deny any subagent write to it; it records only what the operator approved in chat. Agents run the validator through `bash .claude/hooks/run-python.sh product-map/validate-map.py …`. `validate-map.py` needs Python 3 + PyYAML (`pip install pyyaml`).
@@ -292,6 +295,6 @@ Replace the `Bash(npm*)` / `Bash(pytest*)` / etc. lines with whatever test/build
 
 ## Stop conditions
 
-**Phase A:** `.claude/` exists in the target project with `settings.json`, all **18** agent files, and all **13** files of the pipeline repo's `hooks/` — the 2 sourced libs (`lib-path.sh`, `lib-shell.sh`); the 6 `PreToolUse` hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `guard-bash.sh`, `restrict-reads.sh`); `stop-after-handoff.sh` (`Stop`); `validate-state.py` (`SubagentStop`, via `run-python.sh`); and the standalones `run-python.sh`, `preflight-check.sh`, `test-hooks.sh` — copied verbatim and executable; `specs/.pipeline-state/` exists; `product-map/` copied (unless waived); `preflight-check.sh` reports all **required** tools present; `test-hooks.sh` passes with 0 failures; `.env.example` exists (names only); `continue.md` is written; and the user has been told to **restart once**. The orchestrator does not proceed to Stage 01 until the session has been restarted.
+**Phase A:** `.claude/` exists in the target project with `settings.json`, all **19** agent files, and all **13** files of the pipeline repo's `hooks/` — the 2 sourced libs (`lib-path.sh`, `lib-shell.sh`); the 6 `PreToolUse` hooks (`require-step-spec.sh`, `require-plan.sh`, `restrict-writes.sh`, `no-bypass-hooks.sh`, `guard-bash.sh`, `restrict-reads.sh`); `stop-after-handoff.sh` (`Stop`); `validate-state.py` (`SubagentStop`, via `run-python.sh`); and the standalones `run-python.sh`, `preflight-check.sh`, `test-hooks.sh` — copied verbatim and executable; `specs/.pipeline-state/` exists; `product-map/` copied (unless waived); `preflight-check.sh` reports all **required** tools present; `test-hooks.sh` passes with 0 failures; `.env.example` exists (names only); `continue.md` is written; and the user has been told to **restart once**. The orchestrator does not proceed to Stage 01 until the session has been restarted.
 
 **Phase B:** `settings.json` `permissions` contain exactly the tech-stack's test/build `Bash(...)` entries (no unused template entries), `browser-verifier.md` has a real MCP wildcard (or is removed), `test-hooks.sh` still passes, `.env.example` lists the pinned stack's env var names, and the diff summary has been shown. No restart required.

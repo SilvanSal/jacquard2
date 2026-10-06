@@ -54,7 +54,7 @@ ROLE_SLUGS = {
     "step-researcher", "coder",
     "code-reviewer", "security-reviewer", "reviewer",
     "browser-verifier", "system-verifier",
-    "handoff-writer", "pipeline-critic", "orchestrator",
+    "handoff-writer", "report-writer", "pipeline-critic", "orchestrator",
 }
 
 errors: list[str] = []
