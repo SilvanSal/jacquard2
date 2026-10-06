@@ -224,6 +224,26 @@ the walking-skeleton window is open). Same commit as the artifact where there is
 rule. Context overflow and the Phase-A restart use the same file — the user starts a fresh session and pastes
 `@specs/.pipeline-state/continue.md` (or just says "Go"; you read it at start).
 
+### Who's driving (one orchestrator at a time)
+
+Only one session may run the pipeline on a project at a time — two orchestrators would write the same
+markers, specs and resume pointer and answer the same gates differently. Collaboration is sequential, via git.
+The `Driving:` line in `continue.md` says who holds the wheel.
+
+- **At session start:** if the shared remote is on, `git pull --ff-only` first. Then read `Driving:`.
+  - `nobody`, or the same person (`git config user.name`) → claim it: set `Driving: <name>, since <now>`, commit
+    (and push per the shared-remote rule), continue.
+  - **Someone else** → do not start work. Tell the operator in plain language: *"<name> has been running this
+    project (last activity <Updated>). If two of us work on it at once, we'll overwrite each other. Has <name>
+    stopped? (A, recommended if their last activity is more than a few hours old: yes — take over / B: no — wait)"*.
+    A cut-off session leaves the line set, so a stale `Updated` usually means they ran out of tokens. Take over
+    only on an explicit yes: set the line to the new person, commit, push.
+- **When the session ends cleanly** (operator says "done", or you stop for the day): set `Driving: nobody`,
+  commit, push.
+- **A push is rejected** because someone else pushed in the meantime → stop, `git pull --ff-only`, re-read
+  `continue.md`, and tell the operator someone else is working on it. Never force-push, never merge pipeline
+  state silently.
+
 ## Picking up someone else's project
 
 Applies when `specs/.pipeline-state/continue.md` exists and you did not write it (fresh clone, new machine,
@@ -250,7 +270,7 @@ needed is in the repo; do this **before** continuing the pipeline:
 6. **Keys and connectors.** Compare `.env.example` with what the stack needs and tell them which keys to add
    to their own local, git-ignored `.env`; never ask them to paste secrets into chat or commit them.
    Connector-sourced domain knowledge (e.g. Notion) is already captured in `specs/domain-context.md` / `input/`, so
-   they do not need the connector. Then record this pickup in `continue.md`, commit, and continue.
+   they do not need the connector. Then record this pickup in `continue.md` (including the `Driving:` line — see "Who's driving"), commit, and continue.
 
 ## After the feature ships
 
