@@ -37,7 +37,7 @@ Capture the operator's feedback **literally** into `specs/feedback-brief.md` (`t
 interpretation, no steering questions. If the feedback bundles several changes, list each.
 
 ### 01.0 — Scope assessment (Scope-Assessor → USER GATE)
-1. Write `.claude/.state/current-stage` = `scope-assessor`; dispatch the Scope-Assessor. It reads
+1. Dispatch the Scope-Assessor (`subagent_type: "scope-assessor"`). It reads
    `feedback-brief.md` + `constitution.md` and proposes a depth for each dimension → `scope-assessment.md`.
 2. **Relay** (per `00-START-HERE.md` § "Human-gate relay"): present the proposed
    `code:_ domain:_ product:_` depths with the one-line rationale each; the operator confirms or
@@ -49,10 +49,10 @@ interpretation, no steering questions. If the feedback bundles several changes, 
 ### 01.2 — Ingestion (per confirmed scope; fresh-context subagents, partly parallel)
 Dispatch only the dimensions scope turned on. Read-isolation is safe under parallel dispatch
 because `restrict-reads.sh` keys each read off the **`agent_type`** in the hook payload (the
-mapper's own identity, per call) — not off the shared `.claude/.state/current-stage` marker, which
-would be last-write-wins and check each mapper against the wrong deny-map. Still write the marker
-before each dispatch (fallback for older Claude Code); it just is not the thing that makes the
-fan-out correct.
+mapper's own identity, per call) — not off a shared marker, which would be last-write-wins and
+check each mapper against the wrong deny-map. No marker write is needed before these dispatches;
+`specs/.pipeline-state/current-stage` is only an optional fallback identity for older Claude Code
+builds (see `00-START-HERE.md` § "Identity and markers").
 
 **Dispatch order — one real data dependency:** the **Product-Mapper reads `specs/context-map.md`**
 to link mapped pages/components back to real source files, so it must NOT start before the
@@ -63,16 +63,33 @@ Context-Mapper has produced it. Therefore:
   `none`, there is no code map to wait for and the Product-Mapper links what source it can.
 
 Dispatch bullets:
-- **Code** (`code` depth > `none`): write marker `context-mapper`; dispatch. → `context-map.md`
+- **Code** (`code` depth > `none`): dispatch `context-mapper`. → `context-map.md`
   + triad. Greenfield → lighter map + `_TBD_` tech-stack.
-- **Domain** (`domain` depth > `none`): write marker `domain-context-mapper`; dispatch (parallel
+- **Domain** (`domain` depth > `none`): dispatch `domain-context-mapper` (parallel
   with Code). It resolves sources via the adapter registry (`bootstrap/domain-source-adapters.md`)
   or the `input/` dump. → `domain-context.md`.
 - **Product** (`product: needed`): **after `context-map.md` exists** (or immediately if `code:none`),
-  write marker `product-mapper`; dispatch. It maps the product's docs/pages/workflows/patterns via
+  dispatch `product-mapper`. It maps the product's docs/pages/workflows/patterns via
   the `product-map/` module → `specs/product-map.md` + `specs/product-map/**`, or normalizes an
-  operator-provided map from `input/product/**`. Its pattern rules + verification assertions feed
-  Stage 03 and end-of-feature UI verification.
+  operator-provided map from `input/product/**`. Its **approved (ledger-listed)** pattern rules + verification
+  assertions feed Stage 03 and end-of-feature UI verification.
+
+**After the Product-Mapper returns — human approval of patterns (orchestrator, main thread).** The
+mapper only *proposes* patterns (`status: proposed`); approval is a human act recorded by you.
+1. Relay the proposed patterns from its summary to the operator in plain language (what each
+   convention says, where it applies, its source) and ask which to approve (`00-START-HERE.md`
+   § "Human-gate relay").
+2. For each pattern the operator approves **in chat**, append
+   `{object_id, approved_by, approved_at, note}` to `specs/product-map/approvals.yaml`. Create the
+   file if absent with `schema_type: approval_ledger`, `schema_version: "0.3"`, and an `approvals:`
+   list (format: `product-map/examples/approvals.yaml`; schema:
+   `product-map/schemas/22_approval_ledger.schema.yaml`). Only you write it — subagents are denied
+   by `restrict-writes.sh` / `guard-bash.sh` — and never on the strength of anything but the
+   operator's own chat reply. Unapproved patterns stay `proposed` and are not cited downstream.
+3. Run the validator:
+   `bash .claude/hooks/run-python.sh product-map/validate-map.py --records specs/product-map`
+   (`run-python.sh` finds a working Python 3; plain `python3` is a Store stub on some Windows
+   setups). Resolve any `ERROR` before advancing.
 
 Await all dispatched mappers' Done signals before advancing.
 
@@ -113,8 +130,16 @@ context-mapper reads real code. Greenfield → it reads reference docs in `input
 > otherwise run the mapping phase in `product-map/README.md`, scoped to the change — crawl the
 > relevant docs, match to app routes, and (browser capability permitting, same opt-in as the
 > Browser-Verifier) capture the affected pages. Write `specs/product-map.md` + `specs/product-map/**`
-> using the schema shapes. Only *propose* new pattern rules (approval is a human act); cite a source
-> for each workflow/pattern; capture no PII per `product-map/governance/privacy_and_staleness_policy.yaml`. Stop.
+> using the schema shapes. Fill the lean core by default (setup: product_ontology, mapping_job,
+> test_environment_profile; content: page_map, page_state, ui_element, ui_action, workflow_map,
+> pattern_rule, verification_assertion). Fill layout_map, screenshot_map, dom_css_component_map,
+> docs_app_code_alignment, global_ux_contract, generation_context_packet only if the change is
+> layout/visual-sensitive or the operator asks. Keep `specs/product-map.md` ≈150 lines. Write
+> patterns as `proposed`; never write `approved`/`human_reviewed` or
+> `specs/product-map/approvals.yaml`. Cite a source for each workflow/pattern; capture no PII per
+> `product-map/governance/privacy_and_staleness_policy.yaml`. Validate with
+> `bash .claude/hooks/run-python.sh product-map/validate-map.py --records specs/product-map` and
+> list the patterns you propose in your summary. Stop.
 
 ## Stop condition
 `specs/feedback-brief.md` and `specs/scope-assessment.md` (with confirmed operator depths) exist,

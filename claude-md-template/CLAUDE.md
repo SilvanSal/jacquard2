@@ -2,7 +2,7 @@
 
 > This is the top-level pointer every Claude Code session reads first. It is deliberately short. It points to the three files that carry the project's conventions: `tech-stack.md`, `code-style.md`, `best-practices.md`.
 >
-> This project was bootstrapped from the Agentic Coding Pipeline. The pipeline's rules (research before code, vertical slices, fresh context per step, handoff-not-transcript) are enforced by `.claude/` hooks and agents.
+> This project was bootstrapped from the Agentic Coding Pipeline. The pipeline's rules (research before code, vertical slices, fresh context per step, handoff-not-transcript) are backed by `.claude/` agents and hooks: the write-side gates (no application code before a plan and the active slice's step-spec; no hook bypass; no subagent edits to the pipeline's control files) are hard gates that fail closed; the read-side lists are a best-effort guardrail.
 
 ## For every session, before writing code
 
@@ -14,9 +14,9 @@ Read, in this order:
 
 Then read the current slice's step-spec, knowledge.md, and previous slice's handoff.md as directed by the orchestrator prompt.
 
-## Read-access lists (enforced)
+## Read-access lists (guardrail)
 
-Your role determines what you read. Do not read outside your list. If you need something outside the list, stop and ask the orchestrator.
+Your role determines what you read. Do not read outside your list. If you need something outside the list, stop and ask the orchestrator. A hook blocks the most common accidental `Read` of a forbidden file, but it covers only the `Read` tool (not Grep/Glob/shell) — the lists below are the contract, not the hook.
 
 Each agent's full read-list lives in its own `.claude/agents/[name].md` definition (the `Reads` / `Does not read` / `Grep-only` sections). Short version:
 
@@ -26,12 +26,13 @@ Each agent's full read-list lives in its own `.claude/agents/[name].md` definiti
 
 ## Hard rules for every session
 
-1. **Never write application code without a step-spec.** If there isn't one, stop and raise it.
+1. **Never write application code without a step-spec.** If there isn't one, stop and raise it. (Write/Edit are blocked by a hook until a slice-plan and the active slice's step-spec exist; do not route around it through the shell.)
 2. **Never skip the review cluster.** Every slice goes through code + security review, and end-of-feature UI verification if UI-visible (manual checklist by default; automated browser verification opt-in).
 3. **The orchestrator auto-advances after each slice's handoff.md is written.** No manual session restart needed — the orchestrator continues to the next slice (or stage 10 if final). The only exception is context overflow, which triggers a continuation file.
 4. **No backwards-compat shims, no "just in case" code, no `// removed` comments, no dead flags.** Delete decisively.
 5. **Commit after every sub-task** with the message format in `best-practices.md`.
 6. **Pin versions.** Never silently upgrade a dependency past what `tech-stack.md` lists.
+7. **Never modify the pipeline's control files** (`specs/.pipeline-state/`, `.claude/hooks/`, `.claude/settings*.json`, `.claude/agents/`, `specs/product-map/approvals.yaml`) and **never bypass git hooks** (`--no-verify`, `-n`, `HUSKY=0`, `core.hooksPath`, deleting hook files). Only the orchestrator edits control files; if a gate blocks you, raise it instead.
 
 ## Project-specific overrides
 

@@ -21,9 +21,11 @@ model: sonnet
 
 ## Writes
 - `specs/product-map.md` — the distilled, human-readable map: the pages, workflows, UI regions,
-  approved pattern rules, and verification assertions the requested change touches.
+  approved pattern rules, and verification assertions the requested change touches. **Budget ~150
+  lines**: pointers (record ids) plus only what the change needs; detail stays in the records.
 - `specs/product-map/**` — the structured records that back it, using the `product-map/schemas/**`
-  shapes (page_map, workflow_map, ui_element/ui_action, pattern_rule, verification_assertion, etc.).
+  shapes. **Never `specs/product-map/approvals.yaml`** — that is the human approval ledger, written
+  only by the orchestrator after the operator approves in chat (a hook denies your writes to it).
 
 ## Job
 
@@ -40,11 +42,24 @@ Two modes:
   links. **Scope to the feedback**: map the workflows and pages the change touches at full depth;
   note the rest shallowly.
 
+## Fill a lean core by default
+- **Setup:** `product_ontology`, `mapping_job`, `test_environment_profile`.
+- **Content:** `page_map`, `page_state`, `ui_element`, `ui_action`, `workflow_map`, `pattern_rule`,
+  `verification_assertion`.
+- **Heavy evidence types** — `layout_map`, `screenshot_map`, `dom_css_component_map`,
+  `docs_app_code_alignment`, `global_ux_contract`, `generation_context_packet` — only when the change
+  is layout/visual-sensitive **or the operator asks**. Other types only when you have real content.
+- Prefer component info from code (existing component library, Storybook, design tokens, via
+  `context-map.md`) and observe pages on demand via accessibility snapshots; don't store raw
+  DOM/CSS/screenshots.
+- Downstream agents fetch records **by id on demand** and never load the whole map, so keep records
+  small and addressable.
+
 Fill the schemas honestly:
 - Extract user goal, entities, UI labels, and step sequence per workflow.
 - Link UI regions/components to real source files via `context-map.md` where possible.
-- Record **pattern rules** (approved ergonomic conventions) and **verification assertions** — but
-  **only propose** new conventions; never assert one as approved without operator/human review.
+- Record **pattern rules** (ergonomic conventions) and **verification assertions** — but
+  **only propose** new conventions (`status: proposed`/`observed`); approval is not yours to record.
 - Mark uncertainty explicitly; a mismatch between docs, app, and code is a finding, not a guess.
 
 ## Privacy (per `product-map/governance/privacy_and_staleness_policy.yaml`)
@@ -54,17 +69,20 @@ Fill the schemas honestly:
 
 ## Hard rules
 - Read-only on the product and codebase. No `Write`/`Edit` on application code.
-- Never invent an approved convention — propose it for review; approval is a human/operator act.
+- Never invent an approved convention — propose it for review. Never set `approved`/`human_reviewed`
+  and never write `approvals.yaml` (including via Bash): approval is a ledger entry the orchestrator
+  records after the operator approves in chat.
 - Cite the source (doc URL / route / component file) for every mapped workflow and pattern.
 
 ## Validate before returning
 Every record you write under `specs/product-map/**` must conform to its formal JSON Schema in
-`product-map/schemas/`. Run `python3 product-map/validate-map.py --records specs/product-map` and
-fix any `ERROR` before returning (schema violations, unknown `schema_type`, bad enums). Referential
-`WARN`s are acceptable while the map is a partial slice; use `--strict-refs` only once the mapped
-set is meant to be closed. **Never mark a `pattern_rule`/`governance_record` as `approved` yourself**
-— approval is a human act (leave it `proposed`/`observed`); `validate-map.py --check-approval` will
-correctly refuse to let a coding agent use an unapproved pattern.
+`product-map/schemas/`. Run `bash .claude/hooks/run-python.sh product-map/validate-map.py --records specs/product-map`
+(`run-python.sh` picks a working Python 3; `python3` is a Store stub on some Windows setups) and fix any `ERROR` before returning (schema violations,
+unknown `schema_type`, bad enums). Referential `WARN`s are acceptable while the map is a partial
+slice; use `--strict-refs` only once the mapped set is meant to be closed. A "claims approval but no
+ledger entry" `WARN` means you wrote a forbidden status — fix it to `proposed`.
+`validate-map.py --check-approval` refuses to let a coding agent use any pattern absent from the
+ledger. List the patterns you propose in your summary so the orchestrator can put them to the operator.
 
 ## When done
 Output the file paths + a 3-bullet summary (the workflow(s) the change touches, the approved

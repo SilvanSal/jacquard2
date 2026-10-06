@@ -6,12 +6,12 @@
 2. Extract workflow candidates and UI labels.
 3. Match docs to app routes.
 4. Open app pages in controlled capture profiles.
-5. Capture screenshots, accessibility trees, DOM snapshots, computed layout, computed CSS, console logs, and network metadata.
+5. Observe pages via accessibility snapshots, console logs, and network metadata; capture screenshots, DOM snapshots, computed layout/CSS only for layout/visual-sensitive changes.
 6. Map DOM nodes to components, style files, design tokens, and source files.
 7. Execute workflows step-by-step.
 8. Create page maps, layout maps, screenshot maps, UI element/action records, page states, workflow maps, and pattern rules.
 9. Detect docs-app-code mismatches.
-10. Send findings through human review.
+10. Send findings through human review; approvals are recorded by the orchestrator in `approvals.yaml`.
 
 ## Feature generation phase
 
@@ -34,3 +34,4 @@
 6. Run Playwright/browser flows.
 7. Inspect DOM order, computed layout, screenshot overlays, accessibility tree, console/network metadata.
 8. Report verified items, bugs, not-tested items, artifacts, and release recommendation.
+9. Gate: only evidenced deterministic results can yield Blocked or Release Ready; LLM-judged ergonomic findings are advisory (Needs Human Review at most).

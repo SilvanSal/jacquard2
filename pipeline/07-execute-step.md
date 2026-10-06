@@ -125,7 +125,7 @@ A slice can take 3–10 sub-tasks in a single Coder session. Tool results (test 
 - Never discard the **step-spec itself** from your working context. If you feel you need to re-read it, that is a compaction warning — run marker 2 or 3 instead.
 - If you hit a 413 / "prompt too long" from the API in the middle of a sub-task, stop, apply marker 3 before retrying the same tool call, and log it as a deviation. Do NOT silently retry.
 
-Rationale: open-claude-code's `context.ts` applies this ladder programmatically (truncate → LLM summarize → circuit breaker). The Coder has no runtime, so the discipline has to live in prose and get re-read each stage. The markers are the cheapest strategy at each threshold — the same ordering the runtime uses.
+Rationale: Claude Code auto-compacts a subagent's context when it fills, but compaction is lossy and late — it can drop the deviation log or SHAs the handoff needs. This ladder keeps the Coder's own working set small and puts the load-bearing facts in deliberate summaries instead; the markers go from cheapest (truncate) to most expensive (self-summarize).
 
 ## Error registry + hallucination-traps lookup
 

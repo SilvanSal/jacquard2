@@ -1,8 +1,8 @@
 # Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE governance_record —
 # the ownership/lifecycle/approval wrapper around any mapped object.
 # A worked instance lives at examples/governance_record_example.yaml.
-# NOTE: review.status is the approval-bearing field validate-map.py reads when checking
-# whether an object may be used by a coding agent.
+# NOTE: review.status is descriptive ONLY - approval for agent use is an entry in the human approval
+# ledger (specs/product-map/approvals.yaml, schema 22), never this agent-writable string.
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "https://jacquard.dev/product-map/20_governance_record.schema.json"
 title: governance_record

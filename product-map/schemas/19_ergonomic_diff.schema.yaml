@@ -42,12 +42,18 @@ properties:
         change: {type: string}
         status: {enum: [allowed, disallowed, needs_review]}
         rationale: {type: string}
+        source: {enum: [deterministic, llm_judgment]}
+        evidence: {type: array, items: {type: string}}
+  # Ergonomic judgments are LLM-judged => advisory (can only raise Needs Human Review). An entry
+  # can contribute to Blocked only if it sets `source: deterministic` AND cites `evidence`.
   global_rule_results:
     type: object
     additionalProperties:
       type: object
       properties:
         status: {enum: [pass, fail, warning]}
+        source: {enum: [deterministic, llm_judgment]}
+        evidence: {type: array, items: {type: string}}
   layout_impact:
     type: object
     additionalProperties: {type: object}
@@ -57,6 +63,8 @@ properties:
       type: object
       properties:
         status: {enum: [pass, fail, warning]}
+        source: {enum: [deterministic, llm_judgment]}
+        evidence: {type: array, items: {type: string}}
   artifacts:
     type: object
     additionalProperties: false

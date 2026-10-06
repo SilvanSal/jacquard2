@@ -1,15 +1,37 @@
+# Release gate SPEC. validate-map.py (evaluate_gate) implements these rules in code;
+# gate_version must match GATE_VERSION there (the self-test warns on drift). Edit both together.
+gate_version: 2
+
 release_gate_policy:
   auto_promote_allowed: true
 
+# Evidence model. Blocked / Release Ready come ONLY from deterministic, evidenced results.
+evidence_policy:
+  deterministic:        # tool output: a result counts only with `source: deterministic` AND non-empty `evidence`
+    - verification_assertion pass/fail (Playwright / DOM / computed-layout checks)
+    - accessibility (axe) violation counts
+    - visual-snapshot diffs (only if configured)
+    - console errors / failed network requests
+    - required workflows executed (an assertion result carrying the workflow_id)
+  advisory:             # LLM-judged: may only raise Needs Human Review, never Blocked or Release Ready
+    - ergonomic_diff judgments (changed_regions, global_rule_results, workflow_impact, layout_impact)
+    - qa_run results.verdict, bugs_found, stated recommended_status
+    - any finding lacking `source: deterministic` + `evidence`
+  note: "The gate checks the logic, not that recorded results are truthful; evidence refs must point at real tool artifacts."
+
+# Release Ready requires ALL of: no blocked_when hit, no human_required_when hit, every required assertion
+# and impacted workflow executed with an evidenced deterministic result, console/network and accessibility
+# results recorded, and at least one evidenced deterministic pass.
 allowed_when:
-  - all_required_workflows_passed
+  - all_required_workflows_executed_and_passed
   - all_error_severity_assertions_passed
   - no_console_errors
   - no_failed_network_requests
   - no_critical_accessibility_issues
-  - no_layout_rule_violations
+  - no_visual_snapshot_diffs_if_configured
   - no_untested_required_scope
 
+# Needs Human Review: any of these, or any advisory (LLM) finding, or untested required scope.
 human_required_when:
   - design_pattern_changed
   - navigation_changed
@@ -20,14 +42,16 @@ human_required_when:
   - external_notifications_changed
   - billing_or_payment_changed
   - docs_app_code_mismatch_detected
+  - serious_accessibility_violations
+  - warning_severity_assertion_failed
 
+# Blocked: deterministic + evidenced results ONLY (an LLM judgment alone can never block).
 blocked_when:
-  - required_workflow_failed
-  - critical_console_error
-  - critical_accessibility_failure
-  - destructive_action_without_confirmation
-  - primary_cta_conflict_on_core_page
-  - permission_leak_detected
+  - error_severity_assertion_failed        # incl. required workflow, destructive-action confirmation, primary-CTA conflict, permission-leak assertions
+  - console_errors_with_evidence
+  - failed_network_requests_with_evidence
+  - critical_accessibility_violations_with_evidence
+  - visual_snapshot_diffs_with_evidence    # if configured
 
 report_sections:
   - summary

@@ -15,3 +15,5 @@ Check:
 - Does it require human review?
 
 Output an ergonomic_diff with pass/fail/needs_human and concrete evidence.
+
+Your judgments are advisory: they can raise Needs Human Review but never decide Blocked or Release Ready on their own. Mark an entry `source: deterministic` with an `evidence` ref only when it is backed by a tool result (computed layout, axe, DOM assertion); otherwise omit `source` or use `llm_judgment`.

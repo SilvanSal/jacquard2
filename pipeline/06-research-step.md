@@ -4,6 +4,10 @@
 **Reads:** the current step-spec, `specs/[feature]/design.md` (relevant section only), `specs/[feature]/walking-skeleton.md` (the wiring + approach the skeleton proved for the component this slice deepens — the baseline to improve on), `tech-stack.md`, `specs/constitution.md`, `specs/error-registry.md` (grep-only), `specs/research/hallucination-traps.md` (grep-only), `input/research-findings/INDEX.md` (grep by tags matching this slice's libraries/APIs, then read matched findings), plus targeted topic-level reads of prior slice `knowledge.md` files triggered by the dedup check below
 **Produces:** `specs/[feature]/slices/[N]/knowledge.md` and `specs/[feature]/slices/[N]/step-spec.md`
 
+## Before dispatching (orchestrator)
+
+Write `specs/.pipeline-state/active-slice` = this slice's ID (`S0N`, e.g. `S02`) — **required** from here through Stage 09 for the slice: it scopes the step-spec gate (`require-step-spec.sh`) and the Coder's read-list to this slice. Subagents cannot write it.
+
 ## Purpose
 
 Just-in-time research for exactly ONE slice. Fresh context window means the researcher isn't polluted by prior step output or slice planning history. Output is tight reference material the Coder will read when it writes code.

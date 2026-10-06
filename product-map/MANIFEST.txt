@@ -27,6 +27,8 @@ schemas/18_generation_context_packet.schema.yaml
 schemas/19_ergonomic_diff.schema.yaml
 schemas/20_governance_record.schema.yaml
 schemas/21_global_ux_contract.schema.yaml
+# Ancillary (not a record type): the human approval ledger schema.
+schemas/22_approval_ledger.schema.yaml
 
 # Worked example instances (the illustrative task-management slice). Each validates
 # against the schema of the same type; the two below are cross-record fixtures.
@@ -52,6 +54,7 @@ examples/ergonomic_diff_example.yaml
 examples/governance_record_example.yaml
 examples/global_ux_contract_example.yaml
 examples/task_create_full_example.yaml
+examples/approvals.yaml            # example human approval ledger (what specs/product-map/approvals.yaml looks like)
 
 # Policies (declarative inputs the validator and agents read)
 governance/privacy_and_staleness_policy.yaml

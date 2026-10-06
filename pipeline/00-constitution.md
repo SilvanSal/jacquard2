@@ -27,13 +27,13 @@ Copy `templates/constitution.md` into `specs/constitution.md` and fill in:
    - Does the app need to coexist with existing systems it cannot modify? (legacy DBs, company SSO, shared infrastructure)
    - Where will it run? (cloud, on-prem, local machine, offline-capable)
    If the user says "standalone / greenfield / not sure yet," record that explicitly. The Spec-Author and Context-Mapper both need to know whether integration constraints exist.
-5. **Tech-stack locks** — only if the user has already committed to specific tech. If they haven't, leave this section empty; stage 02 will write it.
+5. **Tech-stack locks** — only if the user has already committed to specific tech. If they haven't, leave this section empty; the stack gets pinned at Stage 01 (brownfield — read from the code) or Stage 03 (greenfield — researched by the Spec-Author).
 6. **Compliance / legal constraints** — GDPR, HIPAA, license compatibility, data residency. Empty is OK if none apply.
 7. **Non-goals** — explicit anti-features. "We are NOT building multi-tenant." "We do NOT support IE11."
 
 ## Gates
 
-- **Stop and ask the user** for any of the above that can't be inferred from the brief. Use the A/B/C/D numbered-options format from stage 03 for anything with 3+ reasonable choices.
+- **Stop and ask the user** for any of the above that can't be inferred from the brief. Offer numbered options for any multiple-choice constitution question with 3+ reasonable answers (this is project setup, not intent-steering).
 - **Do not proceed to stage 01 until the constitution is saved (committed)** in the target project. For a `developer` operator, a message like `chore: project constitution` is fine to mention. For `non-technical` / `some-scripting`, the orchestrator performs this save itself and does not mention commits — see `00-START-HERE.md` § "Operator-facing behavior".
 
 ## Pipeline invariants carried into every constitution
@@ -42,18 +42,18 @@ These are not project-specific choices — they're non-negotiables of the pipeli
 
 1. **Context & specs before code.** No `Write`/`Edit` on application code before the stages 01–05 artifacts (context maps, schema, triad, slice-plan) are committed.
 2. **Fresh context per stage.** Every stage runs in a new subagent with a narrow read-list.
-3. **Sub-agent nesting cap: depth ≤ 1.** A pipeline-stage subagent (Coder, Architect, Step-Researcher, etc.) may spawn **at most one** level of further subagents, and only a general-purpose `Explore` agent for read-only lookups. Forbidden: a Coder spawning an Architect; a Step-Researcher spawning a Coder; any two-deep chain (`stage-agent → spawn → spawn`). Rationale: open-claude-code caps nesting at depth 3 runtime-side; this pipeline is stricter because its stages already carry fresh-context isolation — deeper nesting is almost always a sign the stage is wrong, not that the task needs more agents. Violating this wastes tokens on re-reading context that the calling stage already holds.
+3. **Sub-agent nesting cap: depth ≤ 1.** A pipeline-stage subagent (Coder, Spec-Author, Step-Researcher, etc.) may spawn **at most one** level of further subagents, and only a general-purpose `Explore` agent for read-only lookups. Forbidden: a Coder spawning a Spec-Author; a Step-Researcher spawning a Coder; any two-deep chain (`stage-agent → spawn → spawn`). Rationale: Claude Code allows subagents to spawn subagents (3 layers by default); this pipeline caps it lower — `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2` in `.claude/settings.json`, plus omitting `Agent` from every agent's `tools:` — because its stages already carry fresh-context isolation: deeper nesting is almost always a sign the stage is wrong, not that the task needs more agents. Violating this wastes tokens on re-reading context that the calling stage already holds.
 4. **Sub-agent return = final artifact path + one-paragraph delta, not a running commentary.** The parent only sees the child's final text, not its tool trace. If the parent needs detail, it comes from the committed artifact, not from the child's transcript.
 5. **Commit between stages, auto-advance.** Each stage commits before returning. The orchestrator auto-advances to the next stage — no manual intervention required except at human gates.
 
-The Architect and Slice-Planner do not get to trade these off. The constitution may add project-specific rules on top; it may not weaken these.
+The Spec-Author and Slice-Planner do not get to trade these off. The constitution may add project-specific rules on top; it may not weaken these.
 
 ## Rules for this stage
 
 - Constitution fits on two screens. If it's longer, you're writing requirements. Stop.
 - No feature list. No user stories. No architecture. Those come later.
 - Every rule in "Non-negotiables" must be testable or auditable. A rule nobody can check is noise.
-- If you cannot fill a section honestly, write `_TBD — to be revisited at stage 04_` and move on. Do not invent.
+- If you cannot fill a section honestly, write `_TBD — to be revisited at a later stage_` and move on. Do not invent.
 
 ## Stop condition
 
@@ -61,8 +61,8 @@ File `specs/constitution.md` exists in the target repo, committed, and contains 
 
 ## After this stage
 
-The orchestrator transitions to Stage 00.5 (Intake Reader). Before dispatching, tell the user in plain language:
+The orchestrator transitions to **Bootstrap Phase A** (`bootstrap/generate-claude-scaffolding.md`; see `00-START-HERE.md` § "Bootstrap — two phases"), which installs the agents and hooks and ends with the one planned session restart, and then to Stage 01 (Ingest Context). Before starting Phase A, tell the user in plain language:
 
-> "Great — your project foundation is set. Next, I'll look at the software this change is about and the business context around it, and work out exactly how much I need to read before writing specs. If you have materials — exported docs, a product map, anything describing the business or the feature — drop them in the `input/` folder. Say **'Ready'** when you want to continue."
+> "Great — your project foundation is set. Next I'll set up the project's tooling (this needs **one restart** of this session — I'll tell you when), and then look at the software this change is about and the business context around it, working out exactly how much I need to read before writing specs. If you have materials — exported docs, a product map, anything describing the business or the feature — drop them in the `input/` folder. Say **'Ready'** when you want to continue."
 
-Create `input/` with `input/README.md` if it doesn't exist. Wait for "Ready" before starting Stage 01 (Ingest Context).
+Create `input/` with `input/README.md` if it doesn't exist. Wait for "Ready", run Phase A, and after the restart resume from `specs/.pipeline-state/continue.md` into Stage 01 (Ingest Context).

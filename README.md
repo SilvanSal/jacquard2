@@ -41,24 +41,32 @@ and how deep. Then isolated subagents ingest only what scope calls for:
   structured, sourced map. This is the knowledge the code doesn't contain and your feedback assumes.
 - **Product / functionality** *(optional, built-in)* — how the SaaS actually works: pages,
   workflows, UI regions, and approved ergonomic patterns, mapped by the `product-mapper` via the
-  UX Intelligence Map (`product-map/`). Its pattern rules and verification assertions flow into the
-  specs and the end-of-feature browser QA. Runs when the change can't be specified without it; a map
-  you already have is normalized instead of re-crawled.
+  UX Intelligence Map (`product-map/`). Lean core by default (only the records the change needs).
+  Agents only *propose* ergonomic patterns; a pattern counts as approved only when you approve it
+  in chat and the orchestrator records it in a human-written **approval ledger**. Approved patterns
+  and verification assertions flow into the specs and the optional end-of-feature browser QA, whose
+  **release gate is deterministic** (evidenced test results decide Blocked / Release Ready; the
+  LLM's ergonomic judgments are advisory and can at most ask for human review). Runs when the change
+  can't be specified without it; a map you already have is normalized instead of re-crawled.
 
 ### Phase 2 — Make the implicit explicit (the centerpiece)
-Customer feedback is chronically under-specified. A **schema-drafter** interprets your request
-against the ingested context and drafts the schema — what the software must **have** (structure)
-and **perform** (behavior) — plus an **assumptions ledger**: every point your request left silent
-that it had to assume to become concrete. You then confirm, correct, or fill each one in a short
-back-and-forth. This is *intent-completing*, never *intent-challenging*: "your request implies X —
-is that right?", not "are you sure you want this?" The loop converges when nothing high-impact is
-left unconfirmed.
+Customer feedback is chronically under-specified. Two **schema-drafter** runs interpret your
+request independently against the ingested context (then a reconcile pass merges them and marks
+every point where they read it differently) and draft the schema — what the software must **have**
+(structure) and **perform** (behavior) — plus an **assumptions ledger**: every point your request
+left silent that had to be assumed to become concrete. You resolve them in short rounds of **at most
+5 questions**, divergent and high-impact first, each as an item-specific choice: "your best reading
+is A, another plausible reading is B — which, or something else?". Where your request contradicts
+the mapped code, domain, or product, that is raised as a fact to resolve. This is *intent-completing*,
+never *intent-challenging* — both options are readings of *your* request, never alternative
+directions. The loop converges when nothing high-impact is left unconfirmed.
 
 ### Phase 3 — Detailed specs + contracts
 The confirmed schema becomes the specs coding agents consume: requirements, design, an evaluation
 spec with pass/fail gates, and a **formal contracts** layer (JSON Schema, API/CLI contracts, typed
-invariants) for the parts that can be made machine-checkable. You confirm the specs capture what
-you meant, then building begins.
+invariants) for the parts that can be made machine-checkable. Anything resting on an
+assumption you only accepted "as interpreted" is flagged **provisional** and shown to you. You
+confirm the specs capture what you meant, then building begins.
 
 ### Phase 4 — Build, test-first
 The usual disciplined pipeline: vertical slices, TDD **red/green**, parallel code + security review
@@ -73,7 +81,7 @@ eternal iteration loop — describe the next change and it triages and builds it
 |---|---|---|
 | Premise | You might be building the wrong thing | You know what you want |
 | Front half | Domain research + problem triangulation (distrust intent) | Context ingestion + assumption elicitation (complete intent) |
-| Main interaction | "Which direction? A/B/C/D" | "Your request implies X — confirm/correct/fill" |
+| Main interaction | "Which direction? A/B/C/D" | "Your request leaves X open — best reading A, or B?" (≤5 per round) |
 | Schema | Prose specs | Prose specs **+ formal machine-checkable contracts** |
 | Context | Literature + codebase | Codebase **+ business/domain knowledge base** (+ optional product) |
 | Build half | Slices → TDD red/green → gated review | **Identical** |
@@ -82,7 +90,7 @@ eternal iteration loop — describe the next change and it triages and builds it
 
 ## Inherited from Jacquard, unchanged
 
-Fresh context per stage with enforced read-lists; runtime hooks that gate tool calls (no code
+Fresh context per stage with guardrail read-lists (Read tool only); runtime hooks that gate tool calls (no code
 without a step-spec, no `--no-verify`); TDD with risk-proportional review that can block;
 touched-files drift detection; never-lose-your-place continuation; error-registry + hallucination-
 traps memory. See the original project for the rationale behind these.

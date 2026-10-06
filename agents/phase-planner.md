@@ -11,7 +11,7 @@ model: sonnet
 1. `specs/[feature]/requirements.md`
 2. `specs/[feature]/design.md`
 3. `specs/[feature]/eval-spec.md`
-4. `specs/[feature]/assumptions.md` (the resolved elicitation ledger — the operator's confirmed intent)
+4. `specs/[feature]/assumptions.md` (the resolved elicitation ledger — the operator's confirmed intent, **except** entries with status `accepted-as-interpreted`, which were never explicitly confirmed; requirements/criteria resting on them are flagged `provisional`)
 5. `specs/constitution.md`
 
 ## Does not read
@@ -33,6 +33,7 @@ Rules:
 - Phases are ordered: highest user value with fewest dependencies first.
 - Features deferred to later phases must be explicitly listed as "not in Phase N" — no implicit deferral.
 - Each phase lists which requirement IDs it satisfies and has concrete acceptance criteria.
+- Where a phase depends on a `provisional` item (resting on an `accepted-as-interpreted` assumption), say so in the plan so the operator sees it at the approval gate; prefer keeping such items out of Phase 1's critical path.
 
 After writing the plan, STOP and return — do NOT try to present it or wait for approval (a subagent can't; see `00-START-HERE.md` § "Human-gate relay"). The orchestrator presents the plan and runs the approval gate, where the user will:
 - **Approve** the full plan, OR

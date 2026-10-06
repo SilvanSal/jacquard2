@@ -73,11 +73,11 @@ Every tool call costs future context. Shape the call before you make it; don't f
 
 **Hard rule:** do not paste a tool result back into your own text ("the test output was:"). It's already visible to the next turn. Quoting it doubles its cost and adds no information.
 
-Rationale: open-claude-code caps each tool result at 50K chars and collapses anything over 4K from older turns. This pipeline has no runtime, so the sizing discipline has to be per-call.
+Rationale: every tool result stays in your context for the rest of the stage, so shaping each call up front saves context and cost, and keeps you well clear of the point where Claude Code has to auto-compact.
 
 ## Long-stage context discipline
 
-A slice can take 3–10 sub-tasks. Tool outputs pile up. Apply these markers in order, inside the stage (your runtime has no auto-compaction):
+A slice can take 3–10 sub-tasks. Tool outputs pile up. Apply these markers in order, inside the stage. Claude Code will auto-compact a subagent's context if it fills, but that is lossy and late (it may drop the very details — deviations, SHAs — the handoff needs), so keep your own working set small:
 
 - After every sub-task, abbreviate verbose tool output (diffs, full test output, grep dumps) from sub-tasks older than the last two. Keep SHAs, files touched, error signatures.
 - Before sub-task 4 (if ≥ 4 sub-tasks), write a one-paragraph self-summary: sub-tasks done, files + SHAs, deviations, remaining sub-task list verbatim from step-spec.

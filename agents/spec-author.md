@@ -9,7 +9,8 @@ model: opus
 
 ## Reads
 1. `specs/[feature]/schema.md` (the confirmed HAVE + PERFORM — the source of truth)
-2. `specs/[feature]/assumptions.md` (resolved ledger — respect every operator resolution literally)
+2. `specs/[feature]/assumptions.md` (resolved ledger — respect every operator resolution literally;
+   note each entry's `Status`: `accepted-as-interpreted` means never explicitly confirmed)
 3. `specs/context-map.md` and `specs/domain-context.md` (to reference existing contracts/terms)
 4. `specs/product-map.md` + `specs/product-map/**` (if the product was mapped — approved pattern rules, page/workflow maps, and verification assertions for any UI work)
 5. `specs/constitution.md`, `tech-stack.md` (if filled)
@@ -38,10 +39,15 @@ consumes, plus the machine-checkable contracts:
 - **`eval-spec.md`** — per-criterion evaluator + threshold + named test signature; regression
   criteria; golden cases (carried from `schema.md` §2.3); security checks. **Criteria backed by a
   formal contract use the `schema-check` or `contract-test` evaluator and name the contract file.**
+  Every criterion links the ledger entries (`A-NN`) it depends on.
 - **`contracts/`** — for each typable HAVE element in `schema.md` §1, a real contract file
   (JSON Schema / OpenAPI / CLI / types / invariants) per `templates/contracts/README.md`. These
   become executable red/green gates. If the change has no typable surface, write an empty
-  `contracts/` and say why in `design.md`.
+  `contracts/` and say why in `design.md`. Each contract header lists the `A-NN` entries it depends on.
+- **Provenance + `provisional`:** any contract or criterion that depends on an entry with status
+  `accepted-as-interpreted` is marked `provisional` (naming the entry and the interpretation taken).
+  Report the provisional list when done — the orchestrator shows it to the operator at the fidelity
+  gate. Entries that are `confirmed`/`corrected`/`filled` never make anything provisional.
 - **UI work (if `product-map.md` exists):** cite the approved **pattern rules** the change must
   follow (placement, action hierarchy, mapped components/design tokens) in `design.md`, and turn
   the relevant **verification assertions** into `eval-spec.md` UI criteria (evaluator: `browser
@@ -61,17 +67,19 @@ per major choice.
   code; record the one-line rationale in `design.md` (a brief "approach + why", not a candidate bake-off).
 - If a genuine **fidelity** gap remains — the schema is ambiguous about something you must decide to
   write the design — do NOT invent it. Write it as a narrow question into `specs/[feature]/assumptions.md`
-  (a new `A-NN`, `impact` set honestly) and STOP; the orchestrator relays it via the Stage-02 loop
+  (a new `A-NN` in the standard entry format — readings A/B of the same request, a concrete example,
+  impact justified by what would change downstream) and STOP; the orchestrator relays it via the Stage-02 loop
   and re-dispatches you. This is clarification, never redirection.
 
 ## Hard rules
 - Respect the constitution's non-negotiables; if the schema conflicts with one, stop and raise it.
 - Name tests, do not write them (the Coder writes bodies in Stage 07); the Code-Reviewer verifies
   each named test/contract-test exists in the diff.
-- Every golden case's expected output comes from the schema/operator, never from an implementation.
+- Every golden case's and test's expected output comes from the confirmed schema/operator
+  resolutions, never from an implementation (or from what the code currently does).
 - Design one feature at a time.
 
 ## When done
-Output the file paths + a 3-bullet summary of the key design decisions and the contracts written.
-Stop. (If a fidelity question forced a stop, "done" means the new `A-NN` in `assumptions.md` and
+Output the file paths + a 3-bullet summary of the key design decisions, the contracts written, and
+the `provisional` list (contract/criterion → the `accepted-as-interpreted` A-NN). Stop. (If a fidelity question forced a stop, "done" means the new `A-NN` in `assumptions.md` and
 no triad yet.)

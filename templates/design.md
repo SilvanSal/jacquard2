@@ -2,6 +2,8 @@
 
 _Feature ID: [feature-slug] · Created: [YYYY-MM-DD]_
 
+> **Provenance:** a design element (entity, endpoint, flow) that rests on an assumptions-ledger entry cites its `A-NN`; if that entry is `accepted-as-interpreted` (never explicitly confirmed), mark the element `provisional` — it is listed at the Stage-03 fidelity gate.
+
 ## Approach (candidate bake-off optional)
 
 > **jacquard_sober:** the schema is already operator-confirmed, so the ≥3-candidate architecture
@@ -158,6 +160,7 @@ Migration path:
 
 ## Links
 
+- Schema + ledger: `specs/[feature]/schema.md` · `specs/[feature]/assumptions.md`
 - Requirements: `specs/[feature]/requirements.md`
 - Eval spec: `specs/[feature]/eval-spec.md`
 - Slice plan: `specs/[feature]/slice-plan.md`

@@ -1,39 +1,26 @@
 #!/usr/bin/env bash
+# require-plan.sh — PreToolUse (Write|Edit|MultiEdit|NotebookEdit). GATE: application code may
+# only be written once a slice-plan.md exists (or during the Stage 04.7 skeleton).
 set -euo pipefail
+trap 'echo "require-plan: could not load lib-path.sh — failing CLOSED (exit 2)." >&2; exit 2' EXIT
+HL_DIR="${BASH_SOURCE[0]%/*}"; [[ "$HL_DIR" == "${BASH_SOURCE[0]}" ]] && HL_DIR="."
+. "$HL_DIR/lib-path.sh"
+hl_guard require-plan
 
-# Hook payload arrives on STDIN; parse defensively (see require-step-spec.sh).
-input=$(cat)
-path=$(jq -r '.tool_input.file_path // empty' <<< "$input" 2>/dev/null || true)
-# Recover the path from the raw payload if jq failed, so a broken jq can't cause a
-# write to be misclassified (the load-bearing fail-closed gate is require-step-spec.sh).
-if [[ -z "$path" && -n "$input" ]]; then
-  # `|| true`: a no-match grep exits non-zero; keep it non-fatal under set -e/pipefail.
-  path=$(printf '%s' "$input" | grep -oE '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' 2>/dev/null | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/' || true)
-fi
+hl_read_input
+hl_init_root
+path=$(hl_get_path)
 
-case "$path" in
-  specs/*|*/specs/*) exit 0 ;;
-  .claude/*|*/.claude/*) exit 0 ;;
-  input/*|*/input/*) exit 0 ;;
-  spikes/*|*/spikes/*) exit 0 ;;  # throwaway probe sub-mode of the walking skeleton (gitignored, deleted after)
-  */CLAUDE.md|*/tech-stack.md|*/code-style.md|*/best-practices.md|CLAUDE.md|tech-stack.md|code-style.md|best-practices.md) exit 0 ;;
-esac
+# Used to fail OPEN when jq was missing (path "" matched no exemption but the later `ls` could
+# pass). Now: no determinable target → deny, like require-step-spec.
+[[ -z "$path" ]] && hl_deny "require-plan: could not determine the write target from the tool payload; refusing to fall open. Retry the write, or check that jq is installed (preflight-check.sh)."
 
-# Stage 04.7 Walking Skeleton writes real (kept) code BEFORE a slice-plan exists.
-# It is an authorized pre-slice foundation, gated by its own stage marker.
-if [[ -f ".claude/.state/current-stage" ]] && \
-   [[ "$(tr -d '[:space:]' < .claude/.state/current-stage)" == "walking-skeleton" ]]; then
-  exit 0
-fi
+# Root-anchored, normalized exemptions only (see require-step-spec.sh for why).
+if hl_rel "$path" && hl_is_exempt "$HL_REL"; then hl_allow; fi
 
-if ls specs/*/slice-plan.md >/dev/null 2>&1; then
-  exit 0
-fi
+# Stage 04.7 skeleton writes real (kept) code BEFORE a slice-plan exists.
+if hl_skeleton_open; then hl_allow; fi
 
-jq -n '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: "No slice-plan.md exists. Run the plan-slices stage before writing application code."
-  }
-}'
+ls "$HL_ROOT_RAW"/specs/*/slice-plan.md >/dev/null 2>&1 && hl_allow
+
+hl_deny "No slice-plan.md exists. Run the plan-slices stage before writing application code."

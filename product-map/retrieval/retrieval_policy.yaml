@@ -10,8 +10,15 @@ ranking_signals:
   human_approved_recency: 0.05
   app_version_match: 0.05
 
+# Rules (agent-driven; no scorer or index ships with this bundle).
+fetch_rules:
+  - "Fetch records by id, on demand. Never load the whole map or a whole directory into context."
+  - "Start from specs/product-map.md (budget ~150 lines: pointers + the few approved patterns/assertions the change touches), then open only the records it names."
+  - "Component info comes from code first (component library, Storybook, design tokens); observe pages on demand via accessibility snapshots rather than reading stored raw DOM/screenshots."
+product_map_md_max_lines: 150
+
 hard_filters:
-  - "approved_for_agent_use == true"
+  - "pattern/object id is listed in the human approval ledger (approvals.yaml); a record's own status is not approval"
   - "status != deprecated"
   - "role permissions compatible"
   - "layout_profile matches when layout-sensitive"

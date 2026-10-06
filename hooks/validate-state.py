@@ -10,17 +10,30 @@ Design rules:
   fire during a legitimate mid-write transition, or it will get disabled. When
   in doubt it stays silent rather than risk a false positive.
 - Ground truth is the filesystem (handoff.md / touched-files.txt existence and
-  the .claude/.state markers), NOT a prose 'status:' field — the slice-plan
+  the specs/.pipeline-state markers), NOT a prose 'status:' field — the slice-plan
   template has no status field, so completion is inferred from artifacts.
 - Output is human-readable and grouped: ERROR (real desync, exit 1),
   WARN (worth a look, exit 0). Missing/permissive markers are neither.
 
 Usage:
-  python3 .claude/hooks/validate-state.py [--feature <slug>] [--repo <path>]
-Exit codes: 0 = consistent (warnings allowed), 1 = at least one ERROR.
+  bash .claude/hooks/run-python.sh .claude/hooks/validate-state.py [--feature <slug>] [--repo <path>]
+      Standalone (session start / each slice boundary). Exit 0 = consistent
+      (warnings allowed), 1 = at least one ERROR.
+  ... validate-state.py --hook
+      SubagentStop hook mode. Reads the hook payload on stdin, is SILENT when
+      state is consistent, and on ERRORs prints ONE JSON object and exits 0:
+        {"systemMessage": "...",                      # shown to the user
+         "hookSpecificOutput": {"hookEventName": "SubagentStop",
+                                "additionalContext": "..."}}   # fed back to Claude
+      Why not plain stdout / exit 1: for SubagentStop, stdout goes only to the
+      debug log and exit 1 is a non-blocking notice nobody sees. We never use
+      decision:"block" (that would keep the subagent running) and we drop
+      additionalContext when `stop_hook_active` is true to avoid feedback loops.
+      The orchestrator's own standalone run at each slice boundary remains the
+      authoritative gate; the hook is the early-warning layer.
 """
 from __future__ import annotations
-import argparse, os, re, sys
+import argparse, json, os, re, sys
 from pathlib import Path
 
 # Canonical current-stage marker vocabulary. This must be the UNION of two things
@@ -31,7 +44,9 @@ from pathlib import Path
 #   2. the coordination aliases the orchestrator may write to the marker that are
 #      NOT agent names: `walking-skeleton` (Stage 04.7 gate), `reviewer` (the single
 #      shared slug written for the two parallel Stage-08 reviewers), `orchestrator`.
-# Keep this set in sync with 00-START-HERE.md § "Before each subagent dispatch".
+# Keep this set in sync with 00-START-HERE.md § "Human-gate relay" (the marker list). Since
+# `agent_type` is the primary identity, the marker is an OPTIONAL fallback; the only values the
+# orchestrator MUST write are `walking-skeleton` (Stage 04.7 gate) and the active-slice marker.
 ROLE_SLUGS = {
     "scope-assessor", "context-mapper", "domain-context-mapper", "product-mapper",
     "schema-drafter", "spec-author",
@@ -71,7 +86,9 @@ def find_features(specs: Path) -> list[Path]:
     return out
 
 def check_markers(repo: Path):
-    state = repo / ".claude" / ".state"
+    # Markers live in specs/.pipeline-state/ (NOT the protected .claude/, where every orchestrator
+    # write would trigger a permission prompt). Subagents cannot write there (restrict-writes.sh).
+    state = repo / "specs" / ".pipeline-state"
     stage = read_line(state / "current-stage")
     if stage and stage not in ROLE_SLUGS:
         warn(f"current-stage marker is '{stage}', not a known role slug "
@@ -174,28 +191,73 @@ def check_stage_ladder(repo: Path, specs: Path):
                 f"outputs are missing — a stage was skipped. Produce the missing "
                 f"stage's outputs before advancing.")
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--repo", default=".", help="target project root")
-    ap.add_argument("--feature", default=None, help="limit to one feature slug")
-    args = ap.parse_args()
-    repo = Path(args.repo).resolve()
+def run_checks(repo: Path, feature: str | None) -> list[Path]:
     specs = repo / "specs"
-
     active_stage, active_slice = check_markers(repo)
     check_stage_ladder(repo, specs)
 
     feats = find_features(specs)
-    if args.feature:
-        feats = [f for f in feats if f.name == args.feature]
-    if not feats:
-        # Not an error: pre-slice-plan stages legitimately have no feature yet.
-        print("validate-state: no feature with a slice-plan.md found "
-              "(fine before stage 05). Markers checked.")
+    if feature:
+        feats = [f for f in feats if f.name == feature]
     # active-slice cross-check only when exactly one feature is present.
     single = active_slice if len(feats) == 1 else None
     for f in feats:
         check_feature(f, single)
+    # A `walking-skeleton` marker left behind after slice planning keeps the code-write gate
+    # open for the rest of the project. WARN (not ERROR): SubagentStop fires on the slice-planner
+    # BEFORE the orchestrator has had a chance to clear the marker.
+    if active_stage == "walking-skeleton" and feats:
+        warn("current-stage marker is still 'walking-skeleton' but a slice-plan.md exists - "
+             "clear it (write 'orchestrator') so the Stage 04.7 code-gate window is closed.")
+    return feats
+
+
+def hook_main(args) -> int:
+    """SubagentStop mode: silent when consistent, JSON on errors, always exit 0."""
+    payload = {}
+    try:
+        if not sys.stdin.isatty():
+            raw = sys.stdin.read()
+            payload = json.loads(raw) if raw.strip() else {}
+    except Exception:
+        payload = {}
+    root = args.repo if args.repo != "." else (os.environ.get("CLAUDE_PROJECT_DIR")
+                                               or payload.get("cwd") or ".")
+    try:
+        run_checks(Path(root).resolve(), args.feature)
+    except Exception as e:  # never wedge the pipeline on a checker bug - but say so
+        print(json.dumps({"systemMessage": f"validate-state (hook) crashed: {e!r}. "
+                                           f"State was NOT checked."}))
+        return 0
+    if not errors:
+        return 0
+    who = payload.get("agent_type") or "a subagent"
+    body = "\n".join(f"- {e}" for e in errors)
+    msg = (f"validate-state: pipeline bookkeeping is inconsistent after {who} finished "
+           f"({len(errors)} error(s)):\n{body}\nResolve before advancing to the next stage.")
+    out = {"systemMessage": msg}
+    if not payload.get("stop_hook_active"):
+        out["hookSpecificOutput"] = {"hookEventName": "SubagentStop", "additionalContext": msg}
+    print(json.dumps(out))
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--repo", default=".", help="target project root")
+    ap.add_argument("--feature", default=None, help="limit to one feature slug")
+    ap.add_argument("--hook", action="store_true",
+                    help="SubagentStop mode: JSON on errors, silent otherwise, exit 0")
+    args = ap.parse_args()
+    if args.hook:
+        return hook_main(args)
+    repo = Path(args.repo).resolve()
+
+    feats = run_checks(repo, args.feature)
+    if not feats:
+        # Not an error: pre-slice-plan stages legitimately have no feature yet.
+        print("validate-state: no feature with a slice-plan.md found "
+              "(fine before stage 05). Markers checked.")
 
     for w in warns:
         print(f"WARN  {w}")
@@ -203,7 +265,7 @@ def main() -> int:
         print(f"ERROR {e}")
     if errors:
         print(f"\nvalidate-state: {len(errors)} error(s), {len(warns)} warning(s). "
-              f"State is inconsistent — resolve before continuing.")
+              f"State is inconsistent - resolve before continuing.")
         return 1
     print(f"validate-state: ok ({len(warns)} warning(s)). State is consistent.")
     return 0

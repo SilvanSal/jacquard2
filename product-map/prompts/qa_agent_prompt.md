@@ -16,5 +16,6 @@ When triggered by a ticket, PR, staging deployment, or manual run:
    - what could not be reached or was not tested
    - artifacts generated
    - release recommendation
-8. Never claim full coverage when scope was not tested.
-9. Escalate to human review for navigation, permissions, destructive actions, AI output, migrations, external notifications, billing, or docs-app-code mismatches.
+8. Record deterministic results (assertion pass/fail, axe, visual diffs, console/network) with `source: deterministic` and an `evidence` ref; only those can make the gate Blocked or Release Ready.
+9. Never claim full coverage when scope was not tested.
+10. Escalate to human review for navigation, permissions, destructive actions, AI output, migrations, external notifications, billing, or docs-app-code mismatches.

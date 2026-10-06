@@ -7,7 +7,9 @@ _Feature ID: [feature-slug] · Defined: [YYYY-MM-DD]_
 > (structure) and **PERFORM** (behavior), grounded in the ingested code + domain context. The
 > `spec-author` (Stage 03) builds the executable triad + formal contracts directly from this —
 > so anything left implicit here re-surfaces as a coding-agent guess. Every element that required
-> an assumption to pin down links its resolved entry in `assumptions.md`.
+> an assumption to pin down links its resolved entry in `assumptions.md` (A-NN); the Stage-03
+> contracts/criteria inherit those links, and anything resting on an `accepted-as-interpreted`
+> entry is marked `provisional` there.
 
 ## 0. Intent (one paragraph)
 
@@ -83,16 +85,17 @@ What this change deliberately does NOT do (operator-confirmed — prevents scope
 
 - **Contracts to formalize (Stage 03 → `contracts/`):** [list the HAVE elements that get a formal file]
 - **Highest-impact confirmed assumptions the design must honor:** [A-NN references]
+- **Accepted-as-interpreted (never explicitly confirmed — dependents become `provisional`):** [A-NN references, or none]
 - **Domain constraints the design must respect:** [business-rule refs from `domain-context.md`]
 
 ## Go gate
 
 - **Feature slug:** `[feature-slug]`
-- **Assumption loop converged:** no `impact: high` assumption left `unconfirmed` (see `assumptions.md`)
+- **Assumption loop converged:** ≥1 answered round and no `impact: high` assumption left `unconfirmed` (see `assumptions.md`)
 - **Operator "Go":** received on [YYYY-MM-DD]
 
 ## Links
 
-- Assumptions ledger: `specs/[feature]/assumptions.md`
+- Assumptions ledger: `specs/[feature]/assumptions.md` (independent drafts: `specs/[feature]/drafts/{a,b}/`)
 - Code context: `specs/context-map.md` · Domain context: `specs/domain-context.md`
 - Downstream: `specs/[feature]/{requirements,design,eval-spec}.md` + `specs/[feature]/contracts/`

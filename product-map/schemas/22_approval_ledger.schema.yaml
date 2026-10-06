@@ -1,0 +1,27 @@
+# Formal JSON Schema (draft 2020-12), YAML-encoded. Validates the human approval ledger.
+# NOT one of the 21 record types (numbering of 01-21 is unchanged): it is a single
+# ancillary file per product, `specs/product-map/approvals.yaml`.
+# Written ONLY by the main-thread orchestrator after the operator approves in chat; a hook
+# denies subagent writes to that exact path. validate-map.py treats an id as approved only
+# if it is listed here — a record's own `status` string is never approval.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+$id: "https://jacquard.dev/product-map/22_approval_ledger.schema.json"
+title: approval_ledger
+description: "Human approval ledger: which pattern_rule / governance object ids a human approved, by whom, when."
+type: object
+additionalProperties: false
+required: [schema_type, schema_version, approvals]
+properties:
+  schema_type: {const: approval_ledger}
+  schema_version: {type: string}
+  approvals:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [object_id, approved_by, approved_at]
+      properties:
+        object_id: {type: string, minLength: 1}
+        approved_by: {type: string, minLength: 1}
+        approved_at: {type: string, minLength: 1}
+        note: {type: string}

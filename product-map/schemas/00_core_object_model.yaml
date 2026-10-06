@@ -28,6 +28,11 @@ core_object_types:
   - governance_record
   - global_ux_contract
 
+# Ancillary (NOT a record type; numbering above is unchanged): schemas/22_approval_ledger.schema.yaml
+# validates the single human approval ledger `specs/product-map/approvals.yaml`.
+ancillary_schemas:
+  - approval_ledger
+
 id_conventions:
   page: "page.{domain}.{name}"
   workflow: "workflow.{domain}.{goal}"

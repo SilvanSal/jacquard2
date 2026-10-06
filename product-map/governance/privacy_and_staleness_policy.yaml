@@ -23,6 +23,8 @@ freshness:
     - after_90_days
 
 approval:
+  source_of_truth: "specs/product-map/approvals.yaml"   # human approval ledger; orchestrator-written only (hook denies subagents)
+  record_status_is_approval: false                      # a record's own status string never counts
   agent_generation_allowed_statuses:
     - human_reviewed
     - approved

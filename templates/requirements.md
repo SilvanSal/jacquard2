@@ -16,9 +16,9 @@ Each story has: role, capability, outcome, acceptance criteria. Stories are numb
 **I want** [capability]
 **So that** [outcome]
 
-**Acceptance criteria:**
-- [ ] [Testable criterion — no vague words like "fast" without a number]
-- [ ] [Testable criterion]
+**Acceptance criteria:** _(cite the ledger entries each rests on, e.g. `[A-04]`; mark `provisional` if any is `accepted-as-interpreted` — never explicitly confirmed)_
+- [ ] [Testable criterion — no vague words like "fast" without a number] [A-NN]
+- [ ] [Testable criterion] [A-NN]
 - [ ] [Testable criterion]
 
 ### US-02: [Short title]
@@ -46,6 +46,6 @@ Each story has: role, capability, outcome, acceptance criteria. Stories are numb
 ## Links
 
 - Constitution: `specs/constitution.md`
-- Schema: `specs/[feature]/schema.md`
+- Schema: `specs/[feature]/schema.md` · Assumptions ledger: `specs/[feature]/assumptions.md`
 - Design: `specs/[feature]/design.md`
 - Eval spec: `specs/[feature]/eval-spec.md`

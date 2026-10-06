@@ -95,9 +95,32 @@ results:
   not_tested:
     - "External email delivery."
     - "Permission behavior for external participants."
+  assertions:
+    - assertion_id: "assert.workflow.tasks.create_task.happy_path"
+      status: "pass"
+      severity: "error"
+      source: "deterministic"
+      method: "playwright_browser_flow"
+      workflow_id: "workflow.tasks.create_task"
+      evidence: ["internal://traces/qa-PROJ-1234.zip"]
+    - assertion_id: "assert.form.tasks.field_order"
+      status: "pass"
+      severity: "error"
+      source: "deterministic"
+      method: "dom_inspection"
+      evidence: ["internal://dom/qa-PROJ-1234-task-form.json"]
+  accessibility:
+    tool: "axe-core"
+    critical_violations: 0
+    serious_violations: 0
+    evidence: ["internal://logs/qa-PROJ-1234-axe.json"]
+  visual_snapshots:
+    configured: false
+    diffs_count: 0
   console_network:
     console_errors_count: 0
     failed_network_requests_count: 0
+    evidence: ["internal://logs/qa-PROJ-1234-console.json"]
 
 release_gate:
   recommended_status: "Needs Human Review"

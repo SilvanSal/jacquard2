@@ -65,13 +65,47 @@ properties:
     properties:
       verdict: {enum: [pass, fail, needs_human]}
       verified: {type: array, items: {type: string}}
+      # A bug/finding object may carry `source: deterministic|llm_judgment`; bugs only ever raise Needs Human Review.
       bugs_found: {type: array, items: {type: object}}
+      # Deterministic check results (the gate's only source of Blocked / Release Ready).
+      # `source: deterministic` counts only together with non-empty `evidence` (trace / axe report / test output ref);
+      # unmarked or unevidenced results are advisory (llm_judgment).
+      assertions:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [assertion_id, status]
+          properties:
+            assertion_id: {type: string, minLength: 1}
+            status: {enum: [pass, fail, skipped]}
+            severity: {enum: [error, warning]}
+            source: {enum: [deterministic, llm_judgment]}
+            method: {type: string}
+            workflow_id: {type: string}
+            evidence: {type: array, items: {type: string}}
+      accessibility:
+        type: object
+        additionalProperties: false
+        properties:
+          tool: {type: string}
+          critical_violations: {type: integer, minimum: 0}
+          serious_violations: {type: integer, minimum: 0}
+          evidence: {type: array, items: {type: string}}
+      visual_snapshots:
+        type: object
+        additionalProperties: false
+        properties:
+          configured: {type: boolean}
+          diffs_count: {type: integer, minimum: 0}
+          evidence: {type: array, items: {type: string}}
       not_tested: {type: array, items: {type: string}}
       console_network:
         type: object
         properties:
           console_errors_count: {type: integer, minimum: 0}
           failed_network_requests_count: {type: integer, minimum: 0}
+          evidence: {type: array, items: {type: string}}
   release_gate:
     type: object
     additionalProperties: false

@@ -1,14 +1,20 @@
-# Claude Code harness — TRACK it (agents, hooks, settings.json, .state markers
-# are the pipeline machinery and the live "where are we" pointers; they must
-# travel with the repo so another account/machine can resume a build).
-# Ignore ONLY personal / per-machine noise inside it. Filenames below are a
-# best guess — after first bootstrap, run `git status`, see what lands, and
+# Claude Code harness — TRACK it (agents, hooks, settings.json are the pipeline
+# machinery and must travel with the repo so another account/machine can resume
+# a build). Ignore ONLY personal / per-machine noise inside it. Filenames below
+# are a best guess — after first bootstrap, run `git status`, see what lands, and
 # add anything clearly machine-local (tokens, caches, session logs) here.
 .claude/*.local.json
 .claude/**/credentials*
 .claude/sessions/
 .claude/cache/
 .claude/.credentials.json
+
+# Runtime pipeline markers (orchestrator-written, per-session "which stage / which slice is
+# live" pointers). Ignored so a stale `walking-skeleton` / slice value never travels to another
+# checkout and silently opens or scopes the code gates there. `continue.md` in the same folder
+# is the resume pointer and stays TRACKED on purpose.
+specs/.pipeline-state/current-stage
+specs/.pipeline-state/active-slice
 
 # Private strategy docs (not part of the pipeline). Anchored to the repo ROOT with a
 # leading slash so it does NOT also swallow product-map/docs/ (which IS part of the

@@ -1,0 +1,23 @@
+# Example human approval ledger (illustrative). In a real project this lives at
+# specs/product-map/approvals.yaml and is appended ONLY by the orchestrator after the
+# operator approves in chat. These ids are the ones the shipped examples treat as approved.
+schema_type: "approval_ledger"
+schema_version: "0.3"
+
+approvals:
+  - object_id: "pattern.list_page.global_create_action"
+    approved_by: "example.operator"
+    approved_at: "2026-01-15"
+    note: "Approved in chat after reviewing the task-list page map."
+  - object_id: "pattern.form.footer_save_cancel"
+    approved_by: "example.operator"
+    approved_at: "2026-01-15"
+  - object_id: "pattern.contextual_action.near_source_entity"
+    approved_by: "example.operator"
+    approved_at: "2026-01-15"
+  - object_id: "pattern.responsive.primary_action_discoverable"
+    approved_by: "example.operator"
+    approved_at: "2026-01-15"
+  - object_id: "workflow.tasks.create_task"
+    approved_by: "example.operator"
+    approved_at: "2026-01-15"

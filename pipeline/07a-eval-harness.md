@@ -263,7 +263,7 @@ This is the expanded version of the cycle from `pipeline/07-execute-step.md`. Th
 4. **Full run (N=eval-spec sample size).** The official gate. Must meet or exceed the pass threshold.
    - If it fails: improve the implementation. Do NOT lower the threshold.
    - If borderline: run one more full batch. Log both results.
-   - If unreachable after 3+ full-run attempts: halt and report to orchestrator. The threshold may need revision — but that's a design decision (Architect's job), not a Coder decision.
+   - If unreachable after 3+ full-run attempts: halt and report to orchestrator. The threshold may need revision — but that's a design decision (the Spec-Author's job, Stage 03), not a Coder decision.
 5. **Regression check.** Run previously-passing tests/evals.
 6. **Commit.** Message: `feat: [description] (green — evals pass, [pass_rate])`. Include the pass rate in the commit message.
 
@@ -271,6 +271,6 @@ This is the expanded version of the cycle from `pipeline/07-execute-step.md`. Th
 
 - **Evals must be automated.** No human scoring. An `llm-as-judge` eval calls the judge model programmatically.
 - **Evals must be reproducible enough to trust.** Flaky at N=5 → increase N. The eval-spec sample size is a minimum, not a cap.
-- **The Coder does NOT own the threshold.** The Architect set it in the eval-spec. The Coder implements to meet it. If it's wrong, that's a design issue — raise it, don't change it.
+- **The Coder does NOT own the threshold.** The Spec-Author set it in the eval-spec (Stage 03). The Coder implements to meet it. If it's wrong, that's a design issue — raise it, don't change it.
 - **Eval infrastructure has zero added subscription cost.** Only the LLM API calls themselves (target + judge) cost money. Frameworks, embedding models, and scoring logic are free/local/open-source.
 - **Separate eval code from application code.** Eval harnesses live in test directories. Judge prompts, schemas, and eval datasets are test fixtures. They do not ship to production.

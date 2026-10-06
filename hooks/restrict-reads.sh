@@ -1,36 +1,31 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
-# SCOPE — this is a guardrail, not a hard boundary. It fires on the PreToolUse
-# event for the `Read` tool only. Grep, Glob, and shell reads (Bash `cat`/`sed`/
-# `head`) are NOT intercepted and bypass every deny pattern below. The agent
-# definitions in agents/[name].md remain the real contract; this hook just
-# catches the most common accidental Read of a forbidden file.
+# restrict-reads.sh — PreToolUse (Read). GUARDRAIL (not a gate): on an internal error it fails
+# OPEN but says so via systemMessage (hl_guard_open) — a read-list slip costs context quality,
+# not safety, and blocking every Read on a hook bug would stall the pipeline.
 #
-# Hook payload arrives on STDIN; parse defensively (see require-step-spec.sh).
-input=$(cat)
-path=$(jq -r '.tool_input.file_path // empty' <<< "$input" 2>/dev/null || true)
+# SCOPE — it fires on the `Read` tool only. Grep, Glob, and shell reads (Bash `cat`/`sed`/
+# `head`) are NOT intercepted and bypass every deny pattern below. The agent definitions in
+# agents/[name].md remain the real contract; this hook just catches the most common accidental
+# Read of a forbidden file.
+set -euo pipefail
+HL_DIR="${BASH_SOURCE[0]%/*}"; [[ "$HL_DIR" == "${BASH_SOURCE[0]}" ]] && HL_DIR="."
+. "$HL_DIR/lib-path.sh"
+hl_guard_open restrict-reads
 
-# WHICH agent is reading — the load-bearing key. When a PreToolUse hook fires
-# inside a subagent, Claude Code includes `agent_type` in the payload (the
-# subagent's frontmatter `name`, e.g. "context-mapper" / "code-reviewer"). We key
-# the deny-map off THAT, not off a shared mutable marker file. This matters:
-#   • F1 (race): Stage-01 mappers run in PARALLEL. A single `.state/current-stage`
-#     marker is last-write-wins, so under fan-out each mapper would be checked
-#     against another mapper's deny-map. `agent_type` is per-call, so each mapper's
-#     own reads are checked against its own map — no race, parallel dispatch is safe.
-#   • F2 (fail-open): payload-driven identity does NOT depend on the orchestrator
-#     remembering to write the marker before every dispatch. Isolation can no longer
-#     be silently switched off by a forgotten `Write(.state/current-stage)`.
-# Fallback: if `agent_type` is absent (older Claude Code, or a genuine main-thread
-# orchestrator read), fall back to the legacy marker file. Absent both → permissive
-# (the orchestrator is allowed broad reads; the matrix applies only to subagents).
-stage=$(jq -r '.agent_type // empty' <<< "$input" 2>/dev/null || true)
-if [[ -z "$stage" ]]; then
-  stage_file=".claude/.state/current-stage"
-  [[ -f "$stage_file" ]] && stage=$(tr -d '[:space:]' < "$stage_file")
-fi
-[[ -z "$stage" || "$stage" == "orchestrator" ]] && exit 0
+hl_read_input
+hl_init_root
+# canonical slashes so a Windows `specs\context-map.md` still matches the patterns below
+path=$(hl_canon "$(hl_get_path)")
+
+# WHICH agent is reading — the load-bearing key. Claude Code puts `agent_type` in the payload
+# when a tool call fires inside a subagent. We key the deny-map off THAT, per call:
+#   • race-free under the parallel Stage-01 mapper fan-out (a shared marker is last-write-wins);
+#   • cannot be silently switched off by an orchestrator that forgot a marker write.
+# Fallback (older Claude Code / main-thread): the OPTIONAL specs/.pipeline-state/current-stage
+# marker. Absent both → permissive (the orchestrator may read broadly; the matrix is for subagents).
+stage=$(hl_get_agent)
+[[ -z "$stage" ]] && stage=$(hl_marker current-stage)
+[[ -z "$stage" || "$stage" == "orchestrator" ]] && hl_allow
 
 # Deny-map: agent-slug → one forbidden path pattern per line.
 # Encodes the load-bearing "MUST NOT read" rules from each agent's read-list (agents/[name].md).
@@ -88,19 +83,12 @@ code-style.md"
 esac
 
 # Active-slice scope for the Coder — forbid reading other slices' specs.
-if [[ "$stage" == "coder" && -f ".claude/.state/active-slice" ]]; then
-  active=$(tr -d '[:space:]' < .claude/.state/active-slice)
+if [[ "$stage" == "coder" ]]; then
+  active=$(hl_marker active-slice)
   if [[ -n "$active" && "$path" == *"slices/"* && "$path" != *"slices/$active/"* ]]; then
     # Exception: the prior slice's handoff.md is explicitly allowed for the Coder.
     if [[ "$path" != *"/handoff.md" ]]; then
-      jq -n --arg p "$path" --arg a "$active" '{
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason: ("Coder may only read slice " + $a + "; requested " + $p + ". Read only the prior slice'\''s handoff.md.")
-        }
-      }'
-      exit 0
+      hl_deny "Coder may only read slice $active; requested $path. Read only the prior slice's handoff.md."
     fi
   fi
 fi
@@ -109,16 +97,9 @@ if [[ -n "$deny_patterns" ]]; then
   while IFS= read -r pattern; do
     [[ -z "$pattern" ]] && continue
     if [[ "$path" == *"$pattern"* ]]; then
-      jq -n --arg p "$path" --arg s "$stage" --arg x "$pattern" '{
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason: ("Agent " + $s + " is not permitted to Read " + $p + " (matches denied pattern " + $x + " from its read-list). If you need this, the playbook says raise to the orchestrator — it usually means the handoff or step-spec is insufficient.")
-        }
-      }'
-      exit 0
+      hl_deny "Agent $stage is not permitted to Read $path (matches denied pattern $pattern from its read-list). If you need this, the playbook says raise to the orchestrator — it usually means the handoff or step-spec is insufficient."
     fi
   done <<< "$deny_patterns"
 fi
 
-exit 0
+hl_allow

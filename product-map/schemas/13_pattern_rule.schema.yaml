@@ -1,7 +1,9 @@
 # Formal JSON Schema (draft 2020-12), YAML-encoded. Validates ONE pattern_rule record.
 # A worked instance lives at examples/pattern_rule_example.yaml.
-# NOTE: `status` is the approval-bearing field. validate-map.py treats a pattern as
-# usable by a coding agent only when status is `approved` (or `human_reviewed`).
+# NOTE: `status` is descriptive ONLY. Agents may write proposed/observed; approval is an entry in the
+# human approval ledger (specs/product-map/approvals.yaml, schema 22), recorded by the orchestrator
+# after the operator approves in chat. A status of approved/human_reviewed with no ledger entry is
+# rejected by validate-map.py --check-approval.
 $schema: "https://json-schema.org/draft/2020-12/schema"
 $id: "https://jacquard.dev/product-map/13_pattern_rule.schema.json"
 title: pattern_rule

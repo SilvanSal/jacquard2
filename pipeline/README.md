@@ -13,6 +13,9 @@ One-screen map of the stages. For rules, read `pipeline/00-constitution.md` and 
   00  constitution            (orchestrator)        → specs/constitution.md
                                       │                (identity, target context, operator profile)
                                       ▼
+  00.5 bootstrap — Phase A    (orchestrator)        → .claude/{agents,hooks,settings.json} + specs/.pipeline-state/
+                                      │                ◄── RESTART THE SESSION ONCE (agents/hooks load at start)
+                                      ▼
   01  ingest-context          (orchestrator + mappers)
       01.0 scope-assessor     (Scope-Assessor)      → specs/scope-assessment.md   ◄── USER GATE (confirm scope)
       01.1 feedback-brief     (orchestrator)        → specs/feedback-brief.md
@@ -22,9 +25,12 @@ One-screen map of the stages. For rules, read `pipeline/00-constitution.md` and 
            product-mapper     (Product-Mapper)      → specs/product-map.md + specs/product-map/** (via product-map/)
                                       │
                                       ▼
-  02  schema-definition       (Schema-Drafter ↔ user)
-      Phase A: draft schema + extract implicit assumptions
-      Phase B: elicitation loop (confirm/correct/fill)  → specs/[feature]/schema.md
+  01.5 bootstrap — Phase B    (orchestrator)        → pin tech-stack Bash permissions + agent substitutions
+                                      │                (no restart; greenfield: after 03, once the stack is pinned)
+                                      ▼
+  02  schema-definition       (Schema-Drafter ×2 → reconcile ↔ user)
+      Round 1: draft A ∥ draft B → reconcile (marks Divergent: entries; skip if trivially small)
+      Rounds 2+: elicitation loop (≤5 Qs/round: pick reading A/B/other) → specs/[feature]/schema.md
                                       │                    + specs/[feature]/assumptions.md   ◄── USER GATE (loop → "Go")
                                       ▼
   03  spec-authoring          (Spec-Author)         → specs/[feature]/requirements.md
@@ -68,9 +74,11 @@ One-screen map of the stages. For rules, read `pipeline/00-constitution.md` and 
 | Where | Who blocks | What unblocks |
 |---|---|---|
 | Before stage 00 | Welcome (new project only) | User says "Ready" |
+| After stage 00 | Bootstrap Phase A (agents + hooks installed) | User restarts the session once; orchestrator resumes from `specs/.pipeline-state/continue.md` |
 | After stage 01.0 | Scope assessment | User confirms/adjusts context depths |
-| Stage 02 | Assumption-elicitation loop | User resolves assumptions until convergence, says "Go" |
-| After stage 03 | Fidelity confirm | User confirms specs capture intent ("Go") |
+| After stage 01.2 | Bootstrap Phase B (no gate) | Automatic — pins tech-stack permissions; no restart |
+| Stage 02 | Assumption-elicitation loop | User resolves assumptions (≤5 per round, divergent + high-impact first) until convergence, says "Go" |
+| After stage 03 | Fidelity confirm | User confirms specs capture intent, incl. `provisional` items ("Go") |
 | After stage 04.5 | Phase-plan | User approves + selects a phase |
 | After stage 05 | Slice-plan | User approves |
 | Before stage 06 (N≥2) | Drift check | User picks absorb / ignore / revert |
@@ -97,8 +105,9 @@ specs/
 └── [feature]/
     ├── schema.md                        ← stage 02 (HAVE + PERFORM)
     ├── assumptions.md                   ← stage 02 (the elicitation ledger)
+    ├── drafts/{a,b}/                   ← stage 02 (independent drafts, audit trail)
     ├── requirements.md · design.md · eval-spec.md   ← stage 03
-    ├── contracts/**                     ← stage 03 (formal machine-checkable layer)
+    ├── contracts/**                     ← stage 03 (formal layer; each links its A-NN, provisional flagged)
     ├── phase-plan.md                    ← stage 04.5
     ├── walking-skeleton.md              ← stage 04.7
     ├── slice-plan.md                    ← stage 05
@@ -109,8 +118,15 @@ specs/
         ├── review-code.md · review-security.md · review.md   ← stage 08
         └── handoff.md                   ← stage 09
 
+specs/.pipeline-state/                   ← orchestrator-only (subagents cannot write it)
+├── current-stage                        ← `walking-skeleton` during 04.7 (REQUIRED); role slug otherwise (optional fallback)
+├── active-slice                         ← `S0N` during slice execution (REQUIRED)
+└── continue.md                          ← resume pointer (context overflow, or the Phase-A restart)
+
 project root/
 ├── CLAUDE.md · tech-stack.md · code-style.md · best-practices.md   ← stage 01 (context-mapper)
+├── .claude/{agents,hooks,settings.json} ← bootstrap Phase A (settings permissions pinned in Phase B)
+├── product-map/                         ← bootstrap Phase A (copied from the pipeline repo)
 └── reports/                             ← plain-language milestone reports
 ```
 
@@ -126,6 +142,13 @@ project root/
 
 Each subagent's read-list lives in its own `agents/[name].md` (`Reads` / `Does not read` /
 `Writes` sections). The load-bearing "must not read" rules are backed at runtime by
-`hooks/restrict-reads.sh`, keyed on the `.claude/.state/current-stage` marker — a guardrail on the
-`Read` tool, not a hard sandbox (`Grep`/`Glob`/shell reads bypass it). The two Stage-08 reviewers
-share the `reviewer` slug.
+`hooks/restrict-reads.sh`, keyed on the payload's `agent_type` (the optional
+`specs/.pipeline-state/current-stage` marker is only a fallback) — a guardrail on the `Read` tool, not
+a hard sandbox (`Grep`/`Glob`/shell reads bypass it). The two Stage-08 reviewers share the `reviewer`
+slug in the fallback marker; by `agent_type` they are `code-reviewer` / `security-reviewer`.
+
+Write-side, the hooks are hard gates (they fail closed): application code needs a plan + the active
+slice's step-spec (`require-plan.sh`, `require-step-spec.sh`; exemptions match only at the repo root);
+subagents cannot write the pipeline's control files — markers, hooks, settings, agents, the
+approvals ledger (`restrict-writes.sh`, plus the heuristic `guard-bash.sh`); no command may bypass git
+hooks (`no-bypass-hooks.sh`). Details and honest limits: `bootstrap/generate-claude-scaffolding.md`.
