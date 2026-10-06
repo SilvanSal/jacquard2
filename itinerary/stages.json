@@ -10,12 +10,12 @@
   ],
   "version": 1,
   "phases": [
-    { "id": "start",      "title": "Getting started" },
-    { "id": "understand", "title": "Understanding what you want" },
-    { "id": "design",     "title": "Deciding how to build it" },
-    { "id": "plan",       "title": "Planning the build" },
-    { "id": "build",      "title": "Building it, piece by piece", "loop": "Repeats for every piece (slice) of the plan" },
-    { "id": "finish",     "title": "Finishing and improving" }
+    { "id": "start",      "title": "Getting started",              "short": "Start" },
+    { "id": "understand", "title": "Understanding what you want",  "short": "Your idea" },
+    { "id": "design",     "title": "Deciding how to build it",     "short": "Architecture" },
+    { "id": "plan",       "title": "Planning the build",           "short": "Plan" },
+    { "id": "build",      "title": "Building it, piece by piece",  "short": "Build", "loop": "Repeats for every piece (slice) of the plan" },
+    { "id": "finish",     "title": "Finishing and improving",      "short": "Finish" }
   ],
   "agents": {
     "scope-assessor":        { "title": "Scope assessor",        "does": "Proposes how much background material needs to be read before writing anything." },

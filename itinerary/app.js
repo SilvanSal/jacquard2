@@ -90,6 +90,7 @@
     back: svg('<path d="M15 18l-6-6 6-6"/>'),
     chevron: svg('<path d="M6 9l6 6 6-6"/>', 'ic chev'),
     next: svg('<path d="M9 6l6 6-6 6"/>'),
+    up: svg('<path d="M12 19V5"/><path d="M6 11l6-6 6 6"/>'),
     doc: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>'),
     data: svg('<path d="M8 4c-2 0-2 2-2 4s-1 4-2 4c1 0 2 2 2 4s0 4 2 4"/><path d="M16 4c2 0 2 2 2 4s1 4 2 4c-1 0-2 2-2 4s0 4-2 4"/>'),
     list: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
@@ -139,6 +140,13 @@
   const fileHref = (path, base) => (base === 'pipeline' ? PIPELINE_BASE : (STATE ? STATE.root : '../')) + path.split('/').map(encodeURIComponent).join('/');
   const gateTitle = (g) => cap(String(g.title || '').replace(/^Gate\s+[A-Z]\s*[-–—:]\s*/i, ''));
   const shortTitle = (s) => s.short || s.title.split(/\s+/)[0];
+  // the phase a selection belongs to (a piece belongs to the phase whose steps repeat per piece)
+  const phaseOfSel = (sel) => {
+    if (!sel) return null;
+    if (sel.type === 'phase') return sel.id;
+    if (sel.type === 'piece') return (CAT.stages.find((s) => s.per_slice) || {}).phase || null;
+    return (stageById(sel.id) || {}).phase || null;
+  };
   // Claude is waiting for the person (an open gate / unanswered question)
   const waitingNow = () => !!(STATE && STATE.current && (STATE.current.waiting_for || stState(STATE.current.stage).status === 'blocked'));
 
@@ -239,6 +247,7 @@
     }));
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', (e) => rove(e.target.closest && e.target.closest('[data-seg]')));
     window.addEventListener('popstate', onPop);
     WIDE.addEventListener('change', () => { ensureSelection(); renderAll(); });
     await Promise.all([poll(), loadConfig()]);
@@ -396,8 +405,14 @@
     }
     syncUrl();
     setView();
+    renderHeader();
     renderMaster();
     renderDetail({ scroll: 0, focus: !isWide() });
+    // wide: the list was redrawn under the pointer / keyboard; keep the focus on the control that was used
+    if (isWide() && key) {
+      const el = document.querySelector(`#master [data-key="${CSS.escape(key)}"]`);
+      if (el) el.focus({ preventScroll: true });
+    }
   }
 
   // from inside the detail: always a new level, Back returns
@@ -409,8 +424,26 @@
     history.pushState({ d: stack.length, pushed: true }, '');
     syncUrl();
     setView();
+    renderHeader();
     renderMaster();
     renderDetail({ scroll: 0, focus: true });
+  }
+
+  // sideways (previous / next phase, step or piece) and up (step → its phase): the current level is replaced,
+  // so Back still leads to where the person came from instead of replaying every sideways move.
+  // Up to the level right below is simply Back.
+  function moveTo(sel, mode, key) {
+    const below = stack[stack.length - 2];
+    if (mode === 'up' && below && !below.file && below.sel.type === sel.type && below.sel.id === sel.id) { back(); return; }
+    if (!stack.length) { openFromList(sel, null); return; }
+    autoSel = false;
+    stack[stack.length - 1] = { sel };
+    syncUrl();
+    setView();
+    renderHeader();
+    renderMaster();
+    // the top pager stays under the keyboard (press Next again); from anywhere else the new title takes the focus
+    renderDetail({ scroll: 0, focus: true, focusKey: key && /^nav-top-/.test(key) ? key : null });
   }
 
   function back() {
@@ -425,14 +458,15 @@
     afterPop();
   }
   function afterPop() {
+    const fromDetail = $('detail').contains(document.activeElement) || document.activeElement === document.body;
     ensureSelection();
     syncUrl();
     renderAll({ restore: true });
     if (viewName() === 'list') {
       window.scrollTo(0, listScroll);
-      const el = openerKey && document.querySelector(`#steps [data-key="${CSS.escape(openerKey)}"]`);
+      const el = openerKey && document.querySelector(`#steps [data-key="${CSS.escape(openerKey)}"], #hero [data-key="${CSS.escape(openerKey)}"]`);
       if (el) el.focus({ preventScroll: true });
-    }
+    } else if (fromDetail && top()) focusTitle();
   }
 
   // ───────── render ─────────
@@ -442,14 +476,15 @@
     const active = document.activeElement;
     const focusKey = active && active.dataset ? active.dataset.key : null;
     const inMaster = active && $('master').contains(active);
+    const inDetail = active && $('detail').contains(active);
     setView();
     renderHeader();
     renderMaster();
     const t = top();
     if (!(t && t.file && opts.keepReader !== false && $('reader-body'))) renderDetail({ scroll: opts.restore ? (t && t.scroll) || 0 : null });
-    if (focusKey && inMaster) {
-      const el = document.querySelector(`#master [data-key="${CSS.escape(focusKey)}"]`);
-      if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+    if (focusKey && (inMaster || inDetail)) {
+      const el = document.querySelector(`#${inMaster ? 'master' : 'detail'} [data-key="${CSS.escape(focusKey)}"]`);
+      if (el && el !== document.activeElement) { rove(el); el.focus({ preventScroll: true }); }
     }
     tick();
   }
@@ -467,9 +502,10 @@
     const cur = M.phases.find((p) => p.status === 'current' || p.status === 'blocked');
     const n = M.phases.length;
     const where = cur ? `Phase ${cur.index + 1} of ${n}` : `${M.phases.filter((p) => p.status === 'done').length} of ${n} phases done`;
-    if (waitingNow()) return { text: `${where} · Waiting for your answer`, go: `stage:${c.stage}`, wait: true };
-    if (c.stage === 'iterate' && cur && cur.status === 'current') return { text: `${where} · Built, ready for your next request` };
-    return { text: allRuns().some((r) => r.status === 'running') ? `${where} · Working` : where };
+    const live = !!(cur && cur.status === 'current');     // "Phase 5 of 6" in the current phase's blue
+    if (waitingNow()) return { where, rest: 'Waiting for your answer', text: `${where} · Waiting for your answer`, go: `stage:${c.stage}`, wait: true };
+    if (c.stage === 'iterate' && live) return { where, rest: 'Built, ready for your next request', live };
+    return { where, rest: allRuns().some((r) => r.status === 'running') ? 'Working' : '', live };
   }
 
   function humanWait(w) {
@@ -493,11 +529,13 @@
         <div class="hero-name"><h1 id="project-name">${esc(name)}</h1>${showFeature ? `<p class="hero-feature">${esc(human(feature))}</p>` : ''}</div>
         ${$('live').outerHTML}
       </div>`;
-    if (STATE) html += progressBar();
+    if (STATE) html += progressBar('');
     const s = statusLine();
     html += s.go
       ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
-      : `<p class="status">${esc(s.text)}</p>`;
+      : s.where
+        ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}</p>`
+        : `<p class="status">${esc(s.text)}</p>`;
     const c = STATE && STATE.current;
     if (c && c.note) html += `<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`;
     const unknown = allRuns().filter((r) => r.status === 'unknown');
@@ -520,13 +558,34 @@
     return Math.max(0.04, Math.min(1, (d + 0.5) / n));
   }
 
-  function progressBar() {
-    const segs = M.phases.map((p) => {
+  // The phase bar is also the way between phases: every segment is a button that opens its phase.
+  // Two separate signals: the colour is the pipeline's state (done · now · waiting for you · later); the ring
+  // and underline mark the phase the page is showing (aria-current="page"). The live phase, when it is not
+  // the one shown, is aria-current="step". One tab stop; Left/Right/Home/End move along it (see onKey).
+  // ctx '' = the header; 'd' = the copy in the narrow detail bar (so phases are reachable from every view).
+  const viewedSel = () => { const t = [...stack].reverse().find((e) => e.sel); return t ? t.sel : null; };
+  const viewedPhase = () => (viewName() === 'list' ? null : phaseOfSel(viewedSel()));
+  function progressBar(ctx) {
+    const viewed = viewedPhase();
+    const live = M.phases.find((p) => p.status === 'current' || p.status === 'blocked');
+    const n = M.phases.length;
+    let tab = M.phases.findIndex((p) => p.ph.id === viewed);
+    if (tab < 0) tab = live ? live.index : 0;
+    const segs = M.phases.map((p, i) => {
       const f = phaseFraction(p);
-      return `<span class="seg seg-${esc(markKey(p.status))}" title="${esc(p.ph.title)} · ${esc(STATUS[p.status] || '')}"><span class="seg-fill" style="width:${Math.round(f * 100)}%"></span></span>`;
+      const isViewed = p.ph.id === viewed;
+      const st = STATUS[p.status] || '';
+      const cur = isViewed ? ' aria-current="page"' : live && live.index === i ? ' aria-current="step"' : '';
+      return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg tabindex="${i === tab ? 0 : -1}"
+          aria-label="${esc(`Phase ${i + 1} of ${n}: ${p.ph.title} (${st})`)}" title="${esc(`Phase ${i + 1} · ${p.ph.title} · ${st}`)}"${cur}>
+          <span class="seg-bar"><span class="seg-fill" style="width:${Math.round(f * 100)}%"></span></span><span class="seg-label" aria-hidden="true">${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
     }).join('');
-    const done = M.phases.filter((p) => p.status === 'done').length;
-    return `<div class="progress" role="img" aria-label="${esc(`${done} of ${M.phases.length} phases done`)}"><div class="segs">${segs}</div></div>`;
+    return `<nav class="progress${ctx ? ' progress-compact' : ''}" aria-label="Phase progress"><ol class="segs">${segs}</ol></nav>`;
+  }
+  // roving tab stop: the focused segment becomes the bar's one tab stop
+  function rove(el) {
+    if (!el || el.dataset.seg === undefined) return;
+    el.closest('.segs').querySelectorAll('[data-seg]').forEach((b) => { b.tabIndex = b === el ? 0 : -1; });
   }
 
   // ───────── master: one rail of phases + one focus card ─────────
@@ -652,24 +711,81 @@
     }
     if (t.file) { renderReader(t.file); if (opts.focus) focusTitle(); return; }
     const body = t.sel.type === 'piece' ? pieceDetail(t.sel.id) : t.sel.type === 'phase' ? phaseDetail(t.sel.id) : stageDetail(t.sel.id);
-    el.innerHTML = detailBar() + `<article class="detail-inner">${body}</article>`;
+    el.innerHTML = detailBar() + `<article class="detail-inner">${navTop(t.sel)}${body}${pagerBottom(t.sel)}</article>`;
     el.querySelectorAll('details[data-k]').forEach((d) => { if (openDetails.has(d.dataset.k)) d.open = true; });
     if (opts.scroll != null || viewName() !== 'list') sc.scrollTop = keep;
-    if (opts.focus) focusTitle();
+    const fk = opts.focusKey && el.querySelector(`[data-key="${CSS.escape(opts.focusKey)}"]:not([disabled])`);
+    if (fk) fk.focus({ preventScroll: true });
+    else if (opts.focus) focusTitle();
     tick();
   }
   function focusTitle() { const h = $('detail-title'); if (h) h.focus({ preventScroll: true }); }
 
   function detailBar() {
-    const t = top();
     const prev = stack[stack.length - 2];
     let label = null;
     if (prev) label = prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id })
       : prev.sel.type === 'phase' ? (phaseById(prev.sel.id) || {}).title : (stageById(prev.sel.id) || {}).title;
     else if (!isWide()) label = 'Overview';
     if (!label) return '';
-    return `<div class="detail-bar"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>`;
-    void t;
+    // narrow: the header (and its phase bar) is hidden while a detail is open, so the bar comes along here
+    const bar = !isWide() && STATE && M ? progressBar('d') : '';
+    return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}</div>`;
+  }
+
+  // ───────── moving between phases, steps and pieces ─────────
+  // up = the phase a step or piece belongs to; prev / next = the neighbouring phase, step (same phase) or piece.
+  // At the first / last step or piece the neighbour is the previous / next phase, so Next walks the whole way.
+  function neighbours(sel) {
+    const phases = CAT.phases;
+    const pi = phases.findIndex((p) => p.id === phaseOfSel(sel));
+    if (pi < 0) return null;
+    const phaseLink = (i, dir) => {
+      const p = phases[i];
+      return p ? { go: `phase:${p.id}`, kind: `${dir} phase`, title: p.title, short: p.short || shortTitle(p), num: i + 1 } : null;
+    };
+    if (sel.type === 'phase') return { pos: `Phase ${pi + 1} of ${phases.length}`, prev: phaseLink(pi - 1, 'Previous'), next: phaseLink(pi + 1, 'Next') };
+    let list, noun;
+    if (sel.type === 'piece') {
+      noun = 'piece';
+      list = slices().map((x, k) => ({ go: `piece:${x.id}`, title: `Piece ${k + 1} · ${pieceTitle(x)}` }));
+    } else {
+      noun = 'step';
+      list = CAT.stages.filter((s) => s.phase === phases[pi].id).map((s) => ({ go: `stage:${s.id}`, title: s.title }));
+    }
+    const i = list.findIndex((x) => x.go === `${sel.type}:${sel.id}`);
+    if (i < 0) return { up: phaseLink(pi, ''), pos: '', prev: phaseLink(pi - 1, 'Previous'), next: phaseLink(pi + 1, 'Next') };
+    const at = (k, dir) => (list[k] ? Object.assign({ kind: `${dir} ${noun}` }, list[k]) : phaseLink(dir === 'Previous' ? pi - 1 : pi + 1, dir));
+    return { up: phaseLink(pi, ''), pos: `${cap(noun)} ${i + 1} of ${list.length}`, prev: at(i - 1, 'Previous'), next: at(i + 1, 'Next') };
+  }
+
+  // top of every detail: where this sits (a link up to its phase) and small previous / next buttons
+  function navTop(sel) {
+    const n = neighbours(sel);
+    if (!n) return '';
+    const isPhase = sel.type === 'phase';
+    const left = n.up
+      ? `<button type="button" class="crumb" data-go="${esc(n.up.go)}" data-move="up" data-key="nav-up" aria-label="${esc(`Up to phase ${n.up.num}: ${n.up.title}`)}" title="Show this phase and all its steps">${ICON.up}<span>Phase ${n.up.num} · ${esc(n.up.title)}</span></button>`
+      : `<p class="eyebrow dnav-pos-phase">${esc(n.pos)}</p>`;
+    const btn = (x, dir) => {
+      const icon = dir === 'prev' ? ICON.back : ICON.next;
+      if (!x) return `<button type="button" class="pg" disabled aria-label="${dir === 'prev' ? 'No previous phase: this is the first' : 'No next phase: this is the last'}">${icon}</button>`;
+      // phases: their short names fit; steps and pieces: arrows, the full name in the tooltip and the pager below
+      const text = isPhase ? `<span class="pg-text">${esc(x.short)}</span>` : '';
+      return `<button type="button" class="pg${isPhase ? ' pg-named' : ''}" data-go="${esc(x.go)}" data-move="side" data-key="nav-top-${dir}" aria-label="${esc(`${x.kind}: ${x.title}`)}" title="${esc(`${x.kind}: ${x.title}`)}">${dir === 'prev' ? icon + text : text + icon}</button>`;
+    };
+    return `<nav class="dnav" aria-label="${isPhase ? 'Phases' : 'Where this is'}">${left}<span class="dnav-pager">${!isPhase && n.pos ? `<span class="dnav-pos">${esc(n.pos)}</span>` : ''}${btn(n.prev, 'prev')}${btn(n.next, 'next')}</span></nav>`;
+  }
+
+  // bottom of every detail: the neighbours with their full names
+  function pagerBottom(sel) {
+    const n = neighbours(sel);
+    if (!n || (!n.prev && !n.next)) return '';
+    const card = (x, dir) => x
+      ? `<button type="button" class="pager-btn pager-${dir}" data-go="${esc(x.go)}" data-move="side" data-key="nav-bot-${dir}" aria-label="${esc(`${x.kind}: ${x.title}`)}">
+          <span class="pager-kind">${dir === 'prev' ? ICON.back : ''}${esc(x.kind)}${dir === 'next' ? ICON.next : ''}</span><span class="pager-title">${esc(x.title)}</span></button>`
+      : '';
+    return `<nav class="pager" aria-label="Previous and next">${card(n.prev, 'prev')}${card(n.next, 'next')}</nav>`;
   }
 
   function factsHtml(sid, e) {
@@ -711,11 +827,9 @@
     if (!s) return '<h2 id="detail-title" tabindex="-1">Unknown step</h2>';
     const e = stState(id);
     const st = stageStatus(id);
-    const ph = phaseById(s.phase);
     const happened = ['done', 'current', 'blocked', 'missing'].includes(st) || (st === 'notneeded' && !s.per_slice);
     const runs = allRuns().filter((r) => r.stage === id).sort((a, b) => Date.parse(a.start || a.end) - Date.parse(b.start || b.end));
-    let h = `<p class="eyebrow">${esc(ph ? ph.title : '')}</p>
-      <h2 id="detail-title" class="detail-title" tabindex="-1">${esc(s.title)}</h2>
+    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1">${esc(s.title)}</h2>
       <div class="meta-row">${chip(st)}${datesText(st, e)}</div>`;
     h += nowBox(id);
     (e.warnings || []).forEach((w) => { h += `<p class="note">${ICON.info}<span>${esc(w)}</span></p>`; });
@@ -1039,8 +1153,7 @@
     if (!p) return '<h2 id="detail-title" tabindex="-1">Unknown phase</h2>';
     const st = p.view;
     const fin = st === 'done' ? phaseFinished(p) : null;
-    let h = `<p class="eyebrow">Phase ${p.index + 1} of ${M.phases.length}</p>
-      <h2 id="detail-title" class="detail-title" tabindex="-1">${esc(p.ph.title)}</h2>
+    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1">${esc(p.ph.title)}</h2>
       <div class="meta-row">${chip(st)}${fin ? `<span class="meta">${esc(fmtDay(fin))}</span>` : ''}</div>`;
     const c = STATE && STATE.current;
     if (c && (p.status === 'current' || p.status === 'blocked')) h += nowBox(c.stage);
@@ -1071,9 +1184,7 @@
     const x = sl[i];
     if (!x) return '<h2 id="detail-title" tabindex="-1">Unknown piece</h2>';
     const st = pieceStatusOf(id);
-    const ph = CAT.phases.find((p) => p.id === 'build');
-    let h = `<p class="eyebrow">${esc(ph ? ph.title : 'Building')} · Piece ${i + 1} of ${sl.length}</p>
-      <h2 id="detail-title" class="detail-title" tabindex="-1" title="${esc('Called ' + x.id + ' in the project files')}">${esc(pieceTitle(x))}</h2>
+    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1" title="${esc('Called ' + x.id + ' in the project files')}">${esc(pieceTitle(x))}</h2>
       <div class="meta-row">${chip(st)}${st === 'done' && pieceFinished(id) ? `<span class="meta">${esc(fmtDay(pieceFinished(id)))}</span>` : ''}</div>`;
     h += nowBox(null, id);
     if (x.outcome) h += section('What it delivers', `<p class="lead">${md(cap(x.outcome))}</p>`);
@@ -1198,7 +1309,10 @@
     }
     if (t.dataset.go) {
       const sel = parseGo(t.dataset.go);
-      if ($('master').contains(t)) openFromList(sel, t.dataset.key || t.dataset.go);
+      if ($('master').contains(t)) { openFromList(sel, t.dataset.key || t.dataset.go); return; }
+      const cur = top();
+      if (cur && !cur.file && cur.sel.type === sel.type && cur.sel.id === sel.id) { scroller().scrollTop = 0; focusTitle(); return; }   // already shown
+      if (t.dataset.move) moveTo(sel, t.dataset.move, t.dataset.key);
       else push({ sel });
     }
   }
@@ -1207,6 +1321,19 @@
     if (e.key === 'Escape') {
       if (stack.length > 1 || (stack.length && !isWide() && viewName() === 'detail')) { e.preventDefault(); back(); return; }
       if (isWide()) { const s = document.querySelector('#steps .is-selected[data-nav], #steps .is-selected [data-nav]'); if (s) s.focus(); }
+      return;
+    }
+    // the phase bar: Left/Right (Home/End) move along the segments, Enter or Space opens one (native button)
+    const seg = e.target.closest && e.target.closest('[data-seg]');
+    if (seg && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const segs = [...seg.closest('.segs').querySelectorAll('[data-seg]')];
+      const i = segs.indexOf(seg);
+      let j = null;
+      if (e.key === 'ArrowRight') j = Math.min(segs.length - 1, i + 1);
+      else if (e.key === 'ArrowLeft') j = Math.max(0, i - 1);
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = segs.length - 1;
+      if (j !== null) { e.preventDefault(); rove(segs[j]); segs[j].focus(); }
       return;
     }
     const nav = e.target.closest && e.target.closest('#steps [data-nav]');

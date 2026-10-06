@@ -143,15 +143,41 @@ code, pre, .mono { font-family: var(--mono); font-size: .88em; }
 .live.ok::before { background: var(--done-node); }
 .live.stale::before { background: var(--wait-node); }
 
-.progress { margin-top: var(--sp-4); }
-.segs { display: flex; gap: var(--sp-1); }
-.seg { flex: 1; height: 4px; border-radius: var(--r-full); background: var(--rail); overflow: hidden; }
+/* the phase bar: six named segments, each a button that opens its phase.
+   Colour = the pipeline's state; ring + underline = the phase the page is showing (never colour alone). */
+.progress { margin: var(--sp-3) calc(-1 * var(--sp-1)) 0; container-type: inline-size; }
+.segs { list-style: none; margin: 0; padding: 0; display: flex; gap: 2px; }
+/* equal widths while there is room; a long name ("Architecture") may take a little more instead of being cut */
+.seg-item { flex: 1 1 0; display: flex; }
+.seg { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 7px var(--sp-1) 1px; border-radius: var(--r-sm); }
+.seg:hover { background: var(--hover); }
+.seg-bar { position: relative; display: block; height: 8px; border-radius: var(--r-full); background: var(--border-strong); overflow: hidden; }
 .seg-fill { display: block; height: 100%; border-radius: inherit; }
 .seg-done .seg-fill { background: var(--done-node); }
 .seg-current .seg-fill { background: var(--accent); }
 .seg-blocked .seg-fill { background: var(--wait-node); }
-.seg-missing { background: var(--warn-soft); }
+.seg-missing .seg-bar { background: var(--warn-soft); }
+.seg-label { padding-bottom: 5px; font-size: var(--fs-xs); line-height: 16px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-decoration: underline 2px transparent; text-underline-offset: 4px; }
+.seg:hover .seg-label { color: var(--text); }
+.seg-current .seg-label { color: var(--accent); font-weight: 650; }
+.seg-blocked .seg-label { color: var(--wait); font-weight: 650; }
+.seg-missing .seg-label { color: var(--warn); }
+/* the phase on screen: a ring around its bar and an underline under its name, in the text colour */
+.seg.is-viewed .seg-bar { overflow: visible; box-shadow: 0 0 0 2px var(--node-bg), 0 0 0 3.5px var(--text-2); }
+.seg.is-viewed .seg-fill { border-radius: var(--r-full); }
+.seg.is-viewed .seg-label { color: var(--text); font-weight: 650; text-decoration-color: var(--text); }
+.seg-current.is-viewed .seg-label { color: var(--accent); }
+.seg-blocked.is-viewed .seg-label { color: var(--wait); }
+.seg:focus-visible { outline-offset: 0; }
+/* very small widths: names may shorten (the tooltip and the label for screen readers keep the full name) */
+@container (max-width: 300px) { .seg-item { min-width: 0; } .seg { min-width: 0; } }
+/* the copy in the narrow detail bar */
+.progress-compact { margin-top: var(--sp-1); }
+.progress-compact .seg { padding-top: 5px; gap: 4px; }
 .status { margin: var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); }
+/* "Phase 5 of 6" in the current phase's blue, so it visibly belongs to the blue segment */
+.status-where { color: var(--accent); font-weight: 650; }
 button.status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; margin-left: -6px; border-radius: var(--r-sm);
   color: var(--wait); font-weight: 600; }
 button.status:hover { background: var(--wait-soft); }
@@ -263,8 +289,10 @@ button.status:hover { background: var(--wait-soft); }
 .foot-note { font-size: var(--fs-meta); color: var(--muted); margin: var(--sp-3) 0 0; }
 
 /* ── detail ── */
-.detail-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--sp-3); min-height: 48px;
+.detail-bar { position: sticky; top: 0; z-index: 2; min-height: 48px;
   padding: var(--sp-2) var(--sp-4) var(--sp-2) calc(var(--sp-4) - 4px); background: var(--surface); border-bottom: 1px solid var(--border); }
+.detail-bar-row { display: flex; align-items: center; gap: var(--sp-3); min-height: 32px; }
+.detail-bar .progress { margin-left: 0; margin-right: calc(-1 * var(--sp-1)); }
 .back { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px 6px 4px; border-radius: var(--r-sm); font-weight: 550;
   font-size: var(--fs-md); color: var(--accent); max-width: 70%; }
 .back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -280,6 +308,38 @@ button.status:hover { background: var(--wait-soft); }
 @media (min-width: 1100px) { .detail-bar { padding-left: calc(var(--sp-8) - 4px); } }
 @media (min-width: 1100px) { .detail-inner { margin-inline: 0; } }
 .detail-empty { padding: var(--sp-10) var(--sp-8); color: var(--muted); }
+
+/* top of a detail: up to the phase (left), previous / next (right) */
+.dnav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-2); }
+.dnav .eyebrow { margin: 0; }
+.crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 8px 3px 4px; margin-left: -4px; border-radius: var(--r-sm);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
+.crumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb .ic { width: 15px; height: 15px; }
+.crumb:hover { background: var(--hover); }
+.crumb:hover span { text-decoration: underline; text-underline-offset: 2px; }
+.dnav-pager { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+.dnav-pos { margin-right: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.pg { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 30px; height: 30px; padding: 0 6px;
+  border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: 550; color: var(--accent-strong); white-space: nowrap; }
+.pg .ic { width: 16px; height: 16px; }
+.pg-named { padding: 0 10px 0 4px; }
+.pg-named:last-child { padding: 0 4px 0 10px; }
+.pg:hover:not(:disabled) { background: var(--surface-2); }
+.pg:disabled { color: var(--faint); border-color: var(--border); cursor: default; }
+
+/* bottom of a detail: the neighbours with their full names */
+.pager { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); margin-top: var(--sp-8); padding-top: var(--sp-5); border-top: 1px solid var(--border); }
+.pager-btn { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-md); }
+.pager-btn:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.pager-next { grid-column: 2; align-items: flex-end; text-align: right; }
+.pager-kind { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); color: var(--muted); }
+.pager-kind .ic { width: 15px; height: 15px; }
+.pager-prev .pager-kind { margin-left: -4px; }
+.pager-next .pager-kind { margin-right: -4px; }
+.pager-title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; color: var(--accent-strong); }
+.pager-btn:hover .pager-title { text-decoration: underline; text-underline-offset: 2px; }
+@media (max-width: 480px) { .pager { grid-template-columns: minmax(0, 1fr); } .pager-next { grid-column: auto; } }
 .detail-title { font-size: var(--fs-xl); line-height: 1.25; font-weight: 700; margin: var(--sp-1) 0 var(--sp-3); letter-spacing: -.005em; }
 .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .meta { font-size: var(--fs-sm); color: var(--muted); }

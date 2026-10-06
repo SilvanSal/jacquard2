@@ -3,8 +3,14 @@
 A small web page that answers four questions about the project: **where is it, what happened, what's next,
 and does anything need me?**
 
-- **Header** — the project, progress by phase, and one short line ("Phase 5 of 6 · Working"; amber
-  "Waiting for your answer" when Claude needs you).
+- **Header** — the project, the phase bar, and one short line ("Phase 5 of 6 · Working", the "Phase 5 of 6" in
+  the same blue as the current segment; amber "Waiting for your answer" when Claude needs you). The phase bar is
+  six thick, named segments (Start · Your idea · Architecture · Plan · Build · Finish — the `short` names in
+  `stages.json`; full name in the tooltip and for screen readers). Colour is the pipeline's state (done · now ·
+  waiting for you · later); a ring and an underline mark the phase on screen. Every segment opens its phase;
+  it is one tab stop, Left/Right/Home/End move along it, Enter opens (`aria-current="page"` = shown,
+  `"step"` = where the pipeline is). On narrow panes the bar also sits in the detail's top bar, so any phase
+  is one click away from every view.
 - **Overview** — one rail with the phases only, each a single row with its own node shape (done · now ·
   waiting for you · next · later — colour is never the only signal). Under the current phase, one focus card:
   what is happening right now (e.g. "Piece 2 of 3 · See what expires soon" with a Check · Research · Build ·
@@ -14,10 +20,15 @@ and does anything need me?**
   words, the options), the work done (which helper ran, how long, its report), the files (by their titles; they
   open in a reader with Back), and "How this step works". Future steps say what will happen and what you will be
   asked. Technical references (step numbers, Q-01, ADR-001, paths) stay in tooltips and "Technical details".
+- **Moving around** — a phase page has Previous / Next phase at the top (short names) and at the bottom (full
+  names). A step or piece page has a link up to its phase ("↑ Phase 4 · Planning the build"), "Step 2 of 3"
+  with previous / next, and the neighbours by name at the bottom; past the first or last step or piece they
+  lead to the neighbouring phase, so Next walks the whole project. These sideways moves replace the current
+  page, so Back / Esc still return to where you came from.
 
 Narrow (the Claude desktop app's browser pane next to the chat): the detail replaces the list, with a Back
-control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: arrow
-keys move through the list, Enter opens, Esc goes back. Light and dark follow the system.
+control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: Up/Down
+move through the list, Left/Right along the phase bar, Enter opens, Esc goes back. Light and dark follow the system.
 
 ## Open it
 
