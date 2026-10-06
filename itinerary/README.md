@@ -1,19 +1,22 @@
 # Itinerary — a live map of the project
 
-A small web page that shows the pipeline as a flowchart and **where this project is right now**:
-finished steps in green, the current one highlighted (amber when it is waiting for you), future ones greyed.
-Click any step:
+A small web page that answers four questions about the project: **where is it, what happened, what's next,
+and does anything need me?**
 
-- **finished / current** — what the step does, what was actually decided there (your answers to the
-  assumption questions, the architecture questions and the Gate-B choice in your own words, the ADRs),
-  which helpers (subagents) ran with start / finish / duration / their final report, the files that
-  changed while each ran, and links to every file the step produced (e.g. `specs/architecture/landscape/*.md`,
-  `slices/*/knowledge.md`, ADRs). Files open in the side panel, rendered.
-- **coming up** — what it will do, what you will be asked to decide, who does the work, what it produces.
+- **Header** — the project, one sentence on what is happening now ("Building piece 2 of 3: See what expires
+  soon"), progress by phase, and a "Claude is waiting for your answer" callout *only* when a question is open.
+- **Overview** — the phases as a vertical list. Finished and future phases fold to one line; the current one is
+  open. One status per row (Done · In progress · Waiting for you · Up next · Later), each with its own icon shape,
+  so colour is never the only signal. The building phase lists each piece by name once ("Pieces: 1 done ·
+  1 in progress · 1 to go").
+- **Detail** (click any step or piece) — what happened, the decisions (the question, what was chosen, your own
+  words, the options), the work done (which helper ran, how long, its report), the files (by their titles; they
+  open in a reader with Back), and "How this step works". Future steps say what will happen and what you will be
+  asked. Technical references (step numbers, Q-01, ADR-001, paths) stay in tooltips and "Technical details".
 
-The "building" phase shows every piece (slice) as a chip — done / being built / waiting — and which helper
-is working right now. Made for the Claude desktop app's browser pane next to the chat, works in any
-browser, light and dark, laptop width and narrower.
+Narrow (the Claude desktop app's browser pane next to the chat): the detail replaces the list, with a Back
+control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: arrow
+keys move through the list, Enter opens, Esc goes back. Light and dark follow the system.
 
 ## Open it
 
@@ -33,8 +36,16 @@ hidden paths (`.env`, `.git/`, `.claude/` …; only `specs/.pipeline-state/` is 
 `python -m http.server 8765` from the project root also works (then run `build-state.py` to refresh), but
 it would also serve `.env` to the local browser — prefer `serve.py`.
 
-Browsers can't open files in Windows Explorer / Finder: each file has **Open raw** and **Copy path**; to
-reveal it on your computer, ask Claude in the chat ("show me specs/architecture/candidates.md").
+**Files on your computer.** Every file row has **Show in folder** (Finder on macOS: the file selected in the file
+manager), **Open** (its usual app) and **Copy path** (the full path); clicking the row reads it in the page. The
+first two go through `serve.py` (`POST /__open {path, action: "reveal" | "open"}`) and are guarded: 127.0.0.1
+only, Host/Origin must be localhost, a random per-run token (handed to the page by `GET /__config`, which other
+sites cannot read) is required, JSON only, the path must resolve to an existing file inside the project folder that
+is not hidden (`.env`, `.git/`, `.claude/` …), and nothing goes through a shell. Add `?editor=code` to the page
+URL to open files in VS Code (`code -g`) instead of the default app. Under a plain static server these two buttons
+are hidden; Copy path still works. Files the pipeline wrote that no stage pattern names (`specs/**`, `reports/**`,
+`PIPELINE_IMPROVEMENT_CRITIQUE/**`) are listed too, under the step that most plausibly made them ("More files"), or
+under "Other project files" at the bottom of the overview.
 
 **Demo:** `python itinerary/serve.py`, then <http://localhost:8765/itinerary/?state=demo/state.json> — a
 made-up project ("Pantry Pal") frozen mid-build (see `demo/README.md`).
@@ -65,8 +76,8 @@ python itinerary/build-state.py --check                           # drift check 
 `validate-state.py`, edit `stages.json` and run `--check`: it fails if a `pipeline/NN-*.md` file, an agent in
 `agents/`, or a ladder label in `validate-state.py` is not covered (or a referenced doc no longer exists).
 
-No build step, no npm. Optional CDN scripts (pinned `marked` + `DOMPurify` from jsdelivr) render markdown
-nicely; offline, files are shown as plain text and everything else works.
+No build step, no npm. Optional CDN scripts (pinned `marked` + `DOMPurify` from jsdelivr, loaded `async` so the
+page never waits for them) render markdown nicely; offline, files are shown as plain text and everything else works.
 
 ## Files
 

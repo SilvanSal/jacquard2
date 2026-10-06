@@ -10,3 +10,6 @@ three technology research files) → specs → milestones → skeleton → slice
 View it: from the repository root run `python itinerary/serve.py` and open
 <http://localhost:8765/itinerary/?state=demo/state.json>. The demo state is evaluated at a fixed clock
 (`demo-clock.txt`) so the "running" agent stays running in screenshots.
+
+File dates come from `file-times.json` (not from git or checkout mtimes, which belong to the pipeline
+repository and would contradict the story), so every helper run lands on the right step.

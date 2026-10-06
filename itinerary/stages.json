@@ -27,7 +27,7 @@
     "stack-researcher":      { "title": "Technology researcher", "does": "Researches the current options for one part of the system (with sources and dates)." },
     "spec-author":           { "title": "Spec writer",           "does": "Writes the detailed requirements, design, test criteria and machine-checkable contracts." },
     "phase-planner":         { "title": "Milestone planner",     "does": "Splits the work into user-visible milestones." },
-    "slice-planner":         { "title": "Slice planner",         "does": "Breaks the chosen milestone into small end-to-end pieces." },
+    "slice-planner":         { "title": "Piece planner",         "does": "Breaks the chosen milestone into small end-to-end pieces." },
     "step-researcher":       { "title": "Step researcher",       "does": "Looks up exactly what the next piece needs (library versions, API details) and writes the to-do list." },
     "coder":                 { "title": "Builder",               "does": "Writes the code, tests first. Also runs throwaway experiments and the first end-to-end skeleton." },
     "code-reviewer":         { "title": "Code reviewer",         "does": "Independently checks the new code for bugs, style and missing tests. Can block." },
@@ -193,7 +193,7 @@
     },
     {
       "id": "slice-plan", "number": "05", "title": "Breaking the work into pieces", "phase": "plan",
-      "summary": "3-8 small end-to-end pieces (slices), each testable; you approve.",
+      "summary": "3-8 small end-to-end pieces, each testable on its own; you approve.",
       "what": "The chosen milestone is broken into 3-8 thin pieces, each delivering something you can see, end to end, and each checkable by automated tests. You approve the list (and can make any piece more or less carefully reviewed).",
       "inputs": ["Milestone plan", "Design", "Skeleton report"],
       "outputs": [{ "glob": "specs/{feature}/slice-plan.md", "label": "The pieces (slice plan)" }],

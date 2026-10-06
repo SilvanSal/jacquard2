@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import json
 import os
 import re
@@ -83,7 +84,12 @@ def clean(v: str | None) -> str | None:
     v = v.strip()
     if v.startswith("_") and v.endswith("_") and len(v) > 1:
         v = v[1:-1].strip()
-    v = v.strip("*").strip()
+    # unwrap **x** / *x* only when the whole value is wrapped ("**Option 1**, because" stays intact)
+    for w in ("**", "*"):
+        if v.startswith(w) and v.endswith(w) and len(v) > 2 * len(w) and w not in v[len(w):-len(w)]:
+            v = v[len(w):-len(w)].strip()
+    if v.count("**") == 1:          # a dangling bold marker left by a split line
+        v = v.replace("**", "").strip()
     if not v or PLACEHOLDER.match(v) or "_____" in v or v.startswith("[") or v.startswith("_["):
         return None
     return v
@@ -119,14 +125,34 @@ def slice_order_key(sid: str):
 # ───────────────────────────── project access ─────────────────────────────
 
 class Project:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, use_git: bool = True, time_overrides: dict | None = None):
         self.root = root
         self.specs = root / "specs"
         self.state_dir = self.specs / ".pipeline-state"
         self.file_first: dict[str, float] = {}
         self.file_last: dict[str, float] = {}
         self.commits: list[dict] = []
-        self._git_index()
+        # pattern -> timestamp; used by the bundled demo, whose git history / mtimes belong to the pipeline repo
+        self.overrides = [(k, parse_ts(v)) for k, v in (time_overrides or {}).items()
+                          if not k.startswith("_") and parse_ts(v)]
+        if use_git:
+            self._git_index()
+
+    def override(self, rel: str) -> float | None:
+        for pat, ts in self.overrides:
+            if fnmatch.fnmatch(rel, pat):
+                return ts
+        return None
+
+    def mtime(self, p: Path) -> float | None:
+        """Modification time (or the demo's recorded time)."""
+        o = self.override(self.rel(p)) if self.overrides else None
+        if o is not None:
+            return o
+        try:
+            return p.stat().st_mtime
+        except OSError:
+            return None
 
     def rel(self, p: Path) -> str:
         try:
@@ -180,24 +206,27 @@ class Project:
     def times(self, p: Path) -> tuple[float | None, float | None]:
         """(first, last) time for a file: git commit times when committed, else mtime."""
         r = self.rel(p)
-        try:
-            mt = p.stat().st_mtime
-        except OSError:
-            mt = None
+        mt = self.mtime(p)
         if r in self.file_first:
             # committed: commit times survive a clone (mtimes do not)
             return self.file_first[r], self.file_last.get(r)
         return mt, mt
 
-    def file_info(self, p: Path, label: str | None = None) -> dict:
+    def file_info(self, p: Path, label: str | None = None, group: str | None = None) -> dict:
         first, last = self.times(p)
         try:
             size = p.stat().st_size
         except OSError:
             size = None
-        d = {"path": self.rel(p), "time": iso(last), "size": size}
+        d = {"path": self.rel(p), "abs": str(p.resolve()), "time": iso(last), "size": size}
         if label:
             d["label"] = label
+        if group:
+            d["group"] = group          # the catalogue output this file belongs to
+        if p.suffix.lower() == ".md":
+            t = first_heading(read(p, 8000))
+            if t:
+                d["title"] = re.sub(r"[*_`]", "", t).strip()[:140]
         return d
 
 
@@ -393,10 +422,11 @@ def parse_constitution(text: str) -> dict:
 # ───────────────────────────── the build ─────────────────────────────
 
 class Builder:
-    def __init__(self, repo: Path, out: Path, catalogue: dict, now: float | None = None):
+    def __init__(self, repo: Path, out: Path, catalogue: dict, now: float | None = None,
+                 time_overrides: dict | None = None):
         self.frozen = now is not None
         self.now = now or time.time()
-        self.p = Project(repo)
+        self.p = Project(repo, use_git=time_overrides is None, time_overrides=time_overrides)
         self.out = out
         self.cat = catalogue
         self.stages = catalogue["stages"]
@@ -431,9 +461,13 @@ class Builder:
             return []
         fdir = self.p.specs / feature
         plan = read(fdir / "slice-plan.md")
-        found = {}
-        for m in re.finditer(r"^###\s+(S\d+[a-z]?)\s*:\s*(.*)$", plan, re.M):
-            found.setdefault(m.group(1), clean(m.group(2)) or "")
+        found, outcome = {}, {}
+        parts = re.split(r"^###\s+(S\d+[a-z]?)\s*:\s*(.*)$", plan, flags=re.M)
+        for i in range(1, len(parts) - 2, 3):
+            found.setdefault(parts[i], clean(parts[i + 1]) or "")
+            o = field(parts[i + 2], "User-visible outcome")
+            if o:
+                outcome.setdefault(parts[i], o)
         sdir = fdir / "slices"
         if sdir.is_dir():
             for d in sdir.iterdir():
@@ -448,7 +482,7 @@ class Builder:
             rv = read(fdir / "slices" / sid / "review.md")
             verdicts = {m.group(1): m.group(2).strip()[:60]
                         for m in re.finditer(r"^##\s*(Code-Reviewer|Security-Reviewer)\s*:\s*(.+)$", rv, re.M)}
-            out.append({"id": sid, "title": found[sid], "done": steps.get("handoff", False),
+            out.append({"id": sid, "title": found[sid], "outcome": outcome.get(sid), "done": steps.get("handoff", False),
                         "steps": steps, "verdicts": verdicts})
         return out
 
@@ -521,7 +555,7 @@ class Builder:
                 checklist.append({"glob": o["glob"].replace("{feature}", feature or "[feature]"),
                                   "label": o["label"], "found": len(hits)})
                 many = "*" in o["glob"]
-                files += [p.file_info(h, f'{o["label"]}: {h.name}' if many else o["label"]) for h in hits[:60]]
+                files += [p.file_info(h, f'{o["label"]}: {h.name}' if many else o["label"], o["label"]) for h in hits[:60]]
             ev[st["id"]] = {"files": files, "checklist": checklist}
 
         def rule_ok(st) -> bool | None:
@@ -610,10 +644,9 @@ class Builder:
             r = p.rel(f)
             if r.startswith("specs/.pipeline-state/"):
                 continue
-            try:
-                cand_times.append((f.stat().st_mtime, r))
-            except OSError:
-                pass
+            mt = p.mtime(f)
+            if mt is not None:
+                cand_times.append((mt, r))
         now = self.now
         out_runs = []
         for r in sorted(runs, key=lambda r: r["start"] or r["end"] or 0):
@@ -622,6 +655,8 @@ class Builder:
             if a == "coder":
                 if (r["marker"] or "") == "walking-skeleton":
                     stage = "skeleton"
+                elif r["slice"]:            # a builder run for a piece is always the build step
+                    stage = "execute"
                 elif arch_time is None or (r["start"] and r["start"] < arch_time):
                     stage = "architecture"
                 else:
@@ -731,6 +766,8 @@ class Builder:
                     entry["status"] = "blocked"
             stages_out[sid] = entry
 
+        other_files = self.place_unlisted(stages_out, feature, slices)
+
         resume_file = p.state_dir / "continue.md"
         return {
             "generated_at": iso(time.time()),
@@ -740,6 +777,8 @@ class Builder:
             "root": self.root_url(),
             "repo_name": p.root.resolve().name,
             "repo_path": str(p.root.resolve()),
+            "project_root": str(p.root.resolve()),
+            "platform": "windows" if sys.platform.startswith("win") else "mac" if sys.platform == "darwin" else "linux",
             "pipeline_path": str(HERE.parent),
             "project": {"name": const.get("name"), "operator_profile": const.get("operator_profile"),
                         "feature": feature, "features": feats},
@@ -753,8 +792,80 @@ class Builder:
             "runs": out_runs,
             "running": [r["id"] for r in running],
             "events": {"file": "specs/.pipeline-state/events.jsonl", "count": getattr(self, "events_count", 0)},
+            "other_files": other_files,
             "warnings": self.warnings,
         }
+
+    # every artifact, not only the ones the catalogue names: files the pipeline wrote that no stage
+    # output pattern matched are attached to the stage that most plausibly made them
+    ARTIFACT_DIRS = ("specs", "reports", "PIPELINE_IMPROVEMENT_CRITIQUE")
+    MAX_UNLISTED = 400
+
+    def place_unlisted(self, stages_out: dict, feature: str | None, slices: list) -> list[dict]:
+        p = self.p
+        claimed = {f["path"] for e in stages_out.values() for f in e["files"]}
+        found = []
+        for top in self.ARTIFACT_DIRS:
+            base = p.root / top
+            if not base.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+                for fn in sorted(filenames):
+                    if fn.startswith(".") or fn.endswith((".tmp", "~")):
+                        continue
+                    h = Path(dirpath) / fn
+                    if p.rel(h) not in claimed:
+                        found.append(h)
+                    if len(found) >= self.MAX_UNLISTED:
+                        break
+        if not found:
+            return []
+        # which stages wrote into which folder, and when each stage was active
+        dir_stages: dict[str, set] = {}
+        for sid, e in stages_out.items():
+            for f in e["files"]:
+                dir_stages.setdefault(f["path"].rsplit("/", 1)[0] if "/" in f["path"] else "", set()).add(sid)
+        windows = {}
+        for sid, e in stages_out.items():
+            a, b = parse_ts(e.get("started")), parse_ts(e.get("finished") or e.get("started"))
+            if a:
+                windows[sid] = (a, max(b or a, a))
+        slice_ids = {s["id"] for s in slices}
+        loop = [s["id"] for s in self.stages if s.get("per_slice")]
+        other = []
+        for h in found:
+            rel = p.rel(h)
+            first = p.times(h)[0]
+            m = re.search(r"/slices/([^/]+)/", rel)
+            sl = m.group(1) if m and m.group(1) in slice_ids else None
+            # nearest folder some stage wrote into; at the top level any stage may have written it
+            parts = rel.split("/")[:-1]
+            cands = None
+            while parts:
+                d = "/".join(parts)
+                if d in dir_stages and d not in ("specs", ""):
+                    cands = set(dir_stages[d])
+                    break
+                parts.pop()
+            if sl:
+                cands = set(loop)
+            if not cands:
+                cands = set(windows)
+            def dist(sid):
+                w = windows.get(sid)
+                if not w or first is None:
+                    return float("inf")
+                return 0.0 if w[0] <= first <= w[1] else min(abs(first - w[0]), abs(first - w[1]))
+            ranked = sorted(cands, key=lambda sid: (dist(sid), -self.order.index(sid)))
+            fi = p.file_info(h, f"More files: {h.name}", "More files")
+            if ranked and (dist(ranked[0]) < float("inf") or len(cands) == 1):
+                if sl:
+                    fi["slice"] = sl
+                stages_out[ranked[0]]["files"].append(fi)
+            else:
+                other.append(fi)
+        return other
 
     def root_url(self) -> str:
         try:
@@ -869,7 +980,7 @@ class Builder:
                 for s in slices:
                     for o in self.by_id[sid].get("outputs", []):
                         for h in p.glob(o["glob"], feature, s["id"]):
-                            fi = p.file_info(h, f"{s['id']} · {o['label']}")
+                            fi = p.file_info(h, f"{s['id']} · {o['label']}", o["label"])
                             fi["slice"] = s["id"]
                             files.append(fi)
                 entry["files"] = files
@@ -904,6 +1015,18 @@ def load_catalogue() -> dict:
     return json.loads(CATALOGUE.read_text(encoding="utf-8"))
 
 
+def demo_times(repo: Path) -> dict | None:
+    """The bundled demo's recorded file times (itinerary/demo/file-times.json), else None."""
+    try:
+        repo.resolve().relative_to(HERE)
+    except ValueError:
+        return None
+    try:
+        return json.loads(read(repo / "file-times.json")) or None
+    except ValueError:
+        return None
+
+
 def demo_clock(repo: Path) -> float | None:
     """The bundled demo is frozen at a fixed time (itinerary/demo/demo-clock.txt) so its running agent stays running."""
     try:
@@ -914,7 +1037,7 @@ def demo_clock(repo: Path) -> float | None:
 
 
 def build(repo: Path, out: Path, clock: float | None = None) -> dict:
-    data = Builder(repo, out, load_catalogue(), clock or demo_clock(repo)).build()
+    data = Builder(repo, out, load_catalogue(), clock or demo_clock(repo), demo_times(repo)).build()
     write_atomic(out, data)
     return data
 
