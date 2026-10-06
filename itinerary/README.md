@@ -30,6 +30,30 @@ Narrow (the Claude desktop app's browser pane next to the chat): the detail repl
 control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: Up/Down
 move through the list, Left/Right along the phase bar, Enter opens, Esc goes back. Light and dark follow the system.
 
+## Themes
+
+Four looks, switchable under the legend ("Look"), remembered per browser; `?theme=linen|card|riso|clean` in the URL
+wins (and `?mode=light|dark` forces a mode). Each has a light and a dark variant that follows the system. Texture
+sits only on the page ground and on chrome (rail, phase bar, card edges), never on the reading surfaces (detail,
+reader, decision cards). Everything is CSS gradients or a tiny inline SVG noise filter: no images, no web fonts.
+
+- **Linen** (default) — undyed linen ground with a fine warp/weft slub; natural-dye colours: indigo for now, madder for
+  "waiting for you", woad green for done, logwood violet for "looks skipped". Finished phases are joined by a plied
+  thread (woven in), what is ahead by a single bare warp thread; phase-bar segments are woven bands with a twill,
+  unwoven ones show bare warp; the focus card is a swatch with a running stitch; on wide screens the list ends in a
+  selvedge with a madder line; titles in a book serif. At night: indigo cloth with weld-yellow thread.
+- **Card** — the punched loom card: manila stock, carbon ink, carbon-copy violet for now, saffron for waiting. The phase
+  and pieces bars are rows of punch positions (punched in colour when done / now, printed and unpunched ahead); the rail
+  is a perforation ahead of the work; the focus card has the card's cut corner; metadata is set in monospace. Dark: carbon.
+- **Riso** — a two-ink risograph print on natural paper: medium blue for now, fluorescent pink for waiting, hunter green
+  for done. Finished bar segments are a halftone screen (they recede), the current one solid ink; titles are printed
+  slightly off register; the focus card carries the second ink as an offset block. Dark: inks on black stock.
+- **Clean** — the original neutral look.
+
+Colours are `light-dark()` token pairs in `style.css` (one block per theme); `theme.js` (loaded in `<head>`, so the first
+paint is already themed) sets `<html data-theme>`. All text tokens are ≥ 4.5:1 and state marks ≥ 3:1 against every
+surface they sit on, in both modes, including the darkest/lightest pixel of the texture.
+
 ## Open it
 
 From the project folder:
@@ -93,7 +117,7 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 ## Files
 
-`index.html` · `app.js` · `style.css` (the page) · `stages.json` (catalogue) · `build-state.py` (state builder,
+`index.html` · `app.js` · `style.css` · `theme.js` (the page) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two
 `settings.json` entries (`SubagentStart`, second `SubagentStop` group), see

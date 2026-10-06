@@ -1,65 +1,112 @@
-/* Itinerary — progress page. Tokens first; everything else uses them. */
+/* Itinerary — progress page. Tokens first; everything else uses them.
+   Every colour is a light-dark() pair, so a theme is written once and follows the system's light / dark.
+   <html data-theme> picks the material (theme.js); data-mode="light|dark" forces one mode (?mode=). */
 :root {
   /* type: one family; the overview uses three sizes only (title, row, meta) */
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --font-title: var(--font);       /* headings; a theme may give them their own voice */
+  --font-meta: var(--font);        /* short metadata (dates, "Done", "Phase 5 of 6") */
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-base: 15px; --fs-lg: 17px; --fs-xl: 21px; --fs-2xl: 25px;
   --fs-title: 22px; --fs-row: var(--fs-base); --fs-meta: var(--fs-sm);
   /* spacing (4-pt scale) */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
   /* radius */
   --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-full: 999px;
-  /* neutral palette */
-  --bg: #f6f7f9; --surface: #ffffff; --surface-2: #eff1f4; --hover: rgba(20, 30, 50, .055);
-  --text: #15171c; --text-2: #3d424b; --muted: #5f6570; --faint: #8a909a;
-  --border: #e1e4e9; --border-strong: #cbd0d7;
+  /* material hook (Clean has none): a texture layer behind the page (never above text) and how strongly it shows */
+  --tex-page: none; --tex-opacity: 0;
+  --node-bg: var(--bg);            /* what sits behind a node (hides the rail inside hollow nodes) */
+  color-scheme: light dark;
+}
+:root[data-mode="light"] { color-scheme: light; }
+:root[data-mode="dark"] { color-scheme: dark; }
+
+/* ── Clean: neutral greys, one blue ── */
+:root, :root[data-theme="clean"] {
+  --bg: light-dark(#f6f7f9, #111317); --surface: light-dark(#ffffff, #1a1c21); --surface-2: light-dark(#eff1f4, #22252b);
+  --hover: light-dark(rgba(20, 30, 50, .055), rgba(255, 255, 255, .055));
+  --text: light-dark(#15171c, #eceef2); --text-2: light-dark(#3d424b, #c4c8cf); --muted: light-dark(#5f6570, #9ba1ab); --faint: light-dark(#878d97, #737984);
+  --border: light-dark(#e1e4e9, #2a2d34); --border-strong: light-dark(#cbd0d7, #3a3e46);
   /* one accent — used only for "current" and "up next" */
-  --accent: #2c55c9; --accent-strong: #1f43a8; --accent-soft: #e7edfb;
+  --accent: light-dark(#2c55c9, #87a6ff); --accent-strong: light-dark(#1f43a8, #aac0ff); --accent-soft: light-dark(#e7edfb, #1b2440);
   /* status, restrained: finished work is a calm, muted green that recedes */
-  --done: #1d7a47; --done-soft: #e3f3ea; --done-node: #4f8f6b;
-  --wait: #9a5300; --wait-solid: #d48400; --wait-node: #c27800; --wait-soft: #fff5e5; --wait-border: #f0d29d;
-  --warn: #b13f17; --warn-soft: #fcebe4;
-  --later: #858b95;
+  --done: light-dark(#1d7a47, #4fc285); --done-soft: light-dark(#e3f3ea, #142a1e); --done-node: light-dark(#4f8f6b, #4e9a72);
+  --wait: light-dark(#9a5300, #f3b551); --wait-solid: light-dark(#d48400, #e9a234); --wait-node: light-dark(#c27800, #e9a234);
+  --wait-soft: light-dark(#fff5e5, #2b2111); --wait-border: light-dark(#f0d29d, #5b4420);
+  --warn: light-dark(#b13f17, #f08b60); --warn-soft: light-dark(#fcebe4, #321d15);
+  --later: light-dark(#858b95, #6f7580);
   /* the rail */
-  --rail: #dcdfe4; --rail-done: #a8c9b6;
-  --node-bg: var(--bg);              /* what sits behind a node (hides the rail inside hollow nodes) */
-  --on-solid: #ffffff;
-  --focus: #2c55c9;
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05);
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 16px -6px rgba(16, 24, 40, .08);
-  color-scheme: light;
+  --rail: light-dark(#dcdfe4, #2c3037); --rail-done: light-dark(#a8c9b6, #2e5240);
+  --on-solid: light-dark(#ffffff, #111317);
+  --focus: var(--accent);
+  --shadow-sm: 0 1px 2px light-dark(rgba(16, 24, 40, .05), transparent);
+  --shadow-card: 0 1px 2px light-dark(rgba(16, 24, 40, .04), transparent), 0 6px 16px -6px light-dark(rgba(16, 24, 40, .08), transparent);
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #111317; --surface: #1a1c21; --surface-2: #22252b; --hover: rgba(255, 255, 255, .055);
-    --text: #eceef2; --text-2: #c4c8cf; --muted: #9ba1ab; --faint: #737984;
-    --border: #2a2d34; --border-strong: #3a3e46;
-    --accent: #87a6ff; --accent-strong: #aac0ff; --accent-soft: #1b2440;
-    --done: #4fc285; --done-soft: #142a1e; --done-node: #4e9a72;
-    --wait: #f3b551; --wait-solid: #e9a234; --wait-node: #e9a234; --wait-soft: #2b2111; --wait-border: #5b4420;
-    --warn: #f08b60; --warn-soft: #321d15;
-    --later: #6f7580;
-    --rail: #2c3037; --rail-done: #2e5240;
-    --on-solid: #111317;
-    --focus: #87a6ff;
-    --shadow-sm: none; --shadow-card: none;
-    color-scheme: dark;
-  }
+
+/* ── Linen: undyed linen, indigo, madder, woad green. At night: indigo cloth, weld-yellow thread ── */
+:root[data-theme="linen"] {
+  --bg: light-dark(#f1ebdf, #10172a); --surface: light-dark(#fbf8f1, #151d33); --surface-2: light-dark(#ebe4d5, #1d2740);
+  --hover: light-dark(rgba(70, 50, 20, .06), rgba(236, 226, 206, .06));
+  --text: light-dark(#1e1b16, #eee7d9); --text-2: light-dark(#3d372e, #d0c8b7); --muted: light-dark(#5f574b, #a59e8e); --faint: light-dark(#7a7164, #7f7c78);
+  --border: light-dark(#e0d7c5, #24304a); --border-strong: light-dark(#cbbda3, #36435f);
+  --accent: light-dark(#2e4d8f, #e9c462); --accent-strong: light-dark(#213a72, #f3d68a); --accent-soft: light-dark(#e2e6ee, #262a33);
+  --done: light-dark(#3d6634, #a3c592); --done-soft: light-dark(#e4e8d5, #1b2a29); --done-node: light-dark(#64824f, #86a978);
+  --wait: light-dark(#a1321c, #f4957f); --wait-solid: light-dark(#b5432a, #e97a62); --wait-node: light-dark(#b5432a, #e97a62);
+  --wait-soft: light-dark(#f8e7df, #2d1d27); --wait-border: light-dark(#e6bfae, #5d3638);
+  --warn: light-dark(#6b3d8c, #c6a8f0); --warn-soft: light-dark(#efe6f4, #251e3a);
+  --later: light-dark(#7a7164, #7f7c78);
+  --rail: light-dark(#d3c8b2, #2b3651); --rail-done: light-dark(#a7b691, #47613f);
+  --on-solid: light-dark(#fbf8f1, #10172a);
+  --focus: var(--accent);
+  --shadow-sm: 0 1px 2px light-dark(rgba(60, 40, 10, .05), transparent);
+  --shadow-card: 0 1px 2px light-dark(rgba(60, 40, 10, .05), transparent), 0 6px 16px -6px light-dark(rgba(60, 40, 10, .10), transparent);
+  /* materials */
+  --font-title: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --thread: light-dark(rgba(110, 90, 55, .16), rgba(220, 205, 170, .10));   /* bare warp threads */
+  --stitch: light-dark(#c2b293, #46557a);                                    /* the swatch's running stitch */
+  --selvedge-a: light-dark(#ddd2bd, #1c2640); --selvedge-b: light-dark(#cbbda3, #2a3554); --selvedge-id: light-dark(#b5432a, #e97a62);
 }
-:root[data-theme="dark"] {
-  --bg: #111317; --surface: #1a1c21; --surface-2: #22252b; --hover: rgba(255, 255, 255, .055);
-  --text: #eceef2; --text-2: #c4c8cf; --muted: #9ba1ab; --faint: #737984;
-  --border: #2a2d34; --border-strong: #3a3e46;
-  --accent: #87a6ff; --accent-strong: #aac0ff; --accent-soft: #1b2440;
-  --done: #4fc285; --done-soft: #142a1e; --done-node: #4e9a72;
-  --wait: #f3b551; --wait-solid: #e9a234; --wait-node: #e9a234; --wait-soft: #2b2111; --wait-border: #5b4420;
-  --warn: #f08b60; --warn-soft: #321d15;
-  --later: #6f7580;
-  --rail: #2c3037; --rail-done: #2e5240;
-  --on-solid: #111317;
-  --focus: #87a6ff;
+
+/* ── Card: a punched loom card — manila stock, carbon ink, carbon-copy violet, saffron flags ── */
+:root[data-theme="card"] {
+  --bg: light-dark(#eee5cf, #1a1813); --surface: light-dark(#fbf7ec, #222019); --surface-2: light-dark(#e7dec6, #2c2921);
+  --hover: light-dark(rgba(70, 55, 20, .06), rgba(239, 230, 209, .06));
+  --text: light-dark(#1b1915, #efe6d1); --text-2: light-dark(#3a352c, #d2c9b4); --muted: light-dark(#5a5244, #a89f8a); --faint: light-dark(#776d5b, #80786a);
+  --border: light-dark(#dacdb0, #312d24); --border-strong: light-dark(#c3b38f, #463f32);
+  --accent: light-dark(#3d3fa0, #b1b3ff); --accent-strong: light-dark(#2e3085, #cacbff); --accent-soft: light-dark(#e3e0ec, #262539);
+  --done: light-dark(#3a6648, #96c6a2); --done-soft: light-dark(#e0e7d4, #1b2a20); --done-node: light-dark(#5a7d62, #74a382);
+  --wait: light-dark(#7d4e00, #f3bd45); --wait-solid: light-dark(#b07200, #e6a823); --wait-node: light-dark(#a86c00, #e6a823);
+  --wait-soft: light-dark(#f7eac6, #2e2512); --wait-border: light-dark(#e0c277, #5f4b1d);
+  --warn: light-dark(#ad321a, #ff9575); --warn-soft: light-dark(#f5dfd4, #36201a);
+  --later: light-dark(#776d5b, #80786a);
+  --rail: light-dark(#bfae89, #4a4335); --rail-done: light-dark(#7d977f, #4f705a);
+  --on-solid: light-dark(#fbf7ec, #1a1813);
+  --focus: var(--accent);
   --shadow-sm: none; --shadow-card: none;
-  color-scheme: dark;
+  /* materials */
+  --font-meta: var(--mono);
+  --slot: light-dark(rgba(110, 90, 50, .30), rgba(239, 230, 209, .16));    /* an unpunched position on the card */
+}
+
+/* ── Riso: a two-ink print on natural paper — medium blue, fluorescent pink, hunter green ── */
+:root[data-theme="riso"] {
+  --bg: light-dark(#f4f0e6, #161519); --surface: light-dark(#fbf9f3, #1e1d22); --surface-2: light-dark(#ece6d8, #28272d);
+  --hover: light-dark(rgba(30, 30, 60, .06), rgba(255, 255, 255, .06));
+  --text: light-dark(#1a1a1f, #f1ede4); --text-2: light-dark(#36363e, #d4d0c7); --muted: light-dark(#57565f, #a9a5a0); --faint: light-dark(#72707a, #7d7a81);
+  --border: light-dark(#e0d9ca, #2c2b31); --border-strong: light-dark(#c8bfad, #403f47);
+  --accent: light-dark(#3255a4, #62a8e5); --accent-strong: light-dark(#24407f, #8fc2ef); --accent-soft: light-dark(#e1e6f2, #18263a);
+  --done: light-dark(#2f6352, #62d0a0); --done-soft: light-dark(#e0ebe4, #13281f); --done-node: light-dark(#407060, #3fae7c);
+  --wait: light-dark(#b0206f, #ff74c2); --wait-solid: light-dark(#d02c89, #ff48b0); --wait-node: light-dark(#c4247f, #ff48b0);
+  --wait-soft: light-dark(#fbe3ee, #2f1626); --wait-border: light-dark(#eeb1d0, #6b2953);
+  --warn: light-dark(#a8262f, #ff7d70); --warn-soft: light-dark(#f8e0df, #34191b);
+  --later: light-dark(#72707a, #7d7a81);
+  --rail: light-dark(#d3cbb9, #34333a); --rail-done: light-dark(#8fb2a3, #2f6b52);
+  --on-solid: light-dark(#fbf9f3, #161519);
+  --focus: var(--accent);
+  --shadow-sm: none; --shadow-card: none;
+  /* materials */
+  --plate: light-dark(rgba(255, 72, 176, .34), rgba(255, 72, 176, .5));     /* the second ink, slightly off register */
+  --plate-2: light-dark(rgba(50, 85, 164, .3), rgba(98, 168, 229, .45));    /* the other ink (under a pink card) */
 }
 
 /* ── base ── */
@@ -136,7 +183,7 @@ code, pre, .mono { font-family: var(--mono); font-size: .88em; }
 @media (min-width: 640px) { .hero { padding: var(--sp-6) var(--sp-6) 0; } }
 .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-1) var(--sp-4); flex-wrap: wrap; }
 .hero-name { min-width: 0; }
-.hero h1 { font-size: var(--fs-title); line-height: 1.25; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+.hero h1 { font-family: var(--font-title); font-size: var(--fs-title); line-height: 1.25; font-weight: 700; letter-spacing: -.01em; margin: 0; }
 .hero-feature { margin: 2px 0 0; color: var(--muted); font-size: var(--fs-meta); }
 .live { display: inline-flex; align-items: center; gap: 6px; padding-top: 5px; font-size: var(--fs-meta); color: var(--muted); }
 .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--later); }
@@ -340,7 +387,7 @@ button.status:hover { background: var(--wait-soft); }
 .pager-title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; color: var(--accent-strong); }
 .pager-btn:hover .pager-title { text-decoration: underline; text-underline-offset: 2px; }
 @media (max-width: 480px) { .pager { grid-template-columns: minmax(0, 1fr); } .pager-next { grid-column: auto; } }
-.detail-title { font-size: var(--fs-xl); line-height: 1.25; font-weight: 700; margin: var(--sp-1) 0 var(--sp-3); letter-spacing: -.005em; }
+.detail-title { font-family: var(--font-title); font-size: var(--fs-xl); line-height: 1.25; font-weight: 700; margin: var(--sp-1) 0 var(--sp-3); letter-spacing: -.005em; }
 .meta-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .meta { font-size: var(--fs-sm); color: var(--muted); }
 .tech-id { font-family: var(--mono); font-size: var(--fs-xs); color: var(--faint); }
@@ -497,6 +544,7 @@ summary.run-head:hover .run-toggle-text { text-decoration: underline; text-under
 .reader-hint { font-size: var(--fs-sm); color: var(--muted); margin: var(--sp-2) 0 0; }
 #reader-body { margin-top: var(--sp-6); padding-top: var(--sp-5); border-top: 1px solid var(--border); }
 .md { font-size: var(--fs-base); line-height: 1.6; overflow-wrap: anywhere; }
+.md h1, .md h2 { font-family: var(--font-title); }
 .md h1 { font-size: var(--fs-xl); margin: var(--sp-6) 0 var(--sp-2); }
 .md h2 { font-size: var(--fs-lg); margin: var(--sp-6) 0 var(--sp-2); }
 .md h3, .md h4 { font-size: var(--fs-base); margin: var(--sp-5) 0 var(--sp-1); }
@@ -513,6 +561,122 @@ summary.run-head:hover .run-toggle-text { text-decoration: underline; text-under
 .md th, .md td { border: 1px solid var(--border); padding: 6px 9px; vertical-align: top; text-align: left; }
 .md th { background: var(--surface-2); font-weight: 600; }
 pre.raw { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface-2); padding: var(--sp-3); border-radius: var(--r-sm); font-size: var(--fs-sm); margin: 0; }
+
+/* ── the look switcher (footer) ── */
+.looks { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: var(--sp-4) 0 0; font-size: var(--fs-meta); }
+.looks-label { margin-right: var(--sp-1); color: var(--muted); }
+.look { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 5px; border-radius: var(--r-full); color: var(--muted); }
+.look:hover { background: var(--hover); color: var(--text); }
+.look[aria-pressed="true"] { background: var(--surface-2); color: var(--text); font-weight: 600; }
+.look-sw { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
+.look[data-look="linen"] .look-sw { background: linear-gradient(135deg, #f1ebdf 0 50%, #2e4d8f 50%); }
+.look[data-look="card"] .look-sw { background: linear-gradient(135deg, #eee5cf 0 50%, #d08a00 50%); }
+.look[data-look="riso"] .look-sw { background: linear-gradient(135deg, #ff48b0 0 50%, #3255a4 50%); }
+.look[data-look="clean"] .look-sw { background: linear-gradient(135deg, #ffffff 0 50%, #2c55c9 50%); }
+
+/* ══ Materials ══
+   Rules for all three: texture lives on the page ground and on chrome (rail, phase bar, card edges), never
+   on the reading surfaces (detail pane, reader, decision cards); every texture is a CSS gradient or a tiny
+   inline SVG; colours come from the tokens above, so light and dark need no second copy. */
+
+/* the page texture: one fixed layer behind everything (z-index -1 keeps it under the text) */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: var(--tex-page); opacity: var(--tex-opacity); }
+
+/* ── Linen ──
+   ground: linen — two layers of slubby noise, one along the warp, one along the weft.
+   rail: finished phases are a plied thread (woven in); what is still ahead is a single bare warp thread.
+   phase bar: unwoven segments show bare warp threads; done / now are woven bands with a fine twill.
+   focus card: a swatch with a running stitch. Wide screens: the list ends in a selvedge with a madder line. */
+:root[data-theme="linen"] {
+  --tex-page: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='l' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.014 .85' numOctaves='2' seed='2' stitchTiles='stitch' result='w'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85 .014' numOctaves='2' seed='5' stitchTiles='stitch'/%3E%3CfeComposite in2='w' operator='arithmetic' k2='.5' k3='.5'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .38 0 0 0 0 .27 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='0 0 0 .3 .6 .6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23l)'/%3E%3C/svg%3E");
+  --tex-opacity: .18;
+  --twill: light-dark(rgba(255, 255, 255, .2), rgba(16, 23, 42, .22));
+}
+[data-theme="linen"] .hero h1, [data-theme="linen"] .detail-title { font-weight: 600; letter-spacing: 0; }
+[data-theme="linen"] .phase::before, [data-theme="linen"] .phase::after { left: 11.5px; width: 1px; }
+[data-theme="linen"] .phase-done::before, [data-theme="linen"] .phase-done::after, [data-theme="linen"] .phase-current::before,
+[data-theme="linen"] .phase-blocked::before, [data-theme="linen"] .phase-missing::before, [data-theme="linen"] .phase-missing::after {
+  left: 10.5px; width: 3px; border-radius: 2px;
+  background: repeating-linear-gradient(-60deg, var(--rail-done) 0 1.7px, color-mix(in srgb, var(--rail-done) 55%, var(--done-node)) 1.7px 3.4px); }
+[data-theme="linen"] .ms::before { top: 9.5px; height: 1px; }
+[data-theme="linen"] .ms-done::before, [data-theme="linen"] .ms-current::before, [data-theme="linen"] .ms-blocked::before, [data-theme="linen"] .ms-skipped::before {
+  top: 8.5px; height: 3px; border-radius: 2px;
+  background: repeating-linear-gradient(-30deg, var(--rail-done) 0 1.7px, color-mix(in srgb, var(--rail-done) 55%, var(--done-node)) 1.7px 3.4px); }
+[data-theme="linen"] .seg-bar { height: 9px; border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--thread) 0 1px, transparent 1px 3px), var(--surface-2); }
+[data-theme="linen"] .seg-fill, [data-theme="linen"] .seg.is-viewed .seg-fill { border-radius: 2px; }
+[data-theme="linen"] .seg-done .seg-fill, [data-theme="linen"] .seg-current .seg-fill, [data-theme="linen"] .seg-blocked .seg-fill,
+[data-theme="linen"] .tseg-done::before, [data-theme="linen"] .tseg-current::before, [data-theme="linen"] .tseg-blocked::before {
+  background-image: repeating-linear-gradient(-45deg, var(--twill) 0 1.5px, transparent 1.5px 3px); }
+[data-theme="linen"] .tseg::before { border-radius: 1px; }
+[data-theme="linen"] .tseg:not(.tseg-done):not(.tseg-current):not(.tseg-blocked):not(.tseg-missing)::before {
+  background: repeating-linear-gradient(90deg, var(--thread) 0 1px, transparent 1px 3px), var(--surface-2); }
+[data-theme="linen"] .focus { border-radius: 8px; }
+[data-theme="linen"] .focus::before { content: ""; position: absolute; inset: 5px; border: 1.5px dashed var(--stitch); border-radius: 4px; pointer-events: none; }
+[data-theme="linen"] .focus.is-waiting::before { border-color: var(--wait-border); }
+[data-theme="linen"] .focus-main::after { border-radius: 8px; }
+@media (min-width: 1100px) {
+  [data-theme="linen"] .master { border-right: 0;
+    background: linear-gradient(var(--selvedge-id), var(--selvedge-id)) right 2px top 0 / 1px 100% no-repeat,
+      repeating-linear-gradient(0deg, var(--selvedge-a) 0 1px, var(--selvedge-b) 1px 2px) right top / 5px 100% no-repeat; }
+}
+
+/* ── Card ──
+   ground: manila card stock with a fine fibre grain; metadata is typed in the keypunch's monospace.
+   phase bar and pieces bar: a row of punch positions — done / now are punched in their colour, the rest are
+   printed and still unpunched. rail: solid where woven, a perforation ahead. focus card: the card itself, with
+   its cut corner. Wide screens: the list and the detail are separated by a perforation. */
+:root[data-theme="card"] {
+  --tex-page: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .36 0 0 0 0 .25 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='0 0 0 .3 .6 .6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  --tex-opacity: .15;
+}
+[data-theme="card"] .hero h1, [data-theme="card"] .detail-title { letter-spacing: -.015em; }
+[data-theme="card"] .phase::before, [data-theme="card"] .phase::after {
+  background: repeating-linear-gradient(180deg, var(--rail) 0 3px, transparent 3px 6px); }
+[data-theme="card"] .phase-done::before, [data-theme="card"] .phase-done::after, [data-theme="card"] .phase-current::before,
+[data-theme="card"] .phase-blocked::before, [data-theme="card"] .phase-missing::before, [data-theme="card"] .phase-missing::after { background: var(--rail-done); }
+[data-theme="card"] .ms::before { background: repeating-linear-gradient(90deg, var(--rail) 0 3px, transparent 3px 6px); }
+[data-theme="card"] .ms-done::before, [data-theme="card"] .ms-current::before, [data-theme="card"] .ms-blocked::before, [data-theme="card"] .ms-skipped::before { background: var(--rail-done); }
+[data-theme="card"] .seg-bar { height: 10px; border-radius: 1px; background: repeating-linear-gradient(90deg, var(--slot) 0 4px, transparent 4px 7px); }
+[data-theme="card"] .seg-fill, [data-theme="card"] .seg.is-viewed .seg-fill, [data-theme="card"] .tseg::before { border-radius: 0;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 7px); mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 7px); }
+[data-theme="card"] .seg-missing .seg-bar { background: repeating-linear-gradient(90deg, var(--warn-soft) 0 4px, transparent 4px 7px); }
+[data-theme="card"] .tseg::before { height: 8px; }
+[data-theme="card"] .tseg:not(.tseg-done):not(.tseg-current):not(.tseg-blocked):not(.tseg-missing)::before { background: var(--slot); }
+[data-theme="card"] .focus { isolation: isolate; border: 0; border-radius: 3px; background: none; --card-fill: var(--surface); }
+[data-theme="card"] .focus.is-waiting { --card-fill: var(--wait-soft); }
+[data-theme="card"] .focus::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(135deg, transparent 0 14px, var(--card-fill) 14px);
+  filter: drop-shadow(1px 0 0 var(--border-strong)) drop-shadow(-1px 0 0 var(--border-strong)) drop-shadow(0 1px 0 var(--border-strong)) drop-shadow(0 -1px 0 var(--border-strong)); }
+[data-theme="card"] .focus-main::after { border-radius: 3px; }
+[data-theme="card"] :is(.prow-meta, .status, .eyebrow, .dnav-pos, .file-meta, .run-dur, .mini-st, .focus-kicker, .decision-kind) {
+  font-family: var(--font-meta); font-size: .9em; letter-spacing: -.03em; }
+@media (min-width: 1100px) {
+  [data-theme="card"] .master { border-right: 2px dashed var(--border-strong); }
+}
+
+/* ── Riso ──
+   ground: uncoated paper with a visible grain. Two inks: the title is printed twice, the second plate a hair off
+   register; the focus card carries the second plate as an offset block. phase bar: finished segments are a
+   halftone screen (they recede), the current one is solid ink. rail: solid ink where done, a dotted screen ahead. */
+:root[data-theme="riso"] {
+  --tex-page: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n' x='0' y='0'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.62' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .3 0 0 0 0 .34 1 0 0 0 0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='0 0 0 .3 .6 .6'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+  --tex-opacity: .2;
+}
+[data-theme="riso"] .hero h1, [data-theme="riso"] .detail-title { font-weight: 800; letter-spacing: -.02em; text-shadow: 1.5px 1px 0 var(--plate); }
+[data-theme="riso"] .phase::before, [data-theme="riso"] .phase::after {
+  background: radial-gradient(circle, var(--border-strong) 0 .9px, transparent 1.2px) center top / 2px 4px repeat-y; }
+[data-theme="riso"] .phase-done::before, [data-theme="riso"] .phase-done::after, [data-theme="riso"] .phase-current::before,
+[data-theme="riso"] .phase-blocked::before, [data-theme="riso"] .phase-missing::before, [data-theme="riso"] .phase-missing::after { background: var(--rail-done); }
+[data-theme="riso"] .seg-bar { border-radius: 2px; background: var(--surface-2); }
+[data-theme="riso"] .seg-fill, [data-theme="riso"] .seg.is-viewed .seg-fill { border-radius: 2px; }
+[data-theme="riso"] .seg-done .seg-fill, [data-theme="riso"] .tseg-done::before {
+  background: radial-gradient(circle, var(--done-node) 0 1px, transparent 1.3px) 0 0 / 3px 3px, color-mix(in srgb, var(--done-node) 45%, transparent); }
+[data-theme="riso"] .tseg::before { border-radius: 1px; }
+[data-theme="riso"] .focus { border: 1.5px solid var(--text); border-radius: 4px; box-shadow: 5px 5px 0 var(--plate); }
+[data-theme="riso"] .focus.is-waiting { border-color: var(--wait); box-shadow: 5px 5px 0 var(--plate-2); }
+[data-theme="riso"] .focus-main::after { border-radius: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
