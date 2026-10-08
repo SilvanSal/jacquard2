@@ -265,7 +265,8 @@
     if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Geist"').then(() => { graphKey = null; renderGraph(); }, () => {});
     await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase');
-    if (qs || qp || qph) {
+    if ((qs || qph) && !qp && graphMode()) pendingMapOpen = qs ? { type: 'stage', id: qs } : { type: 'phase', id: qph };
+    else if (qs || qp || qph) {
       stack = [{ sel: qs ? { type: 'stage', id: qs } : qp ? { type: 'piece', id: qp } : { type: 'phase', id: qph } }];
       autoSel = false;
       history.replaceState({ d: 1, pushed: false }, '');
@@ -414,11 +415,14 @@
   }
 
   // ───────── graph view (graph.js draws; this hands it the data and the actions) ─────────
+  let pendingMapOpen = null;   // a ?phase= / ?stage= link into the graph: opened on the map once it is drawn
   function renderGraph() {
-    if (!graphMode()) return;
+    if (!graphMode() || !M) return;      // not before the view model exists (statuses would be wrong, and cached)
     if (!GRAPH) GRAPH = window.ItineraryGraph.create($('graph'), graphApi);
-    const key = stateKey + '|' + (CAT ? CAT.version : '');
+    // (redrawn at most every 10 min while nothing changes, so a long wait trembles harder as it goes on)
+    const key = stateKey + '|' + (CAT ? CAT.version : '') + '|' + Math.floor(Date.now() / 600000);
     if (key !== graphKey) { graphKey = key; GRAPH.render(); }
+    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => (o.type === 'phase' ? GRAPH.openPhase(o.id) : GRAPH.openStep(o.id))); }
     const t = viewedSel();
     GRAPH.select(viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null);
   }
@@ -434,6 +438,42 @@
   };
   const nodeName = (n) => n.kind === 'folder' ? n.path.replace(/\/$/, '').split('/').pop() + '/' : n.path.split('/').pop();
   const artWhat = (n) => (n.piece ? n.labels[0] : stripParen((n.labels || [])[0] || '')) + (n.labels && n.labels.length > 1 && !n.piece ? ` (+${n.labels.length - 1} more)` : '');
+  /* The map's motion vocabulary needs to know what deserves attention (only real problems tremble):
+   *   wait  — Claude waits for you: 0.18 under 30 min, rising to 0.55 at 3 h and 1 after a day (from waiting_since)
+   *   block — the review of the piece being built blocked (a reviewer's verdict "block")
+   *   stuck — a helper still running after max(3 × its kind's median run, 15 min), or 45 min with no history
+   *   skip  — a step that looks skipped (a later step has results, this one none)
+   * One per step (the most urgent); `score` orders them (the map lets only the top two tremble). */
+  function stageAlerts() {
+    const out = {};
+    if (!STATE || !M || !CAT) return out;
+    const now = nowMs();
+    const put = (sid, a) => { if (!out[sid] || out[sid].score < a.score) out[sid] = a; };
+    const c = STATE.current;
+    if (c && c.stage && waitingNow()) {
+      const since = Date.parse(c.waiting_since || '');
+      const ms = isNaN(since) ? 0 : Math.max(0, now - since);
+      const h = ms / 3600000;
+      const level = h < 0.5 ? 0.18 : h < 3 ? 0.18 + 0.37 * (h - 0.5) / 2.5 : h < 24 ? 0.55 + 0.45 * (h - 3) / 21 : 1;
+      put(c.stage, { kind: 'wait', level, score: 2 + level, text: ms >= 60000 ? `Waiting for you for ${fmtDur(ms)}` : 'Waiting for you' });
+    }
+    const runs = allRuns();
+    const cur = M.curSlice;
+    const blocked = (v) => /^block/i.test(String(v || ''));
+    if (cur && !cur.done && (Object.values(cur.verdicts || {}).some(blocked) || runs.some((r) => r.stage === 'review' && r.slice === cur.id && blocked(r.outcome)))) {
+      put('review', { kind: 'block', level: 0.7, score: 3, text: `Review blocked (${pieceName(cur.id)})` });
+    }
+    runs.filter((r) => r.status === 'running' && r.start).forEach((r) => {
+      const el = now - Date.parse(r.start);
+      const durs = runs.filter((x) => x.agent === r.agent && x.status === 'done' && x.start && x.end).map((x) => Date.parse(x.end) - Date.parse(x.start)).sort((a, b) => a - b);
+      const med = durs.length ? durs[Math.floor((durs.length - 1) / 2)] : null;
+      const limit = med ? Math.max(3 * med, 15 * 60000) : 45 * 60000;
+      if (el > limit && r.stage) put(r.stage, { kind: 'stuck', level: Math.min(1, 0.45 + 0.35 * (el / limit - 1)), score: 2.5,
+        text: `${agentTitle(r.agent)} running unusually long (${fmtDur(el)}${med ? `; usually ${fmtDur(med)}` : ''})` });
+    });
+    CAT.stages.forEach((s) => { if (stageStatus(s.id) === 'missing') put(s.id, { kind: 'skip', level: 0.4, score: 1, text: 'Looks skipped: a later step has results, this one has none' }); });
+    return out;
+  }
   const graphStatus = (n) => {
     const s = STATUS[n.status] || n.status;
     if (n.frac != null && n.frac > 0 && n.frac < 1 && slices().length) {
@@ -455,6 +495,8 @@
       status: (id) => (STATE ? stageStatus(id) : 'later'),
       stageFiles: (id) => stState(id).files || [],
       decisions: (id) => stState(id).decisions || [],
+      alerts: stageAlerts(),
+      running: (id) => allRuns().filter((r) => r.status === 'running' && r.stage === id).length,
     }),
     phaseStatus: (id) => { const p = M && M.phases.find((x) => x.ph.id === id); return p ? markKey(p.view) : 'later'; },
     currentStage: () => STATE && STATE.current && STATE.current.stage,
@@ -495,7 +537,11 @@
         <p class="g-pop-path mono" title="${esc(abs)}">${esc(n.path)}</p><div class="g-pop-acts">${acts}</div>`;
     },
     cellHtml: (sid) => cellCard(sid),
+    phaseCellHtml: (id, stepsHtml) => phaseCellCard(id, stepsHtml),
+    statusText: (n) => graphStatus(n),
     openStage: (sid, section) => openGraphDetail({ type: 'stage', id: sid }, (section ? 'g:' : 's:') + sid, section),
+    openPhase: (id) => openGraphDetail({ type: 'phase', id }, null),
+    phaseReturn: (id) => document.querySelector(`#hero [data-go="phase:${CSS.escape(id)}"]`),
     openPiece: (id) => openGraphDetail({ type: 'piece', id }, null),
     readFile: (n) => {
       const f = fileInfo(n.path);
@@ -559,6 +605,48 @@
     return h;
   }
 
+  // the graph's phase cell: a phase's essentials beside its steps on the map (the steps list comes from the graph,
+  // drawn with the map's own state forms); the side panel keeps the full details
+  function phaseCellCard(id, stepsHtml) {
+    const p = M && M.phases.find((x) => x.ph.id === id);
+    if (!p) return '<h2 id="g-cell-title" class="gc-title" tabindex="-1">Unknown phase</h2>';
+    const st = p.view;
+    const fin = st === 'done' ? phaseFinished(p) : null;
+    let h = `<p class="gc-phase">Phase ${p.index + 1} of ${CAT.phases.length}</p>
+      <h2 id="g-cell-title" class="gc-title" tabindex="-1">${esc(p.ph.title)}</h2>
+      <div class="meta-row">${chip(st)}${fin ? `<span class="meta">${esc(fmtDay(fin))}</span>` : ''}</div>`;
+    const c = STATE && STATE.current;
+    if (c && (p.status === 'current' || p.status === 'blocked')) h += nowBox(c.stage);
+    const sec = (t, inner) => (inner ? `<section class="gc-sec"><h3>${esc(t)}</h3>${inner}</section>` : '');
+    const sl = slices();
+    h += sec(p.isLoop ? 'Steps · for every piece' : 'Steps', stepsHtml);
+    if (p.isLoop && sl.length) {
+      const pv = { done: 'done', current: 'current', blocked: 'waiting', missing: 'missing', next: 'next' };
+      h += sec('Pieces', `<ul class="gc-steps gc-pieces">${p.items.map((it) => {
+        const icon = window.ItineraryGraph ? window.ItineraryGraph.stateIcon({ id: 'pc-' + it.id, vis: pv[it.status] || 'future' }) : '';
+        return `<li><button type="button" class="gc-step" data-go="piece:${esc(it.id)}">${icon}<span class="gc-step-t">Piece ${it.index + 1} · ${esc(pieceTitle(it.piece))}</span><span class="gc-step-s">${esc(STATUS[it.status] || it.status)}</span></button></li>`;
+      }).join('')}</ul>`);
+    }
+    const decs = [];
+    p.stages.forEach((s) => (stState(s.id).decisions || []).forEach((d) => decs.push(d)));
+    if (decs.length) {
+      h += sec('Your decisions', `<ul class="gc-list">${decs.map((d) => {
+        const open = !d.answered;
+        let title = cap(plain(d.title || ''));
+        if (d.kind === 'choice' && /^which architecture/i.test(title)) title = 'How to build it';
+        const r = open || d.kind === 'adr' ? null : resolveAnswer(d);
+        const ans = open ? '<span class="status-blocked">Waiting for your answer — reply in the chat.</span>' : r && r.chosen ? `<span>${md(cap(r.chosen))}</span>` : '';
+        return `<li class="${open ? 'is-open' : ''}"><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
+      }).join('')}</ul>`);
+    } else {
+      const asks = p.stages.flatMap((s) => s.gates || []);
+      if (asks.length) h += sec('What you will be asked', `<ul class="gc-list">${asks.map((g) => `<li><strong>${esc(gateTitle(g))}</strong>${g.optional ? ' <span class="muted">· only if needed</span>' : ''}<span>${esc(g.what)}</span></li>`).join('')}</ul>`);
+    }
+    const nf = p.stages.reduce((a, s) => a + (stState(s.id).files || []).length, 0);
+    h += sec('Files', `<p class="muted">${nf ? esc(plural(nf, 'file')) + ' so far' : 'None yet'} — open a step to see its files around it.</p>`);
+    return h;
+  }
+
   function graphReveal(n) {
     const abs = artAbs(n);
     if (CONFIG) { localAction('reveal', abs, null, n.kind === 'folder' ? 'Opened the folder in your file manager' : null); return; }
@@ -576,6 +664,15 @@
       const d = document.querySelector('#detail [data-sec="decisions"], #detail [data-sec="what-you-will-be-asked"]');
       if (d) { d.scrollIntoView({ block: 'start' }); const h = d.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
     }
+  }
+  // graph view: a phase or a step opens on the map itself (the phase / step cell); an open panel closes first
+  function openOnMap(sel) {
+    if (stack.length) {
+      stack = [];
+      history.replaceState({ d: 0, pushed: false }, '');
+      afterNav(false);
+    }
+    if (sel.type === 'phase') GRAPH.openPhase(sel.id); else GRAPH.openStep(sel.id);
   }
   function afterNav(focus) {
     syncUrl();
@@ -800,21 +897,35 @@
   // ───────── the span: progress drawn as one Calatrava-like structure ─────────
   // After the Milwaukee brise-soleil and the Oculus: one continuous run of slender ribs across all the phases,
   // fanning from a single focal point below the bar, their lengths following one asymmetric arch (a cantilevered
-  // sweep that peaks past the middle), standing on a hairline spine, their tips strung on a fine tension line.
-  // A phase is one bay of the span. Ribs are inked where the work is done, in the accent where it is now (the
-  // leading rib carries a node), warm when Claude waits for you, hairlines ahead. The geometry is measured from
-  // the real segment boxes (drawSpans, on every render and resize), so it is exact pixels at any width.
+  // sweep that peaks past the middle). A phase is one bay of the span, and the bays are articulated: a clear gap
+  // between them, each on its own length of spine with small abutments at both ends, its rib tips strung on its
+  // own tension line. The states use the map's palette: done bays are solid ink (like the black circles); the
+  // bay where the work is now is the loudest — accent ribs up to the progress front, a node at the front with a
+  // soft organic glow (the living halo, small), the rest of that bay in accent hairlines; "waiting for you" is
+  // the same in the warm colour, its node ringed; bays ahead are faint grey hairlines (like the not-started
+  // circles); a bay that looks skipped is dashed in the warning colour. The geometry is measured from the real
+  // segment boxes (drawSpans, on every render and resize), so it is exact pixels at any width.
   const RIBK = { done: 'done', current: 'current', blocked: 'blocked', missing: 'missing', skipped: 'skipped', notneeded: 'skipped' };
   const SPAN = {            // per kind of span: rib zone height, rib pitch, end height and peak position (shares)
-    bar: { H: 32, pitch: 9, lo: 0.26, peak: 0.62, dim: true },
-    compact: { H: 18, pitch: 8, lo: 0.3, peak: 0.62, dim: true },
-    track: { H: 18, pitch: 6, lo: 0.3, peak: 0.62, dim: false },
+    bar: { H: 64, pitch: 8, lo: 0.26, peak: 0.62, dim: true, inset: 3 },
+    compact: { H: 28, pitch: 7, lo: 0.3, peak: 0.62, dim: true, inset: 2.5 },
+    track: { H: 18, pitch: 6, lo: 0.3, peak: 0.62, dim: false, inset: 1 },
   };
   const f3 = (v) => Math.round(v * 100) / 100;
   // the arch: rises from `lo` to 1 at `peak` and falls back towards lo, a smooth, slightly asymmetric gesture
   function archH(u, c) {
     const s = u < c.peak ? Math.sin((Math.PI / 2) * (u / c.peak)) : Math.cos((Math.PI / 2) * ((u - c.peak) / (1 - c.peak)) * 0.82);
     return c.lo + (1 - c.lo) * Math.pow(Math.max(0, s), 1.35);
+  }
+  // a small organic blob (a few seeded low harmonics, like the map's halos) as a closed path
+  function blob(cx, cy, r, seed) {
+    const n = 18, pts = [];
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI * 2;
+      const m = 1 + 0.12 * Math.sin(2 * t + seed) + 0.07 * Math.sin(3 * t + seed * 1.7) + 0.04 * Math.sin(5 * t + seed * 0.6);
+      pts.push([cx + Math.cos(t) * r * m, cy + Math.sin(t) * r * m]);
+    }
+    return 'M' + pts.map(([x, y]) => `${f3(x)} ${f3(y)}`).join(' L') + 'Z';
   }
   function drawSpan(box) {
     const svg = box.querySelector(':scope > .span');
@@ -824,43 +935,56 @@
     const br = box.getBoundingClientRect();
     if (!br.width) return;                                       // not laid out (hidden): drawn when it shows
     const W = br.width;
-    const base = c.H + 0.5, Hs = c.H + (c.dim ? 13 : 2);
+    const base = c.H + 0.5, Hs = c.H + (c.dim ? 14 : 2);
     const Fx = W * c.peak, D = Math.max(W, 260) * 2.6;        // the fan's focal point, far below the peak
-    let ribs = '', joints = '', dim = '', spineOn = 0;
-    const tips = [];
+    const big = c.H > 40;
+    const gid = 'spg-' + (box.dataset.span || 'bar');
+    let bays = '', dim = '', glow = '';
     segs.forEach((el, i) => {
       const r = el.getBoundingClientRect();
-      const L = r.left - br.left + 1, R = r.right - br.left - 1;
+      const L = r.left - br.left + c.inset, R = r.right - br.left - c.inset;
       const kind = RIBK[el.dataset.st] || 'later';
+      const live = kind === 'current' || kind === 'blocked';
       const f = kind === 'done' ? 1 : +el.dataset.f || 0;
       const n = +el.dataset.n || Math.max(3, Math.floor((R - L) / c.pitch) + 1);
-      const on = kind === 'done' ? n : kind === 'current' || kind === 'blocked' ? Math.max(1, Math.min(n, Math.round(f * n + 1e-6))) : 0;
+      const on = kind === 'done' ? n : live ? Math.max(1, Math.min(n, Math.round(f * n + 1e-6))) : 0;
       let g = '';
+      const tips = [];
+      let frontX = null;
       for (let j = 0; j < n; j++) {
         const x = L + (j * (R - L)) / (n - 1), u = x / W;
         const h = c.H * archH(u, c);
         const dx = x - Fx, len = Math.hypot(dx, D);
         const tx = x + (dx / len) * h, ty = base - (D / len) * h;
-        const front = j === on - 1 && kind !== 'done';
+        const front = live && j === on - 1;
         g += `<line class="rib${j < on ? ' on' : ''}${front ? ' front' : ''}" x1="${f3(x)}" y1="${base}" x2="${f3(tx)}" y2="${f3(ty)}"/>`;
-        if (front) g += `<circle class="node" cx="${f3(tx)}" cy="${f3(ty)}" r="${c.H > 20 ? 2.4 : 1.9}"/>`;
+        if (front) {
+          frontX = x;
+          const rr = big ? 3.1 : 2.2;
+          // the progress front: a node with a soft organic glow (the living halo, small); waiting: ringed
+          glow += `<g class="glow rk-${kind}"><path d="${blob(tx, ty, big ? 9 : 5.5, i * 1.3 + 0.7)}" filter="url(#${gid})"/>`
+            + (kind === 'blocked' ? `<path class="echo" d="${blob(tx, ty, big ? 7.5 : 4.6, i + 2.1)}"/><path class="echo e2" d="${blob(tx, ty, big ? 11.5 : 7, i + 3.4)}"/>` : '')
+            + `<circle class="node" cx="${f3(tx)}" cy="${f3(ty)}" r="${rr}"/></g>`;
+        }
         tips.push([tx, ty]);
-        if (j < on) spineOn = Math.max(spineOn, x);
       }
-      ribs += `<g class="bay rk-${kind}" data-i="${i}">${g}</g>`;
-      if (i > 0) {
-        const pr = segs[i - 1].getBoundingClientRect(), jx = (pr.right + r.left) / 2 - br.left;
-        joints += `<line class="joint" x1="${f3(jx)}" y1="${base - 2.5}" x2="${f3(jx)}" y2="${base + 2.5}"/>`;
-      }
+      // the bay's own tension line (inked up to the front where it is now) and its own length of spine
+      const pts = (a) => a.map(([x, y]) => `${f3(x)},${f3(y)}`).join(' ');
+      const cableOn = kind === 'done' ? tips : live ? tips.slice(0, on) : [];
+      const spineTo = kind === 'done' ? R : live ? frontX : null;
+      g = `<polyline class="cable" points="${pts(tips)}"/>${cableOn.length > 1 ? `<polyline class="cable on" points="${pts(cableOn)}"/>` : ''}`
+        + `<line class="spine" x1="${f3(L)}" y1="${base}" x2="${f3(R)}" y2="${base}"/>`
+        + (spineTo != null ? `<line class="spine on" x1="${f3(L)}" y1="${base}" x2="${f3(spineTo)}" y2="${base}"/>` : '')
+        + `<line class="abut" x1="${f3(L)}" y1="${base - 2}" x2="${f3(L)}" y2="${base + 3.5}"/><line class="abut" x1="${f3(R)}" y1="${base - 2}" x2="${f3(R)}" y2="${base + 3.5}"/>`
+        + g;
+      bays += `<g class="bay rk-${kind}" data-i="${i}">${g}</g>`;
       if (c.dim && el.classList.contains('is-viewed')) {   // the phase on screen: a dimension line under its bay
-        const y = base + 8;
+        const y = base + 9;
         dim = `<g class="dimline"><line x1="${f3(L)}" y1="${y}" x2="${f3(R)}" y2="${y}"/><line x1="${f3(L)}" y1="${y - 3.5}" x2="${f3(L)}" y2="${y + 3.5}"/><line x1="${f3(R)}" y1="${y - 3.5}" x2="${f3(R)}" y2="${y + 3.5}"/></g>`;
       }
     });
-    const cable = tips.length > 1 ? `<polyline class="cable" points="${tips.map(([x, y]) => `${f3(x)},${f3(y)}`).join(' ')}"/>` : '';
     svg.setAttribute('width', f3(W)); svg.setAttribute('height', Hs); svg.setAttribute('viewBox', `0 0 ${f3(W)} ${Hs}`);
-    svg.innerHTML = `${cable}<line class="spine" x1="0" y1="${base}" x2="${f3(W)}" y2="${base}"/>`
-      + (spineOn ? `<line class="spine on" x1="0" y1="${base}" x2="${f3(spineOn)}" y2="${base}"/>` : '') + joints + ribs + dim;
+    svg.innerHTML = `<defs><filter id="${gid}" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="${big ? 2.6 : 1.6}"/></filter></defs>${bays}${glow}${dim}`;
   }
   // pointing at or focusing a bay's button lifts its hairlines (the drawing sits under the buttons)
   function spanHover(e) {
@@ -1663,6 +1787,7 @@
     }
     if (t.dataset.go) {
       const sel = parseGo(t.dataset.go);
+      if (graphMode() && GRAPH && !$('detail').contains(t) && (sel.type === 'phase' || sel.type === 'stage')) { openOnMap(sel); return; }
       if ($('master').contains(t)) { openFromList(sel, t.dataset.key || t.dataset.go); return; }
       const cur = top();
       if (cur && !cur.file && cur.sel.type === sel.type && cur.sel.id === sel.id) { scroller().scrollTop = 0; focusTitle(); return; }   // already shown

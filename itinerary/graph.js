@@ -94,76 +94,180 @@
     }
     return closed(pts);
   }
-  // how finished a step is, 0 … 1 (the halo's growth); null = no halo
-  const growth = (n) => {
-    const f = n.frac;
-    if (n.vis === 'done') return 1;
-    if (n.vis === 'partial') return f;
-    if (n.vis === 'current') return Math.max(f || 0, 0.42);
-    if (n.vis === 'waiting') return Math.max(f || 0, 0.6);
-    return null;
-  };
-  /* The halo: one seeded field drawn two ways.
-   *  · the body — six nested contours of low-opacity ink, blurred, denser towards the circle; their centres
-   *    drift progressively to one seeded side, so it reads like smoke or a cell, never a round glow;
-   *  · the strands — hairline contours of the same field (shared low harmonics that twist a little with the
-   *    radius, plus a slow drift of their own, so strands of one ring cross, part and merge), bundled into up to
-   *    three growth rings; each fades out across the halo (a gradient stroke), so they read as silky, partial.
-   * Completion f sets the reach (≈ 1.8R → 3.9R), the density, the number of rings (one per third of the work,
-   * the ring being grown only partly drawn) and the calm: a finished halo is rounder and fuller; a growing one
-   * smaller, sparser and looser. The living halo morphs along its own field (three seeded phases) and breathes;
-   * with reduced motion it is still. */
-  function haloSvg(n, uid, f, live) {
+  /* Where a step stands is drawn by its halo — each state its own form, so they read apart at a glance, at
+   * any zoom, and without colour or motion too (several channels at once):
+   *   not started  a smaller mid-grey circle, nothing around it
+   *   up next      black; no glow, only a thin, faint, slightly irregular orbit ring at a distance
+   *   partly done  black; the halo grows AROUND the circle as an angular growth front from twelve o'clock,
+   *                clockwise, over a sweep proportional to the work done (1 of 3 pieces → a third of the
+   *                circumference), its leading edge soft and ragged (layers and strands reach different lengths)
+   *   done         black; the full, dense, settled, nearly symmetric halo in neutral ink + a crisp inner membrane
+   *   working now  a larger black circle; the richest halo, in the accent: it slowly morphs along its own field
+   *                and breathes, with a fine double orbit of accent around it — the focal point of the map
+   *   waiting      black; a warm halo with concentric organic ripples running outwards (as loud as "now")
+   *   skipped      a thin dashed outline (in the warning tint when it only looks skipped), nothing around it
+   * Only "now" (accent) and "waiting" (warm) carry colour or motion; everything else is neutral ink. With
+   * reduced motion nothing moves: "now" keeps its accent cloud and its still double orbit, "waiting" its warm
+   * cloud and three still concentric rings. */
+  /* Motion, each with exactly one meaning (all from state.json):
+   *   breathe  — working now, healthy: the current step's halo morphs along its field and swells slowly
+   *   tremble  — needs attention: a fine, nervous, high-frequency jitter of a serrated fringe at the halo's edge
+   *              (not a shake of the node). Waiting for you (stronger the longer it lasts: barely under 30 min,
+   *              clear after a few hours, nervous after a day), a review that blocked, a helper running unusually
+   *              long, a step that looks skipped. Only the two most urgent tremble; others keep a still serrated edge
+   *   turn     — something is in motion around it: the up-next orbit (with its small satellite) turns slowly;
+   *              a step with helpers running in parallel slowly turns its strands
+   *   still    — done and not started
+   * With reduced motion nothing moves: the serrated edge stays (still), the orbit stays, the breath stays still. */
+  const REACH = { done: 3.85, partial: 3.55, current: 4.7, waiting: 4.0, next: 2.75 };   // in circle radii
+  const reach = (n) => REACH[n.vis] || 1.45;
+  const coreR = (v, R) => (v === 'current' ? R * 1.28 : v === 'waiting' ? R * 1.15 : v === 'future' || v === 'skipped' ? R * 0.72 : v === 'missing' ? R * 0.8 : R);
+  const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  // a contour around the centre that stands out only over part of the circle: e(θ) 0 … 1 pulls it in towards
+  // `base` (hidden under the circle) where the halo has not grown yet
+  function polar(r, H, cx, cy, t, n, env, base) {
+    const pts = [];
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * TAU;
+      let m = 1;
+      H.forEach((h) => { m += h.a * Math.sin(h.k * th + h.p + t * h.s); });
+      const e = env ? env(th) : 1;
+      const rr = base + (r * m - base) * e;
+      pts.push([cx * e + Math.cos(th) * rr, cy * e + Math.sin(th) * rr]);
+    }
+    return closed(pts);
+  }
+  // an open arc of a contour (a growth ring drawn only as far as it has grown), as a smooth spline
+  function arc(r, H, a0, span, cx = 0, cy = 0) {
+    const n = Math.max(3, Math.ceil(span / 0.12));
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const th = a0 + (i / n) * span;
+      let m = 1;
+      H.forEach((h) => { m += h.a * Math.sin(h.k * th + h.p); });
+      pts.push([cx + Math.cos(th) * r * m, cy + Math.sin(th) * r * m]);
+    }
+    const Q = (i) => pts[Math.max(0, Math.min(n, i))];
+    let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+    for (let i = 0; i < n; i++) {
+      const p0 = Q(i - 1), p1 = Q(i), p2 = Q(i + 1), p3 = Q(i + 2);
+      d += ` C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
+    }
+    return d;
+  }
+  // the growth front: from a0, clockwise, over f of the circle; it rises quickly at its root and fades out
+  // softly at its front; `lag` holds a layer's / strand's front back a little (a ragged, organic edge)
+  function sweepEnv(a0, f, lag) {
+    const S = Math.max(0.1, Math.min(1, f)) * TAU, end = Math.max(S * 0.6, S - lag);
+    const wr = Math.min(0.26, S * 0.12), wl = Math.min(0.8, end * 0.3);
+    return (th) => {
+      const p = ((th - a0) % TAU + TAU) % TAU;
+      return p > end ? 0 : Math.min(smooth(p / wr), smooth((end - p) / wl));
+    };
+  }
+  /* The cloud: one seeded field drawn two ways —
+   *  · the body: six nested contours of low-opacity ink, blurred, denser towards the circle, their centres
+   *    drifting to one seeded side (smoke or a cell, never a round glow);
+   *  · the strands: hairline contours of the same field, bundled into growth rings, each fading out across the
+   *    halo (a gradient stroke) — or, for a growing halo, rising from the circle and reaching to its own front.
+   * o: f = reach 0 … 1 · amp = how loose · drift = how lopsided (× R) · dens = ink · bands = rings of strands ·
+   * sweep = the share of the circle grown (partly done) · live = morph along the field (SMIL; one node only). */
+  function cloud(n, uid, o) {
     const R = n.R;
     const seed = hash(n.id) + 7;
     const rnd = rng(seed);
-    const R0 = R * 1.18, RF = R * 3.5, Rh = R0 + (RF - R0) * (0.12 + 0.88 * f) + R * 0.35;
-    const ang = rnd() * TAU, drift = R * (0.22 + 0.38 * f);
+    const R0 = R * 1.18, RF = R * 3.5, Rh = R0 + (RF - R0) * (0.12 + 0.88 * o.f) + R * 0.35;
+    const ang = rnd() * TAU, drift = R * o.drift;
     const dx = Math.cos(ang) * drift, dy = Math.sin(ang) * drift;
-    const done = n.vis === 'done';
-    const amp = done ? 0.085 : 0.12 + 0.05 * (1 - f);
-    const dens = 0.35 + 0.65 * f;
+    const a0 = -Math.PI / 2 + (rnd() - 0.5) * 0.3;
+    const sweep = o.sweep != null;
+    const base = R * 0.55;
     const b0 = Rh * 0.15, blur = b0 <= 8 ? Math.max(1.5, Math.round(b0 * 2) / 2) : Math.min(24, Math.round(b0));
-    const field = harmonics(seed + 3, amp);                // the shared, low-frequency shape
+    const field = harmonics(seed + 3, o.amp);
     const fieldAt = (u, extra) => field.map((h) => ({ k: h.k, a: h.a * (0.45 + 0.75 * u), p: h.p + u * 0.9 * h.s, s: h.s })).concat(extra || []);
-    const anim = (r, H, cx, cy, dur, ph) => {
-      const a = contour(r, H, cx, cy, 0, 28);
-      if (!live) return [a, ''];
-      const b = contour(r, H, cx, cy, 0.9 + ph, 28), c = contour(r, H, cx, cy, -0.8 - ph, 28);
+    const NP = sweep ? 48 : 28;
+    const anim = (r, H, cx, cy, dur, ph, env) => {
+      const a = polar(r, H, cx, cy, 0, NP, env, base);
+      if (!o.live) return [a, ''];
+      const b = polar(r, H, cx, cy, 0.9 + ph, NP, env, base), c = polar(r, H, cx, cy, -0.8 - ph, NP, env, base);
       return [a, `<animate attributeName="d" dur="${dur}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.33;.67;1" keySplines=".45 0 .55 1;.45 0 .55 1;.45 0 .55 1" values="${a};${b};${c};${a}"/>`];
     };
-    // the body
     const LAY = 6;
     let body = '';
     for (let i = 0; i < LAY; i++) {
       const u = 1 - i / LAY;                              // 1 = outermost
       const r = R0 + 2 + (Rh - R0 - 2) * u;
-      const [d, an] = anim(r, fieldAt(u), dx * u * u, dy * u * u, 10 + i * 1.7, i * 0.2);
-      body += `<path class="hb" d="${d}" fill-opacity="${((0.028 + 0.03 * (1 - u)) * dens).toFixed(3)}">${an}</path>`;
+      const env = sweep ? sweepEnv(a0, o.sweep, u * 0.22 + rnd() * 0.1 - 0.12) : null;
+      const [d, an] = anim(r, fieldAt(u), dx * u * u, dy * u * u, 10 + i * 1.7, i * 0.2, env);
+      body += `<path class="hb" d="${d}" fill-opacity="${Math.min(0.24, (0.028 + 0.034 * (1 - u)) * o.dens).toFixed(3)}">${an}</path>`;
     }
-    // the filaments, bundled into growth rings: one ring per third of the work (a ring per piece when a step
-    // repeats for 3 pieces), the ring being grown now only partly drawn; each strand fades out across the halo
-    const BANDS = 3, PER = 4;
-    const full = Math.floor(f * BANDS + 1e-6), part = f * BANDS - full;
+    const PER = 4;
     let fil = '', grads = '', i = 0;
-    for (let b = 0; b < BANDS; b++) {
-      const cnt = b < full ? PER : b === full ? Math.round(PER * part) : 0;
-      const u = (b + 1) / BANDS;
-      for (let s = 0; s < cnt; s++, i++) {
+    for (let bd = 0; bd < o.bands; bd++) {
+      const u = (bd + 1) / 3;
+      for (let s = 0; s < PER; s++, i++) {
         const off = (s - (PER - 1) / 2) * (1.1 + 0.5 * u) + (rnd() - 0.5) * 0.8;
-        const r = R0 + 2.2 + (RF - R0 - 2.2) * (0.06 + 0.86 * u) + off;
+        const r = R0 + 2.2 + (RF - R0 - 2.2) * (0.06 + 0.86 * u) * (0.12 + 0.88 * o.f) + off;
         // a strand's own slow drift (k 2–3) lets the strands of one ring cross, part and merge — braided, not grooved
         const own = [{ k: 2 + Math.floor(rnd() * 2), a: (0.012 + rnd() * 0.03) * (0.6 + u), p: rnd() * TAU, s: rnd() < 0.5 ? -1 : 1 },
           { k: 4 + Math.floor(rnd() * 4), a: 0.006 + rnd() * 0.012, p: rnd() * TAU, s: rnd() < 0.5 ? -1 : 1 }];
+        const o1 = (0.2 + 0.16 * (1 - u)) * (1 - Math.abs(off) / 6) * (o.strand || 1);
+        if (sweep) {
+          // a growth ring drawn as far as it has grown: from a ragged root to a ragged front (the longer, the fainter)
+          const st = (rnd() - 0.3) * 0.22, lag = (rnd() - 0.25) * 0.55 + (1 - u) * 0.12;
+          const span = Math.max(0.3, Math.min(TAU - 0.05, o.sweep * TAU - lag - st));
+          fil += `<path class="hm hp" d="${arc(r, fieldAt(u, own), a0 + st, span)}" stroke-opacity="${Math.min(0.7, o1 * (1.9 - 0.5 * lag)).toFixed(3)}"/>`;
+          continue;
+        }
         const [d, an] = anim(r, fieldAt(u, own), dx * u, dy * u, 12 + i * 1.3, 0.3 + i * 0.07);
         const ga = ang + Math.PI + (rnd() - 0.5) * 2.2;     // where the strand is strongest (mostly away from the drift)
         const gx = Math.cos(ga) * r, gy = Math.sin(ga) * r;
-        const o = (0.2 + 0.16 * (1 - u)) * (1 - Math.abs(off) / 6) * (b < full ? 1 : 0.7);
-        grads += `<linearGradient id="${uid}-f${i}" gradientUnits="userSpaceOnUse" x1="${r1(gx)}" y1="${r1(gy)}" x2="${r1(-gx)}" y2="${r1(-gy)}"><stop offset="0" class="hs" stop-opacity="${o.toFixed(3)}"/><stop offset=".62" class="hs" stop-opacity="${(o * 0.3).toFixed(3)}"/><stop offset="1" class="hs" stop-opacity="0"/></linearGradient>`;
+        grads += `<linearGradient id="${uid}-f${i}" gradientUnits="userSpaceOnUse" x1="${r1(gx)}" y1="${r1(gy)}" x2="${r1(-gx)}" y2="${r1(-gy)}"><stop offset="0" class="hs" stop-opacity="${o1.toFixed(3)}"/><stop offset=".62" class="hs" stop-opacity="${(o1 * (o.even || 0.3)).toFixed(3)}"/><stop offset="1" class="hs" stop-opacity="${(o.floor || 0).toFixed(3)}"/></linearGradient>`;
         fil += `<path class="hm" d="${d}" stroke="url(#${uid}-f${i})">${an}</path>`;
       }
     }
-    return `<g class="halo${live ? ' is-live' : ''}">${grads}<g filter="url(#g-blur-${String(blur).replace('.', '_')})">${body}</g>${fil}</g>`;
+    return `${grads}<g filter="url(#g-blur-${String(blur).replace('.', '_')})">${body}</g>${o.spin ? `<g class="spin spin-slow">${fil}</g>` : fil}`;
+  }
+  // a thin, slightly irregular ring at q·R (the done membrane, the up-next orbit, the orbits of "now")
+  const ring = (n, q, k, amp, cls) => `<path class="${cls}" d="${contour(n.R * q, harmonics(hash(n.id) + k, amp), 0, 0, 0, 24)}"/>`;
+  // up next: the orbit, with a small satellite on it, turning slowly (anticipation)
+  const orbit = (n) => `<g class="spin">${ring(n, 2.6, 60, 0.05, 'horb')}<circle class="hsat" cx="${r1(n.R * 2.6)}" cy="0" r="${r1(Math.max(1, n.R * 0.13))}"/></g>`;
+  // needs attention: a serrated fringe at the halo's edge (fine high harmonics); live, it trembles — four seeded
+  // jitter frames of the same outline, faster and deeper the more urgent; still, it is a jagged edge
+  function tremSvg(n, live) {
+    const a = n.alert, R = n.R;
+    const q = R * (['missing', 'skipped', 'future'].includes(n.vis) ? 1.9 : Math.max(1.9, Math.min(3.4, reach(n) * 0.8)));
+    const seed = hash(n.id) + 333, amp = 0.022 + 0.06 * a.level;
+    const frame = (f, rq) => {
+      const rnd = rng(seed + f * 97 + Math.round(rq * 10));
+      const H = [];
+      for (let k = 9; k <= 16; k++) H.push({ k, a: amp * (0.35 + rnd() * 0.65) * Math.sqrt(9 / k), p: rnd() * TAU, s: 1 });
+      return contour(rq, H, 0, 0, 0, 72);
+    };
+    const edge = (rq, cls) => {
+      const d0 = frame(0, rq);
+      if (!live) return `<path class="${cls}" d="${d0}"/>`;
+      return `<path class="${cls}" d="${d0}"><animate attributeName="d" dur="${(0.95 - 0.5 * a.level).toFixed(2)}s" repeatCount="indefinite" values="${[d0, frame(1, rq), frame(2, rq), frame(3, rq), d0].join(';')}"/></path>`;
+    };
+    return `<g class="trem tk-${esc(a.kind)}${live ? ' is-live' : ''}">${edge(q, 'htr')}${edge(q * 0.84, 'htr htr-2')}</g>`;
+  }
+  // waiting for you: three concentric organic ripples, each growing outwards and fading (still under reduced motion)
+  const ripples = (n) => `<g class="rips">${[0, 1, 2].map((i) => `<g class="rip" style="--i:${i}">${ring(n, 1.6, 40 + i, 0.07, 'hrip')}</g>`).join('')}</g>`;
+  function haloSvg(n, uid, live) {
+    const v = n.vis;
+    let g;
+    const spin = !!n.parallel;
+    if (v === 'done') g = cloud(n, uid, { f: 1, amp: 0.07, drift: 0.1, dens: 1.55, bands: 3, even: 0.55, floor: 0.06, spin }) + ring(n, 1.5, 80, 0.03, 'hmem');
+    else if (v === 'partial') g = cloud(n, uid, { f: 0.85, amp: 0.08, drift: 0, dens: 3.4, bands: 3, sweep: n.frac, spin }) + (n.upNext ? orbit(n) : '');
+    else if (v === 'current') {
+      // the focal point: a larger circle (coreR), the richest halo in the accent, alive, and a fine double orbit
+      const big = Object.assign({}, n, { R: n.R * 1.18 });
+      g = cloud(big, uid, { f: 1, amp: 0.13, drift: 0.3, dens: 2.3, bands: 3, live, strand: 1.4, even: 0.45, spin })
+        + ring(n, 4.3, 90, 0.045, 'hnow') + ring(n, 4.65, 91, 0.06, 'hnow hnow-2');
+    } else if (v === 'waiting') g = cloud(n, uid, { f: 0.62, amp: 0.1, drift: 0.2, dens: 2.3, bands: 2, strand: 1.3, spin }) + ripples(n);
+    else if (v === 'next') g = orbit(n);
+    else return '';
+    return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}">${g}</g>`;
   }
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
@@ -323,7 +427,8 @@
       let bottom = y + 40;
       rw.seq.forEach(({ a, s, ph }) => {
         const x = s * k;
-        const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, R: a.R, status: a.status, frac: a.frac, vis: a.vis, lines: a.lines, row: ri, phase: ph });
+        const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
+          alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, row: ri, phase: ph });
         stageNode.set(a.s.id, n);
         order.push(n);
         // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
@@ -365,6 +470,10 @@
       rowBox.push({ top, y, bottom });
       top = bottom + ROWGAP;
     });
+
+    // only the two most urgent problems tremble at once; the others keep a still serrated edge
+    [...stageNode.values()].filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
+      .forEach((n, i) => { n.alert = Object.assign({}, n.alert, { live: i < 2 }); });
 
     // phases: a small name in spaced capitals above each phase's first step (no fields, no cells)
     rows.forEach((phs) => phs.forEach((ph) => {
@@ -455,26 +564,27 @@
   const HK = { current: 'hk-now', waiting: 'hk-wait' };
   function stageSvg(n, api) {
     const R = n.R, v = n.vis;
-    const f = growth(n);
-    const live = (v === 'current' || v === 'waiting') && !reduced();
+    const live = v === 'current' && !reduced();
     const uid = 'h-' + String(n.sid).replace(/[^\w-]/g, '_');
-    const halo = f != null ? `<g class="${HK[v] || 'hk-ink'}">${haloSvg(n, uid, f, live)}</g>` : '';
-    // not started: a smaller grey circle; skipped: a ring; otherwise solid black
-    const r = f != null || v === 'missing' ? R : R * 0.72;
-    const core = `<circle class="core" r="${r1(r)}"/>`;
+    const hs = haloSvg(n, uid, live);
+    const halo = (hs ? `<g class="${HK[v] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(n, n.alert.live && !reduced()) : '');
+    // not started: a smaller grey circle; skipped: a dashed outline; now: a larger one; otherwise solid black
+    const core = `<circle class="core" r="${r1(coreR(v, R))}"/>`;
     // a decision of yours at this step: a tiny mark at the circle's upper right
     let mark = '';
     if (n.gate) {
-      const a = -Math.PI / 4, q = R + 5.2;
+      const a = -Math.PI / 4, q = coreR(v, R) + 5.2;
       mark = `<circle class="dmark dm-${esc(n.gate)}" cx="${r1(Math.cos(a) * q)}" cy="${r1(Math.sin(a) * q)}" r="2.3"/>`;
     }
     const lines = `<g class="sl" style="transform-origin:${r1(R + 7)}px 4px">${n.lines.map((l, i) => `<text class="slabel" x="${r1(R + 7)}" y="${r1(17 + i * 14)}">${esc(l)}</text>`).join('')}</g>`;
     const lw = Math.max(...n.lines.map((l) => measure(l, `500 12px ${FONT()}`)), 20);
-    const aria = api.aria(n) + (n.gate ? ` You decide something here: ${GATE_TXT[n.gate] || n.gate}.` : '');
+    const aria = api.aria(n) + (n.gate ? ` You decide something here: ${GATE_TXT[n.gate] || n.gate}.` : '') + motionText(n, ' ');
     return `<g class="gn gs v-${esc(v)}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(aria)}">
       ${halo}<rect class="hit" x="${r1(-R - 5)}" y="${r1(-R - 5)}" width="${r1(2 * R + 12 + lw)}" height="${r1(R + 5 + 23 + (n.lines.length - 1) * 14)}" rx="8"/>
       <circle class="fr" r="${r1(R + 4.5)}"/>${core}${mark}${lines}</g>`;
   }
+  // why a node moves (tooltip, aria)
+  const motionText = (n, pre = '') => (n.alert ? `${pre}Needs attention: ${n.alert.text}.` : '') + (n.parallel ? `${pre}Helpers are working here in parallel.` : '');
   const GATE_TXT = { waiting: 'waiting for your answer', done: 'answered', skipped: 'not needed', open: 'coming up', future: 'later' };
 
   // files and folders: small dots (a folder a little larger, a piece folder with a thin progress ring)
@@ -495,6 +605,14 @@
   }
 
   const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : artSvg(n, api));
+  // a step's state as a tiny drawing (the legend, the phase card): the same forms as on the map, small
+  let iconSeq = 0;
+  function stateIcon(n, R = 3) {
+    const m = { id: 'ic-' + (n.sid || n.id || n.vis), vis: n.vis, frac: n.frac, upNext: n.upNext, alert: n.alert, parallel: n.parallel, R };
+    const hs = haloSvg(m, 'ic' + (iconSeq++), m.vis === 'current' && !reduced());
+    const tr = m.alert ? tremSvg(m, m.alert.live && !reduced()) : '';
+    return `<svg class="g-ic" viewBox="-13 -13 26 26" aria-hidden="true"><g class="gs v-${esc(m.vis)}">${hs ? `<g class="${HK[m.vis] || 'hk-ink'}">${hs}</g>` : ''}${tr}<circle class="core" r="${r1(coreR(m.vis, R))}"/></g></svg>`;
+  }
 
   function create(host, api) {
     let G = null;              // the built graph
@@ -506,7 +624,8 @@
     let saved = null;          // the view before the panel opened
     let anim = null;
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
-    const lgHalo = (id, vis, frac, hk) => { const n = { id, vis, frac, R: 3.6 }; return `<g class="${hk}">${haloSvg(n, 'lg-' + id, growth(n), false)}</g><circle class="core" r="3.6"/>`; };
+    // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
+    const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
     const blurs = BLURS().map((b) => `<filter id="g-blur-${String(b).replace('.', '_')}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('')
       + [30, 44].map((b) => `<filter id="g-v${b}" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('');
 
@@ -523,11 +642,19 @@
       <div class="g-tip" role="tooltip" id="g-tip" hidden></div>
       <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
       <div class="g-legend" aria-hidden="true">
-        <span class="lg-step">${LEG('<circle class="core" r="4.4"/>')}Step</span>
-        <span class="lg-grow">${LEG(lgHalo('a1', 'partial', 0.34, 'hk-ink'))}${LEG(lgHalo('a2', 'partial', 0.67, 'hk-ink'))}${LEG(lgHalo('a3', 'done', 1, 'hk-ink'))}Halo grows as the work gets done</span>
-        <span class="lg-cur">${LEG(lgHalo('c1', 'current', 0.5, 'hk-now'))}Living halo: now</span>
-        <span class="lg-wait">${LEG(lgHalo('w1', 'waiting', 0.6, 'hk-wait'))}Warm halo: waiting for you</span>
-        <span class="lg-later">${LEG('<circle class="core is-later" r="2.8"/>')}Not started</span>
+        <span class="lg-future">${lgState('future')}Not started</span>
+        <span class="lg-next">${lgState('next')}Up next</span>
+        <span class="lg-partial">${lgState('partial', 1 / 3)}Partly done</span>
+        <span class="lg-done">${lgState('done')}Done</span>
+        <span class="lg-now">${lgState('current')}Working now</span>
+        <span class="lg-wait">${lgState('waiting')}Waiting for you</span>
+        <span class="lg-skip">${lgState('skipped')}Skipped</span>
+        <span class="lg-br"></span>
+        <span class="lg-mo lg-mo-k">Motion</span>
+        <span class="lg-mo">${lgState('current', null, { R: 3 })}breathes · working</span>
+        <span class="lg-mo">${lgState('partial', 0.5, { alert: { kind: 'block', level: 0.75, live: true } })}trembles · needs attention</span>
+        <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
+        <span class="lg-mo">still · the rest</span>
         <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files (zoom in)</span>
       </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
@@ -586,7 +713,7 @@
       const t = { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
       if (animate) animateTo(t, 260); else { if (anim) { cancelAnimationFrame(anim); anim = null; } view = t; apply(); }
     }
-    const PADB = 44;           // the legend and the zoom buttons sit at the bottom
+    const PADB = 62;           // the legend (states, then motions) and the zoom buttons sit at the bottom
     function fitK() {
       if (!G || !W || !H) return 1;
       const b = G.bounds, pad = 18;
@@ -641,7 +768,10 @@
       select(api.selected());
       if ((!fitted || untouched()) && W && H) initialView();
       if (hadFocus) { const el = gN.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`); if (el) el.focus({ preventScroll: true }); }
-      if (cellId) {
+      if (cellPhase) {
+        if (!phaseNodes(cellPhase).length) closeCell({ instant: true, focus: false });
+        else { const sc = cellCard.scrollTop; fillCell(null); highlightPhase(cellPhase); cellCard.scrollTop = sc; }
+      } else if (cellId) {
         const n = G.byId.get(cellId);
         if (!n) closeCell({ instant: true, focus: false });
         else {
@@ -686,7 +816,9 @@
       tipTimer = setTimeout(() => {
         const n = G && G.byId.get(id);
         if (!n || popId === id) return;
-        tip.innerHTML = api.tipHtml(n) + (n.gate ? `<span class='g-tip-st g-tip-you dm-${esc(n.gate)}'>You decide here · ${esc(GATE_TXT[n.gate] || n.gate)}</span>` : '');
+        tip.innerHTML = api.tipHtml(n) + (n.gate ? `<span class='g-tip-st g-tip-you dm-${esc(n.gate)}'>You decide here · ${esc(GATE_TXT[n.gate] || n.gate)}</span>` : '')
+          + (n.alert ? `<span class='g-tip-st g-tip-alert tk-${esc(n.alert.kind)}'>${esc(n.alert.text)}</span>` : '')
+          + (n.parallel ? `<span class='g-tip-st'>Helpers working here in parallel</span>` : '');
         tip.hidden = false;
         tipFor = id;
         placeTip(id);
@@ -913,9 +1045,8 @@
       const w = visW(), h = H - PADB;
       const narrow = w < 720;
       const Rmax = narrow ? Math.max(64, Math.min(112, h * 0.2, w * 0.27)) : Math.max(84, Math.min(150, h * 0.3, w * 0.16));
-      const RB = Rmax / 3.85;
-      const f = growth(n);
-      const Rh = RB * (f != null ? 1.53 + 2.32 * (0.12 + 0.88 * f) : 1.45);
+      const RB = Rmax / Math.max(3.85, reach(n));
+      const Rh = RB * reach(n);
       const Rs = Rh + 14;
       const k = Math.min(2.2, Math.max(1.1, (Rs + 72) / P));
       if (narrow) {
@@ -931,12 +1062,12 @@
     }
     function cellNodeHtml(n, L) {
       const big = Object.assign({}, n, { R: L.RB });
-      const f = growth(n);
-      const live = (n.vis === 'current' || n.vis === 'waiting') && !reduced();
+      const live = n.vis === 'current' && !reduced();
       const S = Math.ceil(L.Rh * 1.7 + 20);
       const uid = 'cell-' + String(n.sid).replace(/[^\w-]/g, '_');
-      const halo = f != null ? `<g class="${HK[n.vis] || 'hk-ink'}">${haloSvg(big, uid, f, live)}</g>` : '';
-      const core = `<circle class="core" r="${r1(f != null || n.vis === 'missing' ? L.RB : L.RB * 0.8)}"/>`;
+      const hs = haloSvg(big, uid, live);
+      const halo = (hs ? `<g class="${HK[n.vis] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(big, n.alert.live && !reduced()) : '');
+      const core = `<circle class="core" r="${r1(coreR(n.vis, L.RB))}"/>`;
       // the veil (organic white dust under the cell's content) is filled in by buildVeil once laid out
       const lens = '<g class="g-veil"></g>';
       // satellites: the step's files and folders — wide: two arcs on the left, above and below the flow line;
@@ -966,7 +1097,7 @@
     // follow the node on screen (every apply); the card keeps its place relative to the cell
     function placeCell() {
       if (!cellId || !G) return;
-      const n = G.byId.get(cellId);
+      const n = cellAnchor();
       if (!n || !cellGeo) return;
       const p = screenOf(n), L = cellGeo;
       cellBody.style.transform = `translate(${r1(p.x)}px, ${r1(p.y)}px)`;
@@ -991,11 +1122,12 @@
       cellBody.querySelectorAll('.g-sat').forEach((b) => rects.push(rel(b.getBoundingClientRect(), 12)));
       const cr = cellCard.getBoundingClientRect();
       if (cr.width) rects.push(rel(cr, 20));
-      const cellR = cellGeo.Rh * 1.1 + 12;
+      const disc = !cellGeo.phase;
+      const cellR = disc ? cellGeo.Rh * 1.1 + 12 : 0;
       const rnd = rng(hash(n.id) + 991);
       const puff = (x, y, r, i, o) => `<path d="${contour(r, harmonics(hash(n.id) + i * 13, 0.16), x, y, 0, 12)}" fill-opacity="${o.toFixed(3)}"/>`;
       // the core: fully opaque under the content (rounded boxes + the cell's disc), only lightly softened
-      let core = `<path d="${contour(cellR, harmonics(hash(n.id) + 5, 0.08), 0, 0, 0, 20)}"/>`;
+      let core = disc ? `<path d="${contour(cellR, harmonics(hash(n.id) + 5, 0.08), 0, 0, 0, 20)}"/>` : '';
       rects.forEach((r) => { core += `<rect x="${r1(r.x)}" y="${r1(r.y)}" width="${r1(r.w)}" height="${r1(r.h)}" rx="18"/>`; });
       // the falloff: puffs along every box's edge (and round the cell), pushed outwards in three ever softer layers;
       // the further from the cell, the thinner
@@ -1011,7 +1143,7 @@
         }
       };
       rects.forEach(edge);
-      const kc = Math.max(8, Math.round(cellR / 14));
+      const kc = disc ? Math.max(8, Math.round(cellR / 14)) : 0;
       for (let i = 0; i < kc; i++) { const a = (i / kc) * TAU + rnd() * 0.3; pts.push({ x: Math.cos(a) * cellR, y: Math.sin(a) * cellR, ux: Math.cos(a), uy: Math.sin(a) }); }
       const LAY = [[0, 30, 0.95, 9], [20, 52, 0.6, 18], [46, 86, 0.32, 'v30']];
       let lay = '';
@@ -1025,7 +1157,7 @@
         lay += `<g filter="url(#${typeof blur === 'string' ? 'g-' + blur : 'g-blur-' + blur})">${s}</g>`;
       });
       // and round the cell itself, a wide, thin breath of white
-      const rings = [[cellR + 40, 0.4, 18], [cellR + 100, 0.17, 'v30'], [cellR + 170, 0.08, 'v44']].map(([r, o, blur], i) =>
+      const rings = (disc ? [[cellR + 40, 0.4, 18], [cellR + 100, 0.17, 'v30'], [cellR + 170, 0.08, 'v44']] : []).map(([r, o, blur], i) =>
         `<g filter="url(#${typeof blur === 'string' ? 'g-' + blur : 'g-blur-' + blur})"><path d="${contour(r, harmonics(hash(n.id) + 70 + i, 0.14), 0, 0, 0, 18)}" fill-opacity="${o}"/></g>`).join('');
       g.innerHTML = `${rings}${lay}<g filter="url(#g-blur-4)">${core}</g>`;
       // the cell's own canvas must hold the whole veil
@@ -1036,6 +1168,7 @@
       box.setAttribute('width', 2 * S); box.setAttribute('height', 2 * S); box.setAttribute('viewBox', `${-S} ${-S} ${2 * S} ${2 * S}`);
     }
     function fillCell(n) {
+      if (cellPhase) { fillPhase(cellPhase); return; }
       cellBody.innerHTML = cellNodeHtml(n, cellGeo || (cellGeo = cellLayout(n)));
       cellCard.innerHTML = `<button type="button" class="g-cell-x" data-cell="close" aria-label="Close (Esc)" title="Close (Esc)">×</button>
         <div class="g-cell-body">${api.cellHtml(n.sid)}</div>
@@ -1060,7 +1193,7 @@
       clearTimeout(cellTimer);
       const switching = !!cellId;
       if (!switching) cellSaved = Object.assign({}, view);
-      cellId = id;
+      cellId = id; cellPhase = null;
       cellGeo = cellLayout(n);
       const L = cellGeo;
       cellWrap.hidden = false;
@@ -1089,34 +1222,43 @@
     }
     function closeCell(opts = {}) {
       if (!cellId) return;
-      const id = cellId, n = G && G.byId.get(id);
+      const id = cellId, n = G && G.byId.get(id), wasPhase = cellPhase;
       const back = opts.restore === false ? null : cellSaved;
       cellWrap.classList.remove('is-open');
       const grow = cellBody.querySelector('.g-cellgrow');
-      const L = cellGeo || (n && cellLayout(n));
+      const L = cellGeo || (n && !wasPhase && cellLayout(n));
       const done = () => {
         if (cellId !== id) return;
-        cellId = null; cellSaved = null; cellGeo = null;
+        cellId = null; cellSaved = null; cellGeo = null; cellPhase = null;
         cellWrap.hidden = true; cellBody.innerHTML = ''; cellCard.innerHTML = '';
         svg.classList.remove('is-cellmode');
         markCell(null);
         highlight(hoverId || null);
       };
-      if (opts.instant || reduced() || !n) {
+      if (opts.instant || reduced() || (!n && !wasPhase)) {
         if (back) { view = back; apply(); }
         done();
       } else {
-        if (grow && back) grow.style.transform = `scale(${Math.max(0.05, (n.R * back.k) / L.RB)})`;
+        if (grow && back && n && L && L.RB) grow.style.transform = `scale(${Math.max(0.05, (n.R * back.k) / L.RB)})`;
         if (back) animateTo(back, 480);
         cellTimer = setTimeout(done, 500);
       }
-      if (opts.focus !== false) { const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`); if (el) el.focus({ preventScroll: true }); }
+      if (opts.focus !== false) {
+        const el = wasPhase ? (api.phaseReturn && api.phaseReturn(wasPhase)) : gN.querySelector(`[data-id="${CSS.escape(id)}"]`);
+        if (el) el.focus({ preventScroll: true });
+      }
     }
     cellWrap.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-cell],[data-sat]');
+      const b = e.target.closest('[data-cell],[data-sat],[data-cellstage]');
       if (!b) return;
       if (b.dataset.cell === 'close') { closeCell(); return; }
-      if (b.dataset.cell === 'more') { const sid = G.byId.get(cellId).sid; closeCell({ instant: true, focus: false }); api.openStage(sid); return; }
+      if (b.dataset.cell === 'more') {
+        const ph = cellPhase, sid = ph ? null : G.byId.get(cellId).sid;
+        closeCell({ instant: true, focus: false });
+        if (ph) api.openPhase(ph); else api.openStage(sid);
+        return;
+      }
+      if (b.dataset.cellstage) { openCell(b.dataset.cellstage); return; }
       if (b.dataset.sat) {
         const it = G.byId.get(b.dataset.sat);
         if (!it) return;
@@ -1132,6 +1274,76 @@
       if (it) openPopAt(it, b);
     });
 
+    /* The phase cell: a phase (from the header bar or any phase link) frames its own steps on the map — the
+     * rest steps back, as around a step's cell — and its essentials sit beside them on the same organic white
+     * veil (no panel): name, state, its steps as small state-drawn circles (click one, on the map or in the
+     * card, and it grows into its own cell), pieces, your decisions, files; "All details" opens the full panel. */
+    let cellPhase = null;
+    const phaseNodes = (pid) => (G ? G.nodes.filter((m) => m.kind === 'stage' && m.phase && m.phase.id === pid) : []);
+    const cellAnchor = () => (cellPhase ? cellGeo && cellGeo.anchor : G.byId.get(cellId));
+    function phaseLayout(pid) {
+      const ns = phaseNodes(pid);
+      const w = visW(), h = H - PADB;
+      const narrow = w < 720;
+      const x0 = Math.min(...ns.map((n) => n.x - n.R * 3.6)), x1 = Math.max(...ns.map((n) => Math.max(n.right + 6, n.x + n.R * 3.6)));
+      const y0 = Math.min(...ns.map((n) => n.y)) - 80, y1 = Math.max(...ns.map((n) => n.y + 48));
+      const bw = x1 - x0, bh = y1 - y0;
+      const anchor = { x: x0, y: y0, R: 0, id: 'phase:' + pid };
+      if (narrow) {
+        const areaH = Math.max(150, Math.min(h * 0.4, 280));
+        const k = Math.min(1.5, (w - 24) / bw, (areaH - 8) / bh);
+        const vx = (w - bw * k) / 2 - x0 * k, vy = 8 - y0 * k;
+        const top = 8 + bh * k + 26;
+        return { phase: true, narrow, anchor, view: { k, x: vx, y: vy }, cx: vx + x0 * k, cy: vy + y0 * k,
+          card: { left: 12, top, width: w - 24, maxH: Math.max(160, h - top - 4) } };
+      }
+      const cardW = Math.min(410, Math.max(290, w * 0.34));
+      const areaW = w - cardW - 14 - 96;    // clear of the veil's soft edge
+      const k = Math.min(1.5, (areaW - 28) / bw, (h - 40) / bh);
+      const vx = 28 + (areaW - 28 - bw * k) / 2 - x0 * k, vy = Math.max(16, (h - bh * k) / 2 - 20) - y0 * k;
+      return { phase: true, narrow, anchor, view: { k, x: vx, y: vy }, cx: vx + x0 * k, cy: vy + y0 * k,
+        card: { left: w - cardW - 14, top: 10, width: cardW, maxH: h - 14 } };
+    }
+    function highlightPhase(pid) {
+      const ids = new Set(phaseNodes(pid).map((n) => n.id));
+      hlOwner = null;
+      svg.classList.add('is-hl');
+      gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.id)));
+      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.a) && ids.has(el.dataset.b) && !el.classList.contains('is-hover')));
+      showTrees();
+    }
+    function fillPhase(pid) {
+      const steps = phaseNodes(pid).map((n) => `<li><button type="button" class="gc-step v-${esc(n.vis)}" data-cellstage="${esc(n.id)}">${stateIcon(n)}<span class="gc-step-t">${esc(n.stage.title)}</span><span class="gc-step-s">${esc(api.statusText(n))}</span></button></li>`).join('');
+      cellBody.innerHTML = '<svg class="g-cellsvg" width="10" height="10" viewBox="-5 -5 10 10" aria-hidden="true"><g class="g-veil"></g></svg>';
+      cellCard.innerHTML = `<button type="button" class="g-cell-x" data-cell="close" aria-label="Close (Esc)" title="Close (Esc)">×</button>
+        <div class="g-cell-body">${api.phaseCellHtml(pid, `<ul class="gc-steps">${steps}</ul>`)}</div>
+        <p class="g-cell-more"><button type="button" class="act" data-cell="more">All details<span aria-hidden="true"> →</span></button></p>`;
+      placeCell();
+      buildVeil(cellGeo.anchor);
+    }
+    let deferred = null;       // a cell asked for before the map has a size (a deep link): opened once it has one
+    function openPhase(pid) {
+      if (!W || !H) { deferred = () => openPhase(pid); return; }
+      if (!G || !phaseNodes(pid).length) return;
+      hideTip(); closePop();
+      clearTimeout(cellTimer);
+      if (!cellId) cellSaved = Object.assign({}, view);
+      markCell(null);
+      cellId = 'p:' + pid; cellPhase = pid;
+      cellGeo = phaseLayout(pid);
+      cellWrap.hidden = false;
+      cellWrap.classList.toggle('is-narrow', cellGeo.narrow);
+      cellWrap.classList.remove('is-open');
+      fillCell(null);
+      svg.classList.add('is-cellmode');
+      highlightPhase(pid);
+      requestAnimationFrame(() => cellWrap.classList.add('is-open'));
+      if (anim) cancelAnimationFrame(anim);
+      if (reduced()) { view = cellGeo.view; apply(); } else animateTo(cellGeo.view, 620);
+      const t = cellCard.querySelector('#g-cell-title');
+      if (t) t.focus({ preventScroll: true });
+    }
+
     function ensureVisible(n) {
       if (!n) return;
       const p = screenOf(n), m = 50;
@@ -1143,7 +1355,12 @@
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
       if (W && H && G && (!fitted || untouched())) initialView();
-      else if (W && H && G) { if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); } apply(); }
+      else if (W && H && G) {
+        if (cellPhase) { cellGeo = phaseLayout(cellPhase); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(null); }
+        else if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); }
+        apply();
+      }
+      if (deferred && W && H && G) { const f = deferred; deferred = null; f(); }
     });
     ro.observe(host);
 
@@ -1172,11 +1389,13 @@
       fit() { animateTo(fitView(), 0); },
       closePop,
       closeCell,
+      openPhase,
+      openStep(sid) { if (!W || !H) { deferred = () => this.openStep(sid); return; } if (G && G.byId.get('s:' + sid)) openCell('s:' + sid); },
       get popOpen() { return !!popId; },
       get cellOpen() { return !!cellId; },
       get view() { return Object.assign({}, view); },
     };
   }
 
-  window.ItineraryGraph = { create };
+  window.ItineraryGraph = { create, stateIcon };
 })();

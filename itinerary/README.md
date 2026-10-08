@@ -39,16 +39,45 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
 `state.json` every time, and it never moves on its own (no physics).
 
 - **Steps are black circles** (a little larger when the step weighs more: outputs, helpers, decisions), the name beside
-  each, just under the line. Not started = a smaller grey circle, skipped = a grey ring.
-- **The halo carries how finished a step is.** Around each circle: a soft, slightly asymmetric aura (six nested,
-  blurred low-opacity contours whose centres drift to one seeded side) and fine hairline strands of the same seeded
-  field, bundled into up to three **growth rings**, each strand fading out across the halo. Completion f sets the
-  reach (about 1.8 → 3.9 × the circle's radius), the density and the number of rings (one per third of the work; a step that
-  repeats for every piece grows a ring per piece of three, the ring being grown only partly drawn). No halo = not
-  started · a small, loose halo = partly done · full, rounder, three rings = done · **now** = the halo is alive (it
-  slowly morphs along its own field and breathes) with a faint accent tint · **waiting for you** = tinted with the
-  theme's "waiting" colour. Shapes are seeded by the step's id, so they never change between polls. Only the current
-  step animates; with "reduce motion" it is still.
+  each, just under the line.
+- **The halo says where a step stands — every state its own form**, so they read apart at a glance at the fitted
+  view and zoomed in, by several channels at once (size, colour, shape, density, motion). Only "working now" (the
+  accent) and "waiting for you" (warm) carry colour or motion; everything else is neutral ink, so the eye finds the
+  two that matter first.
+
+  | State | Circle | Halo |
+  |---|---|---|
+  | Not started | smaller, mid-grey | none |
+  | Up next | black | no glow: a thin, faint, slightly irregular orbit ring at 2.6 × the radius, with a small satellite |
+  | Partly done (e.g. a build step, 1 of 3 pieces) | black | an angular growth front: from twelve o'clock, clockwise, over a share of the circumference equal to the work done (1/3 → a third) — a blurred wedge plus hairline growth rings drawn only as far as they have grown, with ragged, soft ends |
+  | Done | black | the full, dense, settled, nearly symmetric halo in neutral ink, plus a crisp thin inner membrane ring |
+  | Working now | larger (1.28 ×) | the richest halo, in the accent: it slowly morphs along its own field and breathes, with a fine double orbit (solid + dotted) around it — the focal point of the map |
+  | Waiting for you | a little larger (1.15 ×) | a warm halo with three concentric organic ripples running outwards |
+  | Skipped / looks skipped | a thin dashed outline (in the warning colour when it only looks skipped) | none |
+
+  The halo is one seeded field drawn two ways: a soft body (six nested, blurred low-opacity contours whose centres
+  drift to one seeded side) and fine hairline strands of the same field, bundled into growth rings. Shapes are seeded
+  by the step's id, so they never change between polls.
+- **Motion has a vocabulary — each motion one meaning**, all from `state.json`:
+  - *breathes* — working now, healthy (the current step's halo morphs and swells slowly);
+  - *trembles* — needs attention: a fine, nervous jitter of a serrated fringe at the halo's edge (never a shake of the
+    node). Triggers: **waiting for you** for a while (from `current.waiting_since`: barely under 30 min, clearly after
+    a few hours, nervous after a day — the level rises 0.18 → 0.55 at 3 h → 1 at 24 h); a **review that blocked**
+    (a reviewer's verdict "block" on the piece being built); a **helper running unusually long** (still running after
+    3 × the median run of its kind, at least 15 min, or 45 min with no history); a step that **looks skipped**. Only
+    the two most urgent tremble at once (blocked review > waiting > stuck helper > looks skipped); the others keep a
+    still serrated edge. The tooltip and the screen-reader label say why ("Waiting for you for 3 h", "Review
+    blocked (piece 2)", "Coder running unusually long (2 h; usually 25 min)");
+  - *turns* — something in motion around it: the up-next orbit turns slowly (anticipation); a step where helpers run
+    in parallel slowly turns its strands;
+  - *still* — done and not started.
+
+  Only these few nodes animate (CSS transforms, and SMIL path morphs on at most three nodes), nothing recomputes
+  filters per frame. The map is redrawn at most every 10 minutes while nothing changes, so a long wait trembles
+  harder as it goes on. With "reduce motion" nothing moves: "now" keeps its accent halo and still double orbit,
+  "waiting" its warm halo and three still rings, a trembling step a still jagged edge, the orbit a still ring.
+- **The legend** teaches every state with a tiny live example of the same drawing, in plain words (Not started · Up
+  next · Partly done · Done · Working now · Waiting for you · Skipped), and below it the motions.
 - **Your decisions** are a tiny dot at a circle's upper right (filled = answered, warm = waiting, open = coming up);
   the tooltip says so and the step's panel has the details.
 - **Lines are straight**: thin light grey, the travelled path a little darker. Two phases per row, every row read
@@ -79,12 +108,21 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   `serve.py`'s `/__open`, and a small card offers Open / Read here / Copy path / its step; under a plain static server
   the path is copied instead. A dashed one says which step will create it.
 
-Any panel opened from the cell ("All details") is the same detail as the list, over the map; Back / Esc returns
-to the map exactly as it was.
+- **Phases open on the map too**: a click on a phase in the header bar (or any phase link outside a panel, or
+  `?view=graph&phase=…`) frames that phase's steps on the map — the rest steps back, as around a cell — and its
+  essentials sit beside them on the same organic white veil: name, state, its steps drawn small in their map states
+  (click one, there or on the map, and it grows into its own cell), the pieces, your decisions (or what you will be
+  asked), files. Steps work the same way: a step link outside a panel (the header's "Waiting for your answer", or
+  `?view=graph&stage=…`) opens the step's cell. Esc / × / empty canvas return to the exact former view.
 
-The graph view is one white surface: the map is pure white, and while it is shown the header (and the step panel)
-use the theme's light variant on white, whatever the stored theme or the system's dark mode (`theme.js` flags it
-before the first paint, so there is no dark flash). The list view keeps its theme and mode.
+"All details →" opens the full detail over the map's right side; Back / Esc returns to the map exactly as it was.
+
+**In the graph everything is one white sheet**, whatever the stored theme (Linen, Card, Riso, Clean) or the system's
+dark mode: the map, the header, the cells, the full-details panel, the reader, decisions and the toast all take one
+neutral token set — white surfaces, the map's ink and greys (done in ink, like the black circles), one accent blue
+(the living halo), one warm amber (the waiting halo) — with Geist type and no theme ground, texture or print effect
+(`theme.js` flags graph mode before the first paint, so there is no dark flash). The list view keeps its theme and
+mode.
 
 ## Type and the span (the precise chrome around the organic map)
 
@@ -99,14 +137,18 @@ structural drawing: one type family, hairlines, exact pixels, one accent.
   tried first: more character, but less calm in running text; Satoshi / General Sans were ruled out — Fontshare's
   licence forbids redistributing the files.)
 - **The span** (`drawSpan` in `app.js`), after Calatrava's ribbed structures (the Milwaukee brise-soleil, the Oculus,
-  the cable-stayed spans): one continuous run of slender ribs across all six phases, every rib standing on a hairline
-  spine and pointing away from one focal point far below the bar, so the run fans very slightly; rib lengths follow
-  one asymmetric arch (rising to a crest at about 62 % of the width, falling back more gently); a fine tension line
-  runs through all the tips. Each phase is a bay of the span (pitch 9 px; bays separated by a gap and a small joint
-  on the spine). Done ribs are inked, the current bay's ribs up to its share done are in the accent and its leading
-  rib carries a node, "waiting for you" is warm, ribs ahead are hairlines (≥ 3:1). The geometry is measured from the
-  real button boxes on every render and resize, so it is crisp at any width; the drawing is `aria-hidden`, the
-  buttons on top carry the labels. The same span, smaller, draws the narrow detail bar and the pieces bar.
+  the cable-stayed spans): a run of slender ribs across all six phases (64 px tall), every rib pointing away from one
+  focal point far below the bar, so the run fans very slightly; rib lengths follow one asymmetric arch across the
+  whole width (rising to a crest at about 62 %, falling back more gently). Each phase is a **bay**, articulated: a
+  clear gap between bays, each on its own length of spine with small abutments at both ends and its own tension line
+  through its tips. The states use the map's palette: **done** bays are solid ink (like the black circles); the bay
+  where the work is **now** is the loudest — accent ribs up to the progress front, a node at the front with a small
+  soft organic glow (the living halo, small), the rest of the bay in accent hairlines; **waiting for you** is the
+  same in the warm colour, its node ringed by two still echoes; bays **ahead** are faint grey hairlines (like the
+  not-started circles; the labels carry the state in words too); a bay that **looks skipped** is dashed in the
+  warning colour. The phase on screen gets a dimension line. The geometry is measured from the real button boxes on
+  every render and resize, so it is crisp at any width; the drawing is `aria-hidden`, the buttons on top carry the
+  labels (Left / Right move along them). The same span, smaller, draws the narrow detail bar and the pieces bar.
 - **Chrome**: List | Graph is a hairline segmented control (the chosen view inked); chips, cards and the zoom buttons
   have small, square-ish radii.
 

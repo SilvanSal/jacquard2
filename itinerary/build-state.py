@@ -768,6 +768,14 @@ class Builder:
 
         other_files = self.place_unlisted(stages_out, feature, slices)
 
+        # since when Claude has been waiting for the person: the last sign of work before it (the resume note,
+        # a helper's end) — the map lets a long wait tremble harder
+        waiting_since = None
+        if waiting_for:
+            ts = [parse_ts(resume.get("updated"))] + [parse_ts(r["end"]) for r in out_runs if r.get("end")]
+            ts = [t for t in ts if t and t <= self.now + 60]
+            waiting_since = iso(max(ts)) if ts else None
+
         resume_file = p.state_dir / "continue.md"
         return {
             "generated_at": iso(time.time()),
@@ -784,7 +792,7 @@ class Builder:
                         "feature": feature, "features": feats},
             "resume": dict(resume, file=p.rel(resume_file) if resume_file.exists() else None),
             "current": {"stage": current, "source": source, "slice": cur_slice if (in_loop or current in loop_ids) else None,
-                        "frontier": frontier, "waiting_for": waiting_for, "note": note,
+                        "frontier": frontier, "waiting_for": waiting_for, "waiting_since": waiting_since, "note": note,
                         "session_log_last": self.session_log_last(feature)},
             "stages": stages_out,
             "slices": [dict(s, current=(s["id"] == cur_slice and in_loop), step=slice_step(s) if not s["done"] else None)
