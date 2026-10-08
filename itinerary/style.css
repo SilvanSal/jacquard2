@@ -1,14 +1,17 @@
-/* the type: Space Grotesk (Florian Karsten, SIL OFL 1.1, see fonts/OFL.txt) — a grotesk drawn from a mono, so
-   it is precise with a slight edge; one variable file (300–700, Latin subset, ~30 KB) for headings, text and the
-   tabular figures. Self-hosted: no CDN, works offline; the system face stands in until it has loaded. */
-@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk-var.woff") format("woff"); font-weight: 300 700; font-style: normal; font-display: swap; }
+/* the type: Geist + Geist Mono (Vercel × Basement Studio, SIL OFL 1.1, see fonts/OFL.txt) — one superfamily.
+   Geist (Swiss-precise neo-grotesk, made for interfaces, tabular figures) carries the text, the headings and the
+   chrome; Geist Mono is the drawing's annotation voice: phase numbers, spaced-capital eyebrows, figures in labels.
+   Variable weight 100–900, Latin subset, woff2 (~29 KB + ~23 KB). Self-hosted: no CDN, works offline; the system
+   face stands in until they have loaded. */
+@font-face { font-family: "Geist"; src: url("fonts/Geist-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 /* Itinerary — progress page. Tokens first; everything else uses them.
    Every colour is a light-dark() pair, so a theme is written once and follows the system's light / dark.
    <html data-theme> picks the material (theme.js); data-mode="light|dark" forces one mode (?mode=). */
 :root {
   /* type: one family; the overview uses three sizes only (title, row, meta) */
-  --font: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
+  --font: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "Geist Mono", ui-monospace, SFMono-Regular, "Cascadia Mono", Menlo, Consolas, monospace;
   --font-title: var(--font);       /* headings; a theme may give them their own voice */
   --font-meta: var(--font);        /* short metadata (dates, "Done", "Phase 5 of 6") */
   --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-base: 15px; --fs-lg: 17px; --fs-xl: 21px; --fs-2xl: 25px;
@@ -897,67 +900,105 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-cell-more .act { font-weight: 600; color: var(--accent-strong); }
 
 /* ══ the contrast UI: precise chrome around the organic map ══
-   Progress is drawn as ribs (app.js ribs()): slender, graduated, leaning a little more each, on a hairline spine
-   with one tension cable — inked where done, the accent where the work is now, the warm colour when Claude waits
-   for you, hairlines ahead. Monochrome + one accent; every line non-scaling, so it is crisp at any width. */
-:root { --rib-ink: var(--text); --rib-off: light-dark(#8e949d, #6d737d); --rib-faint: light-dark(#c4c8ce, #3d424a); }
-body { font-feature-settings: "ss04"; letter-spacing: -.003em; }
-.hero h1, .detail-title, .gc-title { letter-spacing: -.022em; font-weight: 650; }
-.meta, .status, .track-cap, .run-dur, .run-meta, .file-meta, .prow-meta, .dnav-pos, .mini-st, .gc-runs .muted { font-variant-numeric: tabular-nums; }
-.ribs, .msrib { display: block; overflow: visible; }
-.ribs line, .msrib line { vector-effect: non-scaling-stroke; stroke-linecap: butt; }
-.ribs .spine { stroke: var(--rib-faint); stroke-width: 1; }
-.ribs .cable { stroke: var(--rib-faint); stroke-width: .6; }
-.ribs .rib { stroke: var(--rib-off); stroke-width: .7; }
-.ribs .rib.on { stroke: var(--rib-ink); stroke-width: 1.5; }
-.ribs .rib.front { stroke-width: 2.4; }
-.rk-done .spine { stroke: var(--rib-ink); }
-.rk-done .cable { stroke: var(--rib-ink); stroke-width: .7; opacity: .55; }
-.rk-current .rib.on, .rk-current .spine, .rk-current .cable { stroke: var(--accent); }
-.rk-current .cable { opacity: .55; }
-.rk-blocked .rib.on, .rk-blocked .spine, .rk-blocked .cable { stroke: var(--wait-node); }
-.rk-blocked .cable { opacity: .6; }
-.rk-missing .rib { stroke: var(--warn); stroke-dasharray: 2 2; }
-.rk-skipped .rib { stroke-dasharray: 1.5 2; }
-/* the phase bar */
-.progress .segs { gap: 12px; }
-.progress .seg { gap: 7px; padding: 6px 2px 2px; border-radius: 6px; }
+   The map is organic; everything around it is drawn like a structural drawing: one family (Geist; Geist Mono for
+   annotations), hairlines, exact pixels, one accent. Progress is a span of ribs (app.js drawSpan): one continuous
+   fan of slender ribs across all the phases on a hairline spine, tips strung on a tension line — inked where done,
+   the accent where the work is now (the leading rib carries a node), warm when Claude waits for you, hairlines
+   ahead; the phase on screen gets a dimension line. */
+:root {
+  --rib-ink: var(--text);
+  --rib-off: light-dark(#7c828c, #6a717d);     /* ribs still ahead: hairlines, ≥ 3:1 on every ground (a state mark) */
+  --rib-line: light-dark(#cfd3d9, #3a3f48);    /* spine, joints and tension line */
+}
+.hero h1, .detail-title, .gc-title { letter-spacing: -.025em; font-weight: 640; }
+.meta, .status, .track-cap, .run-dur, .run-meta, .file-meta, .prow-meta, .dnav-pos, .mini-st, .gc-runs .muted, .live { font-variant-numeric: tabular-nums; }
+.eyebrow, .decision-kind, .gc-phase, .gc-sec h3, .run-sub { font-family: var(--mono); font-weight: 500; letter-spacing: .06em; }
+
+/* the span (shared by the phase bar, its compact copy and the pieces track) */
+.spanbox { position: relative; }
+.span { position: absolute; left: 0; top: 0; display: block; overflow: visible; pointer-events: none; }
+.span line, .span polyline { fill: none; stroke-linecap: butt; stroke-linejoin: round; }
+.span .spine { stroke: var(--rib-line); stroke-width: 1; }
+.span .spine.on { stroke: var(--rib-ink); }
+.span .cable { stroke: var(--rib-line); stroke-width: .75; }
+.span .joint { stroke: var(--rib-off); stroke-width: 1; }
+.span .rib { stroke: var(--rib-off); stroke-width: .75; transition: stroke .15s ease; }
+.span .rib.on { stroke: var(--rib-ink); stroke-width: 1.1; }
+.span .rk-current .rib.on { stroke: var(--accent); stroke-width: 1.5; }
+.span .rk-blocked .rib.on { stroke: var(--wait-node); stroke-width: 1.5; }
+.span .rib.front { stroke-width: 2.25; }
+.span .node { fill: var(--accent); }
+.span .rk-blocked .node { fill: var(--wait-node); }
+.span .rk-missing .rib { stroke: var(--warn); stroke-dasharray: 2 2; }
+.span .rk-skipped .rib { stroke-dasharray: 1.5 2; }
+.span .bay.is-hover .rib:not(.on) { stroke: var(--text-2); }
+.span .dimline line { stroke: var(--text); stroke-width: 1; }
+
+/* the phase bar: the drawing on top (43 px), the bays' names set below it */
+.progress { margin: var(--sp-4) 0 0; container-type: inline-size; }
+.progress .segs { gap: 10px; }
+.progress .seg { display: block; padding: 52px 0 0; border-radius: 4px; }
 .progress .seg:hover { background: none; }
-.progress .seg:hover .ribs .rib:not(.on) { stroke: var(--text-2); }
-.progress .seg-bar.rb { height: 26px; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
-.progress-compact .seg-bar.rb { height: 18px; }
-.progress .seg-label { font-size: 12px; font-weight: 500; letter-spacing: .01em; color: var(--muted); text-decoration: none; padding-bottom: 6px; }
+.progress .seg:focus-visible { outline-offset: 3px; }
+.progress .seg-label { display: flex; align-items: baseline; gap: 6px; padding: 0 0 2px; font-size: 12.5px; line-height: 16px; font-weight: 500; letter-spacing: -.003em;
+  color: var(--muted); text-decoration: none; }
+.seg-n { flex: none; font-family: var(--mono); font-size: 10.5px; font-weight: 450; letter-spacing: 0; color: var(--faint); }
+.progress .seg:hover .seg-label { color: var(--text); }
 .progress .seg-done .seg-label { color: var(--text-2); }
-.progress .seg-current .seg-label { color: var(--accent); font-weight: 600; }
-.progress .seg-blocked .seg-label { color: var(--wait); font-weight: 600; }
-/* the phase on screen: a precise bar under its spine and a small square at its root */
-.progress .seg.is-viewed .seg-bar.rb { box-shadow: none; }
-.progress .seg.is-viewed .seg-bar.rb::after { content: ""; position: absolute; left: 0; right: 0; bottom: -5px; height: 2px; background: var(--text); }
-.progress .seg.is-viewed .seg-bar.rb::before { content: ""; position: absolute; left: 0; bottom: -7px; width: 6px; height: 6px; background: var(--text); }
+.progress .seg-current .seg-label, .progress .seg-current .seg-n { color: var(--accent); }
+.progress .seg-current .seg-label { font-weight: 600; }
+.progress .seg-blocked .seg-label, .progress .seg-blocked .seg-n { color: var(--wait); }
+.progress .seg-blocked .seg-label { font-weight: 600; }
 .progress .seg.is-viewed .seg-label { color: var(--text); font-weight: 600; }
 .progress .seg-current.is-viewed .seg-label { color: var(--accent); }
 .progress .seg-blocked.is-viewed .seg-label { color: var(--wait); }
-.status { font-size: 13px; letter-spacing: .005em; }
+@container (max-width: 640px) { .progress .seg-n { display: none; } }
+@container (max-width: 520px) { .progress .segs { gap: 14px; } .progress .seg-label { font-size: 11.5px; letter-spacing: 0; } }
+.progress-compact { margin-top: var(--sp-2); }
+.progress-compact .seg { padding-top: 35px; }
+.progress-compact .seg-label { font-size: 12px; }
+.progress-compact .seg-n { display: none; }
+.status { margin-top: var(--sp-3); font-size: 13px; }
 .status-where { font-weight: 600; }
-/* the pieces track in the focus card */
+
+/* the pieces track in the focus card: the same span, small */
+.focus-track { align-items: flex-end; }
 .focus-track .track { width: 184px; gap: 8px; }
-.focus-track .tseg.rb { height: 22px; align-items: flex-end; border-radius: 3px; }
-.focus-track .tseg.rb::before { display: none !important; }
-.focus-track .tseg.rb .ribs { width: 100%; height: 20px; }
-.focus-track .tseg.rb:hover .rib:not(.on) { stroke: var(--text-2); }
-/* the mini-stepper: one rib per step, rising, joined by a hairline spine */
-.ministep.rb .ms { gap: 5px; }
-.ministep.rb .ms::before { top: 23px; height: 1px; background: var(--rib-faint) !important; }
-.ministep.rb .ms-done::before, .ministep.rb .ms-current::before, .ministep.rb .ms-blocked::before, .ministep.rb .ms-skipped::before { background: var(--rib-ink) !important; }
-.msrib { position: relative; z-index: 1; width: 24px; height: 24px; }
-.msrib .rib { stroke: var(--rib-off); stroke-width: .8; }
-.msrib.rk-done .rib { stroke: var(--rib-ink); stroke-width: 1.8; }
-.msrib.rk-current .rib { stroke: var(--accent); stroke-width: 2.4; }
-.msrib.rk-blocked .rib { stroke: var(--wait-node); stroke-width: 2.4; }
+.focus-track .tseg { height: 20px; border-radius: 2px; }
+.focus-track .tseg::before { display: none !important; }
+.track-cap { line-height: 20px; }
+
+/* the mini-stepper: one rib per step, longer each time, on a hairline spine */
+.ministep .ms { gap: 5px; }
+.ministep .ms::before { top: 23px !important; height: 1px !important; border-radius: 0 !important; background: var(--rib-line) !important; }
+.ministep :is(.ms-done, .ms-current, .ms-blocked, .ms-skipped)::before { background: var(--rib-ink) !important; }
+.msrib { position: relative; z-index: 1; display: block; width: 24px; height: 24px; overflow: visible; }
+.msrib .rib { stroke: var(--rib-off); stroke-width: .9; stroke-linecap: butt; }
+.msrib.rk-done .rib { stroke: var(--rib-ink); stroke-width: 1.6; }
+.msrib.rk-current .rib { stroke: var(--accent); stroke-width: 2.2; }
+.msrib.rk-blocked .rib { stroke: var(--wait-node); stroke-width: 2.2; }
 .msrib.rk-skipped .rib { stroke-dasharray: 1.5 2; }
-.msrib .cap { fill: var(--accent); }
-.msrib.rk-blocked .cap { fill: var(--wait-node); }
-.ministep.rb .ms-label { font-size: 12px; letter-spacing: .01em; }
+.msrib .node { fill: var(--accent); }
+.msrib.rk-blocked .node { fill: var(--wait-node); }
+.ministep .ms-label { font-size: 12px; }
+
+/* chrome: precise, flat, hairline */
+.vtoggle { padding: 2px; border-radius: 8px; background: none; border: 1px solid var(--border-strong); }
+.vt { padding: 2px 12px; border-radius: 5px; font-size: 12.5px; font-weight: 550; line-height: 20px; color: var(--muted); }
+.vt[aria-pressed="true"] { background: var(--text); color: var(--bg); box-shadow: none; }
+.vt:focus-visible { border-radius: 5px; }
+.live { font-size: 12.5px; }
+.live::before { width: 6px; height: 6px; }
+.legend { gap: var(--sp-2) var(--sp-5); font-size: 12.5px; }
+.looks { font-size: 12.5px; }
+.look { border-radius: 6px; }
+.look[aria-pressed="true"] { background: none; box-shadow: inset 0 0 0 1px var(--border-strong); }
+.focus { border-radius: 10px; }
+.focus-main::after { border-radius: 10px; }
+.chip { border-radius: 6px; font-weight: 550; }
+.g-ctrl { border-radius: 8px; }
+.g-ctrl button { border-radius: 6px; }
+.g-ctrl button:focus-visible { border-radius: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

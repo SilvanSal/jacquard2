@@ -1,7 +1,15 @@
-Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
+Fonts in this folder
 
-SpaceGrotesk-var.woff in this folder is a subset (Latin, variable weight 300–700) of Space Grotesk,
-made with fontTools from the variable TTF; it is distributed under the same license.
+Geist-var.woff2      Geist, variable weight 100-900, Latin subset (Fontsource build of the upstream release)
+GeistMono-var.woff2  Geist Mono, variable weight 100-900, Latin subset (Fontsource build of the upstream release)
+
+Upstream: https://github.com/vercel/geist-font (Vercel in collaboration with Basement Studio).
+Both are Latin subsets of the upstream fonts (no other change; the family declares no Reserved Font Name)
+and are distributed under the license below (SIL Open Font License 1.1).
+
+=====================================================================
+
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -21,7 +29,7 @@ with others.
 
 The OFL allows the licensed fonts to be used, studied, modified and
 redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded,
+fonts, including any derivative works, can be bundled, embedded, 
 redistributed and/or sold with any software provided that any reserved
 names are not used by derivative works. The fonts and derivatives,
 however, cannot be released under any other type of license. The
@@ -68,7 +76,7 @@ Name(s) unless explicit written permission is granted by the corresponding
 Copyright Holder. This restriction only applies to the primary font name as
 presented to the users.
 
-4) The name(s) of the Copyright Holder(s) and the Author(s) of the Font
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
 Software shall not be used to promote, endorse or advertise any
 Modified Version, except to acknowledge the contribution(s) of the
 Copyright Holder(s) and the Author(s) or with their explicit written

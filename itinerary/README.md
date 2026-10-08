@@ -4,17 +4,19 @@ A small web page that answers four questions about the project: **where is it, w
 and does anything need me?**
 
 - **Header** — the project, the phase bar, and one short line ("Phase 5 of 6 · Working", the "Phase 5 of 6" in
-  the same blue as the current segment; amber "Waiting for your answer" when Claude needs you). The phase bar is
-  six thick, named segments (Start · Your idea · Architecture · Plan · Build · Finish — the `short` names in
-  `stages.json`; full name in the tooltip and for screen readers). Colour is the pipeline's state (done · now ·
-  waiting for you · later); a ring and an underline mark the phase on screen. Every segment opens its phase;
-  it is one tab stop, Left/Right/Home/End move along it, Enter opens (`aria-current="page"` = shown,
-  `"step"` = where the pipeline is). On narrow panes the bar also sits in the detail's top bar, so any phase
-  is one click away from every view.
+  the accent of the current bay; "Waiting for your answer" in the warm colour when Claude needs you). The phase bar
+  is a **span of ribs** (see "The span" below) with six bays, named underneath (01 Start · 02 Your idea · 03
+  Architecture · 04 Plan · 05 Build · 06 Finish — the `short` names in `stages.json`; the numbers drop away below
+  640 px; full name in the tooltip and for screen readers). Ink = done, accent = now, warm = waiting for you,
+  hairline = ahead; a dimension line (a rule with end ticks) under a bay and its set name mark the phase on screen.
+  Every bay is a button that opens its phase; it is one tab stop, Left/Right/Home/End move along it, Enter opens
+  (`aria-current="page"` = shown, `"step"` = where the pipeline is). On narrow panes a compact copy sits in the
+  detail's top bar, so any phase is one click away from every view.
 - **Overview** — one rail with the phases only, each a single row with its own node shape (done · now ·
   waiting for you · next · later — colour is never the only signal). Under the current phase, one focus card:
   what is happening right now (e.g. "Piece 2 of 3 · See what expires soon" with a Check · Research · Build ·
-  Review · Handoff mini-stepper and a pieces bar), or the open questions when Claude is waiting for you.
+  Review · Handoff mini-stepper — one rib per step, longer each time, the current one carrying a node — and the
+  pieces as a small span, one rib per step of each piece), or the open questions when Claude is waiting for you.
   Click a phase for its steps, the card for the current piece.
 - **Detail** (click any step or piece) — what happened, the decisions (the question, what was chosen, your own
   words, the options), the work done (which helper ran, how long, its report), the files (by their titles; they
@@ -60,22 +62,62 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
 - **Moving around** — wheel / pinch zooms at the pointer, drag pans, double-click zooms in; buttons − + (now) Fit;
   keys `+` `−` `0` and the arrows; Tab walks the steps in reading order (a focused step opens its files to Tab into),
   Enter opens. Hovering or focusing a node keeps its neighbourhood and dims the rest, with a short tooltip. The first
-  view is the whole map; only on small screens does it then drift towards where the project is now.
-- **Clicks** — a step opens the same detail as the list, in a panel over the map; Back / Esc returns to the map
-  exactly as it was. A file or folder that exists is shown in the file manager (folders open in it) through
+  view is the whole map, fitted again if it changes size before you touch it (the face loading); only on small panes (narrower than about 620 px) does it then drift towards where the project is now.
+- **Clicks** — a step grows into a **cell**: the map zooms so the step sits left of centre, the circle is redrawn
+  large with its own seeded halo (alive if it is the current step), growing from its size on screen. Its files and
+  folders orbit it as satellite dots (wide: two arcs on the left, clear of the flow line; narrow, < 720 px: an arc
+  over the top, names on hover / focus) — click one to show it in the file manager (with the small card below). Its
+  essentials (what happened, what the step does, who worked on it, your decisions) sit beside it (wide: right of
+  the cell, under the flow line so the next step stays visible; narrow: underneath), with "All details →" for the
+  full panel. The neighbours stay visible, smaller and faded. Behind it lies a **veil**: organic white dust built
+  from the halos' own contour family — opaque under the laid-out content (the cell, every satellite and the card,
+  measured from their real boxes plus a margin, so it fits at every zoom and pane width), then thinning out in
+  seeded, blurred puffs in three ever softer layers; never a rectangle or a plain radial gradient, so no text sits
+  on a line or label of the map. Esc, a click on empty canvas or × shrink it back to the exact former view (and
+  focus returns to the step); Tab moves through the card and satellites; with "reduce motion" it opens and closes
+  without animation. A file or folder that exists is shown in the file manager (folders open in it) through
   `serve.py`'s `/__open`, and a small card offers Open / Read here / Copy path / its step; under a plain static server
   the path is copied instead. A dashed one says which step will create it.
+
+Any panel opened from the cell ("All details") is the same detail as the list, over the map; Back / Esc returns
+to the map exactly as it was.
 
 The graph view is one white surface: the map is pure white, and while it is shown the header (and the step panel)
 use the theme's light variant on white, whatever the stored theme or the system's dark mode (`theme.js` flags it
 before the first paint, so there is no dark flash). The list view keeps its theme and mode.
+
+## Type and the span (the precise chrome around the organic map)
+
+The map is organic; everything around it — header, progress, panels, list chrome, controls, legend — is drawn like a
+structural drawing: one type family, hairlines, exact pixels, one accent.
+
+- **Type: Geist + Geist Mono** (Vercel × Basement Studio, SIL Open Font License 1.1 — `fonts/OFL.txt`). Geist, a
+  Swiss-precise neo-grotesk made for interfaces, sets the text, headings, map labels and chrome (tabular figures for
+  dates, counts and durations); Geist Mono is the drawing's annotation voice: phase numbers, spaced-capital eyebrows
+  ("PHASE 3 OF 6"), and the Card theme's metadata. Self-hosted in `fonts/` as variable woff2 (weight 100–900, Latin
+  subset: 29 KB + 23 KB), `font-display: swap` behind the system face; no CDN, works offline. (Space Grotesk was
+  tried first: more character, but less calm in running text; Satoshi / General Sans were ruled out — Fontshare's
+  licence forbids redistributing the files.)
+- **The span** (`drawSpan` in `app.js`), after Calatrava's ribbed structures (the Milwaukee brise-soleil, the Oculus,
+  the cable-stayed spans): one continuous run of slender ribs across all six phases, every rib standing on a hairline
+  spine and pointing away from one focal point far below the bar, so the run fans very slightly; rib lengths follow
+  one asymmetric arch (rising to a crest at about 62 % of the width, falling back more gently); a fine tension line
+  runs through all the tips. Each phase is a bay of the span (pitch 9 px; bays separated by a gap and a small joint
+  on the spine). Done ribs are inked, the current bay's ribs up to its share done are in the accent and its leading
+  rib carries a node, "waiting for you" is warm, ribs ahead are hairlines (≥ 3:1). The geometry is measured from the
+  real button boxes on every render and resize, so it is crisp at any width; the drawing is `aria-hidden`, the
+  buttons on top carry the labels. The same span, smaller, draws the narrow detail bar and the pieces bar.
+- **Chrome**: List | Graph is a hairline segmented control (the chosen view inked); chips, cards and the zoom buttons
+  have small, square-ish radii.
 
 ## Themes
 
 Four looks, switchable under the legend ("Look"), remembered per browser; `?theme=linen|card|riso|clean` in the URL
 wins (and `?mode=light|dark` forces a mode). Each has a light and a dark variant that follows the system. Texture
 sits only on the page ground and on chrome (rail, phase bar, card edges), never on the reading surfaces (detail,
-reader, decision cards). Everything is CSS gradients or a tiny inline SVG noise filter: no images, no web fonts.
+reader, decision cards). Everything is CSS gradients or a tiny inline SVG noise filter: no images. All four share
+the type and the progress geometry below; Riso's doubly printed heavy title is the one place where a theme's
+voice pulls against the precise chrome.
 
 - **Linen** (default) — undyed linen ground with a fine warp/weft slub; natural-dye colours: indigo for now, madder for
   "waiting for you", woad green for done, logwood violet for "looks skipped". Finished phases are joined by a plied
@@ -157,7 +199,7 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 ## Files
 
-`index.html` · `app.js` · `graph.js` · `style.css` · `theme.js` (the page) · `stages.json` (catalogue) · `build-state.py` (state builder,
+`index.html` · `app.js` · `graph.js` · `style.css` · `theme.js` (the page) · `fonts/` (Geist + Geist Mono, OFL) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two
 `settings.json` entries (`SubagentStart`, second `SubagentStop` group), see

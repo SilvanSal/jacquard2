@@ -611,14 +611,19 @@
       return (c && G && G.stageNode.get(c)) || (G && G.nodes[0]);
     };
     // first look: the whole map, then a gentle drift towards where the project is now
+    // the first view is kept as long as nobody has moved the map: if the map or its pane changes size meanwhile
+    // (the self-hosted face loading, the header settling), the whole-map view is fitted again
+    let fitSnap = null;
+    const untouched = () => !!fitSnap && view.k === fitSnap.k && view.x === fitSnap.x && view.y === fitSnap.y && !cellId;
     function initialView() {
       if (!G || !W || !H) return;
       fitted = true;
       const f = fitView();
       view = f; apply();
+      fitSnap = f;
       const n = nowNode();
       // only when the whole map is too small to read does it drift towards "now"
-      if (!n || f.k >= 0.62 || api.keepFit && api.keepFit()) return;
+      if (!n || f.k >= 0.42 || api.keepFit && api.keepFit()) return;   // ~ under 620 px wide
       const k = Math.min(1, f.k * 1.3);
       if (k > f.k * 1.05) setTimeout(() => { if (view.k === f.k && view.x === f.x) animateTo(contain(centreOn(n, k)), 1100); }, reduced() ? 0 : 700);
     }
@@ -634,7 +639,7 @@
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
-      if (!fitted && W && H) initialView();
+      if ((!fitted || untouched()) && W && H) initialView();
       if (hadFocus) { const el = gN.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`); if (el) el.focus({ preventScroll: true }); }
       if (cellId) {
         const n = G.byId.get(cellId);
@@ -1137,7 +1142,7 @@
     const ro = new ResizeObserver(() => {
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
-      if (W && H && G && !fitted) initialView();
+      if (W && H && G && (!fitted || untouched())) initialView();
       else if (W && H && G) { if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); } apply(); }
     });
     ro.observe(host);

@@ -262,7 +262,7 @@
     window.addEventListener('popstate', onPop);
     WIDE.addEventListener('change', () => { ensureSelection(); renderAll(); });
     // the map measures its labels: once the self-hosted face has loaded, it is drawn again with the real widths
-    if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Space Grotesk"').then(() => { graphKey = null; renderGraph(); }, () => {});
+    if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Geist"').then(() => { graphKey = null; renderGraph(); }, () => {});
     await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase');
     if (qs || qp || qph) {
@@ -778,6 +778,7 @@
     const unknown = allRuns().filter((r) => r.status === 'unknown');
     if (unknown.length) html += `<p class="note">${ICON.info}<span>${plural(unknown.length, 'helper run')} started but never reported back (the session may have ended while it ran).</span></p>`;
     $('hero').innerHTML = html;
+    drawSpans();
   }
 
   function phaseFraction(p) {
@@ -796,39 +797,101 @@
   }
 
 
-  // ───────── ribs: the progress geometry ─────────
-  // After Calatrava's brise-soleil (Milwaukee) and cable-stayed spans: slender ribs of graduated length rise from
-  // a spine and lean a little more each, with one fine cable from the first root to the last tip. Ribs up to the
-  // share done are inked (the live phase's in the accent, "waiting for you" in the warm colour), the rest stay
-  // hairlines. A stretched viewBox with non-scaling strokes keeps every line crisp at any width.
+  // ───────── the span: progress drawn as one Calatrava-like structure ─────────
+  // After the Milwaukee brise-soleil and the Oculus: one continuous run of slender ribs across all the phases,
+  // fanning from a single focal point below the bar, their lengths following one asymmetric arch (a cantilevered
+  // sweep that peaks past the middle), standing on a hairline spine, their tips strung on a fine tension line.
+  // A phase is one bay of the span. Ribs are inked where the work is done, in the accent where it is now (the
+  // leading rib carries a node), warm when Claude waits for you, hairlines ahead. The geometry is measured from
+  // the real segment boxes (drawSpans, on every render and resize), so it is exact pixels at any width.
   const RIBK = { done: 'done', current: 'current', blocked: 'blocked', missing: 'missing', skipped: 'skipped', notneeded: 'skipped' };
-  function ribs(f, status, n = 13, H = 26) {
-    const kind = RIBK[status] || 'later';
-    const on = kind === 'done' ? n : Math.min(n, Math.max(kind === 'current' || kind === 'blocked' ? 1 : 0, Math.round(f * n)));
-    const y0 = H - 1;
-    let s = '';
-    for (let j = 0; j < n; j++) {
-      const u = n > 1 ? j / (n - 1) : 1;
-      const x = 1 + u * 93, h = (H - 2) * (0.3 + 0.66 * Math.pow(u, 1.45)), lean = 0.5 + 4.5 * u;
-      const cls = j < on ? (j === on - 1 && kind !== 'done' ? 'rib on front' : 'rib on') : 'rib';
-      s += `<line class="${cls}" x1="${x.toFixed(2)}" y1="${y0}" x2="${(x + lean).toFixed(2)}" y2="${(y0 - h).toFixed(2)}"/>`;
-    }
-    const tip = (H - 2) * 0.96;
-    return `<svg class="ribs rk-${kind}" viewBox="0 0 100 ${H}" preserveAspectRatio="none" aria-hidden="true" focusable="false">`
-      + `<line class="spine" x1="0" y1="${y0}" x2="100" y2="${y0}"/><line class="cable" x1="1" y1="${y0}" x2="98.5" y2="${(y0 - tip).toFixed(2)}"/>${s}</svg>`;
+  const SPAN = {            // per kind of span: rib zone height, rib pitch, end height and peak position (shares)
+    bar: { H: 32, pitch: 9, lo: 0.26, peak: 0.62, dim: true },
+    compact: { H: 18, pitch: 8, lo: 0.3, peak: 0.62, dim: true },
+    track: { H: 18, pitch: 6, lo: 0.3, peak: 0.62, dim: false },
+  };
+  const f3 = (v) => Math.round(v * 100) / 100;
+  // the arch: rises from `lo` to 1 at `peak` and falls back towards lo, a smooth, slightly asymmetric gesture
+  function archH(u, c) {
+    const s = u < c.peak ? Math.sin((Math.PI / 2) * (u / c.peak)) : Math.cos((Math.PI / 2) * ((u - c.peak) / (1 - c.peak)) * 0.82);
+    return c.lo + (1 - c.lo) * Math.pow(Math.max(0, s), 1.35);
   }
-  // one rib for a step of the mini-stepper: taller with every step, the current one capped with a small node
+  function drawSpan(box) {
+    const svg = box.querySelector(':scope > .span');
+    const c = SPAN[box.dataset.span] || SPAN.bar;
+    const segs = [...box.querySelectorAll('[data-arc]')];
+    if (!svg || !segs.length) return;
+    const br = box.getBoundingClientRect();
+    if (!br.width) return;                                       // not laid out (hidden): drawn when it shows
+    const W = br.width;
+    const base = c.H + 0.5, Hs = c.H + (c.dim ? 13 : 2);
+    const Fx = W * c.peak, D = Math.max(W, 260) * 2.6;        // the fan's focal point, far below the peak
+    let ribs = '', joints = '', dim = '', spineOn = 0;
+    const tips = [];
+    segs.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const L = r.left - br.left + 1, R = r.right - br.left - 1;
+      const kind = RIBK[el.dataset.st] || 'later';
+      const f = kind === 'done' ? 1 : +el.dataset.f || 0;
+      const n = +el.dataset.n || Math.max(3, Math.floor((R - L) / c.pitch) + 1);
+      const on = kind === 'done' ? n : kind === 'current' || kind === 'blocked' ? Math.max(1, Math.min(n, Math.round(f * n + 1e-6))) : 0;
+      let g = '';
+      for (let j = 0; j < n; j++) {
+        const x = L + (j * (R - L)) / (n - 1), u = x / W;
+        const h = c.H * archH(u, c);
+        const dx = x - Fx, len = Math.hypot(dx, D);
+        const tx = x + (dx / len) * h, ty = base - (D / len) * h;
+        const front = j === on - 1 && kind !== 'done';
+        g += `<line class="rib${j < on ? ' on' : ''}${front ? ' front' : ''}" x1="${f3(x)}" y1="${base}" x2="${f3(tx)}" y2="${f3(ty)}"/>`;
+        if (front) g += `<circle class="node" cx="${f3(tx)}" cy="${f3(ty)}" r="${c.H > 20 ? 2.4 : 1.9}"/>`;
+        tips.push([tx, ty]);
+        if (j < on) spineOn = Math.max(spineOn, x);
+      }
+      ribs += `<g class="bay rk-${kind}" data-i="${i}">${g}</g>`;
+      if (i > 0) {
+        const pr = segs[i - 1].getBoundingClientRect(), jx = (pr.right + r.left) / 2 - br.left;
+        joints += `<line class="joint" x1="${f3(jx)}" y1="${base - 2.5}" x2="${f3(jx)}" y2="${base + 2.5}"/>`;
+      }
+      if (c.dim && el.classList.contains('is-viewed')) {   // the phase on screen: a dimension line under its bay
+        const y = base + 8;
+        dim = `<g class="dimline"><line x1="${f3(L)}" y1="${y}" x2="${f3(R)}" y2="${y}"/><line x1="${f3(L)}" y1="${y - 3.5}" x2="${f3(L)}" y2="${y + 3.5}"/><line x1="${f3(R)}" y1="${y - 3.5}" x2="${f3(R)}" y2="${y + 3.5}"/></g>`;
+      }
+    });
+    const cable = tips.length > 1 ? `<polyline class="cable" points="${tips.map(([x, y]) => `${f3(x)},${f3(y)}`).join(' ')}"/>` : '';
+    svg.setAttribute('width', f3(W)); svg.setAttribute('height', Hs); svg.setAttribute('viewBox', `0 0 ${f3(W)} ${Hs}`);
+    svg.innerHTML = `${cable}<line class="spine" x1="0" y1="${base}" x2="${f3(W)}" y2="${base}"/>`
+      + (spineOn ? `<line class="spine on" x1="0" y1="${base}" x2="${f3(spineOn)}" y2="${base}"/>` : '') + joints + ribs + dim;
+  }
+  // pointing at or focusing a bay's button lifts its hairlines (the drawing sits under the buttons)
+  function spanHover(e) {
+    const el = e.target.closest && e.target.closest('[data-arc]');
+    const box = el ? el.closest('.spanbox') : e.target.closest && e.target.closest('.spanbox');
+    if (!box) return;
+    const i = el ? [...box.querySelectorAll('[data-arc]')].indexOf(el) : -1;
+    const on = e.type === 'pointerover' || e.type === 'focusin';
+    box.querySelectorAll('.span .bay').forEach((g) => g.classList.toggle('is-hover', on && +g.dataset.i === i));
+  }
+  ['pointerover', 'pointerout', 'focusin', 'focusout'].forEach((t) => document.addEventListener(t, spanHover));
+  const spanRO = window.ResizeObserver ? new ResizeObserver((es) => es.forEach((e) => drawSpan(e.target))) : null;
+  function drawSpans() {
+    if (spanRO) spanRO.disconnect();
+    document.querySelectorAll('.spanbox').forEach((b) => { drawSpan(b); if (spanRO) spanRO.observe(b); });
+  }
+  // one rib for a step of the mini-stepper, from the same family: longer with every step, leaning out a little
+  // more; the current one carries the node
   function stepRib(status, i, n) {
     const kind = RIBK[status] || 'later';
-    const h = 8 + (12 * i) / Math.max(1, n - 1), lean = 0.6 + 2.4 * (i / Math.max(1, n - 1));
-    return `<svg class="msrib rk-${kind}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line class="rib on" x1="12" y1="23" x2="${(12 + lean).toFixed(2)}" y2="${(23 - h).toFixed(2)}"/>`
-      + `${kind === 'current' || kind === 'blocked' ? `<circle class="cap" cx="${(12 + lean).toFixed(2)}" cy="${(23 - h).toFixed(2)}" r="2.6"/>` : ''}</svg>`;
+    const u = i / Math.max(1, n - 1);
+    const h = 9 + 12 * Math.sin((Math.PI / 2) * u), lean = 0.8 + 3.2 * u;
+    const tx = f3(12 + lean), ty = f3(23.5 - h);
+    return `<svg class="msrib rk-${kind}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line class="rib" x1="12" y1="23.5" x2="${tx}" y2="${ty}"/>`
+      + `${kind === 'current' || kind === 'blocked' ? `<circle class="node" cx="${tx}" cy="${ty}" r="2.4"/>` : ''}</svg>`;
   }
 
-  // The phase bar is also the way between phases: every segment is a button that opens its phase.
-  // Two separate signals: the colour is the pipeline's state (done · now · waiting for you · later); the ring
-  // and underline mark the phase the page is showing (aria-current="page"). The live phase, when it is not
-  // the one shown, is aria-current="step". One tab stop; Left/Right/Home/End move along it (see onKey).
+  // The phase bar is also the way between phases: every bay is a button that opens its phase.
+  // Two separate signals: the colour is the pipeline's state (done · now · waiting for you · later); the
+  // dimension line and the set name mark the phase the page is showing (aria-current="page"). The live phase,
+  // when it is not the one shown, is aria-current="step". One tab stop; Left/Right/Home/End move along it (see onKey).
   // ctx '' = the header; 'd' = the copy in the narrow detail bar (so phases are reachable from every view).
   const viewedSel = () => { const t = [...stack].reverse().find((e) => e.sel); return t ? t.sel : null; };
   const viewedPhase = () => (viewName() === 'list' ? null : phaseOfSel(viewedSel()));
@@ -843,11 +906,11 @@
       const isViewed = p.ph.id === viewed;
       const st = STATUS[p.status] || '';
       const cur = isViewed ? ' aria-current="page"' : live && live.index === i ? ' aria-current="step"' : '';
-      return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg tabindex="${i === tab ? 0 : -1}"
+      return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg data-arc data-st="${esc(p.status)}" data-f="${f3(f)}" tabindex="${i === tab ? 0 : -1}"
           aria-label="${esc(`Phase ${i + 1} of ${n}: ${p.ph.title} (${st})`)}" title="${esc(`Phase ${i + 1} · ${p.ph.title} · ${st}`)}"${cur}>
-          <span class="seg-bar rb">${ribs(f, p.status, ctx ? 11 : 13, ctx ? 18 : 26)}</span><span class="seg-label" aria-hidden="true">${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
+          <span class="seg-label" aria-hidden="true"><span class="seg-n">${String(i + 1).padStart(2, '0')}</span>${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
     }).join('');
-    return `<nav class="progress${ctx ? ' progress-compact' : ''}" aria-label="Phase progress"><ol class="segs">${segs}</ol></nav>`;
+    return `<nav class="progress spanbox${ctx ? ' progress-compact' : ''}" data-span="${ctx ? 'compact' : 'bar'}" aria-label="Phase progress"><svg class="span" aria-hidden="true" focusable="false"></svg><ol class="segs">${segs}</ol></nav>`;
   }
   // roving tab stop: the focused segment becomes the bar's one tab stop
   function rove(el) {
@@ -905,10 +968,13 @@
     const segs = items.map((it) => {
       const label = `Piece ${it.index + 1} of ${n}: ${pieceTitle(it.piece)} (${STATUS[it.status] || it.status})`;
       const loop = loopIds().filter((x) => x !== 'drift');
-      const pf = it.status === 'done' ? 1 : it.piece && it.piece.steps ? loop.filter((id) => it.piece.steps[id]).length / Math.max(1, loop.length) : 0;
-      return `<button type="button" class="tseg rb tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}">${ribs(pf, it.status, 7, 20)}</button>`;
+      // one rib per step of the piece: the steps done are inked, the one under way leads (+0.5 = it is the front rib)
+      const live = it.status === 'current' || it.status === 'blocked';
+      const ds = it.piece && it.piece.steps ? loop.filter((id) => it.piece.steps[id]).length : 0;
+      const pf = it.status === 'done' ? 1 : Math.min(1, (ds + (live ? 0.5 : 0)) / Math.max(1, loop.length));
+      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}" data-arc data-st="${esc(it.status)}" data-f="${f3(pf)}" data-n="${loop.length}"></button>`;
     }).join('');
-    return `<div class="focus-track"><span class="track" role="group" aria-label="Pieces">${segs}</span><span class="track-cap">${esc(caption)}</span></div>`;
+    return `<div class="focus-track"><span class="track spanbox" data-span="track" role="group" aria-label="Pieces"><svg class="span" aria-hidden="true" focusable="false"></svg>${segs}</span><span class="track-cap">${esc(caption)}</span></div>`;
   }
 
   // the one card under the current phase: what exactly is happening (no nested lists)
@@ -922,7 +988,7 @@
     if (pieceIt) {
       target = `piece:${cs.id}`; sel = isSelected('piece', cs.id);
       head = `<span class="focus-kicker">Piece ${pieceIt.index + 1} of ${p.items.length} ·</span> ${esc(pieceTitle(cs))}`;
-      body += `<ol class="ministep rb" aria-label="Steps for this piece">${pieceIt.children.map((ch, ci, all) =>
+      body += `<ol class="ministep" aria-label="Steps for this piece">${pieceIt.children.map((ch, ci, all) =>
         `<li class="ms ms-${esc(markKey(ch.status))}">${stepRib(ch.status, ci, all.length)}<span class="ms-label" aria-hidden="true">${esc(shortTitle(ch.stage))}</span><span class="sr-only">${esc(ch.stage.title)}: ${esc(STATUS[ch.status] || ch.status)}</span></li>`).join('')}</ol>`;
       body += whoLine(c.stage, cs.id) + waitLines(c.stage) + piecesTrack(p.items);
     } else {
@@ -957,6 +1023,7 @@
     }
     h += '</ol>';
     $('steps').innerHTML = h;
+    drawSpans();
     const otherOpen = !!document.querySelector('.other-files[open]');
     $('master-foot').innerHTML = `<ul class="legend" aria-label="What the marks mean">
         ${['done', 'current', 'blocked', 'next', 'later'].map((s) => `<li>${mark(s, 'mark-xs')}${esc(STATUS[s])}</li>`).join('')}
@@ -990,6 +1057,7 @@
     if (t.file) { renderReader(t.file); if (opts.focus) focusTitle(); return; }
     const body = t.sel.type === 'piece' ? pieceDetail(t.sel.id) : t.sel.type === 'phase' ? phaseDetail(t.sel.id) : stageDetail(t.sel.id);
     el.innerHTML = detailBar() + `<article class="detail-inner">${navTop(t.sel)}${body}${pagerBottom(t.sel)}</article>`;
+    drawSpans();
     el.querySelectorAll('details[data-k]').forEach((d) => { if (openDetails.has(d.dataset.k)) d.open = true; });
     if (opts.scroll != null || viewName() !== 'list') sc.scrollTop = keep;
     const fk = opts.focusKey && el.querySelector(`[data-key="${CSS.escape(opts.focusKey)}"]:not([disabled])`);
@@ -1507,6 +1575,7 @@
       ${CONFIG ? '' : '<p class="reader-hint">To open it on your computer, copy its path or ask Claude in the chat to show it to you. (Started with <code>python itinerary/serve.py</code>, this page can also show it in its folder or open it.)</p>'}
       <div id="reader-body" class="md"><p class="muted">Loading…</p></div>
     </article>`;
+    drawSpans();
     scroller().scrollTop = 0;
     let text;
     try {
