@@ -21,6 +21,10 @@
   root.setAttribute('data-theme', current);
   var mode = params.get('mode');
   if (mode === 'light' || mode === 'dark') root.setAttribute('data-mode', mode);
+  // the graph view is one white sheet: flag it before the first paint, so a dark system shows no dark flash
+  // while app.js is still loading (style.css: html[data-graph-boot])
+  var view = params.get('view');
+  try { if (view ? view === 'graph' : localStorage.getItem('itinerary.view') === 'graph') root.setAttribute('data-graph-boot', ''); } catch (e) { /* fine */ }
 
   window.ItineraryTheme = {
     list: THEMES,

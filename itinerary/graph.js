@@ -1,31 +1,30 @@
-/* Itinerary — graph view: the pipeline as a living map (steps, your decisions, the files and folders they
- * make). Drawn from stages.json + state.json at runtime, like the list; app.js hands it the data and the
- * actions (open a step, show a folder) through a small api object.
+/* Itinerary — graph view: the pipeline as a quiet map (steps and the files and folders they make). Drawn
+ * from stages.json + state.json at runtime, like the list; app.js hands it the data and the actions (open a
+ * step, show a folder) through a small api object.
  *
- * Layout is computed, never stored, and never moves (no physics): two phases per row, rows alternate
- * direction (a meander: left→right, a soft U-turn, right→left …), each row rides a gentle wave. A step's
- * files hang below it as a short chain of pebbles on root-like tendrils. Your decisions are small "You" nodes
- * on the step. The per-piece loop arcs over its steps; the iteration loop returns along the outside.
- * Every line is a curve (cubic Béziers / Catmull-Rom splines): nothing is straight.
+ * Visual language: a step is a solid black circle (a little larger when the step weighs more); around it an
+ * organic halo carries how finished it is — none before it starts, grown in proportion to the work done
+ * (e.g. 1 of 3 pieces), full and settled when done, slowly alive where the project is now, warm when it
+ * waits for you. Lines are straight. Files and folders are small dots in a tree under their step, shown only
+ * when zoomed in or while their step is pointed at / focused (level of detail).
  *
- * Shapes are parametric: a step is a blob — a few perturbed points on a circle joined by a closed spline —
- * whose size follows the step's weight (outputs, helpers, decisions), whose wobble and fill follow its state
- * (seed outline → liquid level → settled fill), seeded by its id so it never changes between renders.
+ * Layout is computed, never stored, and never moves (no physics): two phases per row, every row read left
+ * → right like a line of text; a straight "carriage return" leads from the end of one row to the start of
+ * the next. Every shape is seeded by the step's id, so nothing changes between polls / redraws.
  * Pan / zoom is an SVG transform (wheel or pinch zooms at the pointer, drag pans, keyboard + − 0 and arrows). */
 (() => {
   'use strict';
 
   // ───────── geometry (world units = CSS px at zoom 1) ─────────
-  const P = 150;            // step pitch along a row
-  const PGAP = 72;          // extra space where one phase ends and the next begins
-  const STRETCH = 1.45;     // a short row may spread up to this much, then it is centred
-  const LABW = 116;         // step label width (two lines at most)
-  const ALW = 98;           // file / folder label width
-  const AP = 22;            // file chain pitch
-  const WAVE = 21;          // amplitude of each row's wave
-  const TOP = 100;          // row top → its spine (phase label, decisions and loop arcs live above)
-  const ROWGAP = 22;
-  const K_MAX = 2.6, LOD = 0.78;
+  const P = 156;            // step pitch along a row
+  const PGAP = 52;          // extra space where one phase ends and the next begins
+  const STRETCH = 1.25;     // a short row may spread up to this much, then it is left-aligned
+  const LABW = 104;         // step label width (two lines at most), right of the circle
+  const ALW = 118;          // file / folder label width
+  const AP = 17;            // file tree pitch
+  const TOP = 92;           // row top → its line (phase name, loops and decision marks live above)
+  const ROWGAP = 34;
+  const K_MAX = 2.6, LOD = 1.0;
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -61,10 +60,12 @@
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
   const PAST = new Set(['done', 'skipped', 'notneeded', 'missing']);
 
-  // ───────── parametric shapes ─────────
+  // ───────── the halo (parametric, seeded) ─────────
   // a seeded random stream: the same seed always gives the same shape
   const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  // closed Catmull-Rom spline through points, as cubic Béziers
+  const TAU = Math.PI * 2;
+  // closed Catmull-Rom spline through points, as cubic Béziers (same number of segments for the same n,
+  // so two contours of one layer can morph into each other)
   function closed(pts) {
     const n = pts.length;
     const Q = (i) => pts[(i + n) % n];
@@ -75,49 +76,96 @@
     }
     return d + 'Z';
   }
-  // open Catmull-Rom spline through points; `a` / `b` are phantom points that set the start / end direction
-  function spline(pts, a, b) {
-    let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[i - 1] || a || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || b || p2;
-      d += ` C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
-    }
-    return d;
-  }
-  // a blob: n points on a circle of radius r, each nudged in angle and radius by `amp`
-  function blob(r, seed, amp = 0.12, n = 7) {
+  // a contour: r(θ) = r · (1 + Σ a_k sin(kθ + φ_k + t·s_k)), a few low harmonics (k = 2…6) with seeded
+  // amplitudes and phases; `t` moves along the same family (for the living halo's morph)
+  function harmonics(seed, amp) {
     const rnd = rng(seed);
+    const H = [];
+    for (let k = 2; k <= 6; k++) H.push({ k, a: amp * (0.3 + rnd() * 0.7) / Math.pow(k, 0.85), p: rnd() * TAU, s: (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 0.8) });
+    return H;
+  }
+  function contour(r, H, cx, cy, t = 0, n = 26) {
     const pts = [];
     for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.5;
-      const rr = r * (1 + (rnd() * 2 - 1) * amp);
-      pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+      const th = (i / n) * TAU;
+      let m = 1;
+      H.forEach((h) => { m += h.a * Math.sin(h.k * th + h.p + t * h.s); });
+      pts.push([cx + Math.cos(th) * r * m, cy + Math.sin(th) * r * m]);
     }
     return closed(pts);
   }
-  // a phase's cell: a closed spline that hugs its steps — the top follows the row's wave, the bottom each
-  // step's chain of files — lightly perturbed (seeded), so every phase gets its own soft, organic outline
-  function cell(cols, seed) {
-    const rnd = rng(seed);
-    const j = () => (rnd() - 0.5) * 6;
-    const c = [...cols].sort((p, q) => p.x - q.x);
-    const topOf = (n) => n.y - n.R - 36, botOf = (n) => n.bottom + 12;
-    const L = c[0], Rt = c[c.length - 1];
-    const pts = [];
-    pts.push([L.left - 8 + j(), (topOf(L) + botOf(L)) / 2 - 10]);
-    c.forEach((n) => { pts.push([n.left + 6 + j(), topOf(n) + j()]); pts.push([n.right - 6 + j(), topOf(n) + 4 + j()]); });
-    pts.push([Rt.right + 14 + j(), (topOf(Rt) + botOf(Rt)) / 2]);
-    [...c].reverse().forEach((n) => { pts.push([n.right + j(), botOf(n) + j()]); pts.push([n.left + 10 + j(), botOf(n) + 4 + j()]); });
-    return closed(pts);
-  }
-  // liquid level inside a shape of half-height r: a softly waving surface at fraction f
-  const liquid = (f, r, w = r) => {
-    const y = r1(r - 2 * r * f), x = w + 3;
-    return `M${-x} ${y} C${r1(-x / 2)} ${r1(y - 1.6)} ${r1(-x / 6)} ${r1(y + 1.6)} 0 ${y} S${r1(x / 2)} ${r1(y - 1.4)} ${x} ${y} V${r + 4} H${-x} Z`;
+  // how finished a step is, 0 … 1 (the halo's growth); null = no halo
+  const growth = (n) => {
+    const f = n.frac;
+    if (n.vis === 'done') return 1;
+    if (n.vis === 'partial') return f;
+    if (n.vis === 'current') return Math.max(f || 0, 0.42);
+    if (n.vis === 'waiting') return Math.max(f || 0, 0.6);
+    return null;
   };
-  // a pebble (file / folder): a rounded square or a wider rounded slab, slightly turned
-  const pebble = (w, h, rx) => `M${r1(-w / 2 + rx)} ${r1(-h / 2)} H${r1(w / 2 - rx)} Q${r1(w / 2)} ${r1(-h / 2)} ${r1(w / 2)} ${r1(-h / 2 + rx)} V${r1(h / 2 - rx)} Q${r1(w / 2)} ${r1(h / 2)} ${r1(w / 2 - rx)} ${r1(h / 2)} H${r1(-w / 2 + rx)} Q${r1(-w / 2)} ${r1(h / 2)} ${r1(-w / 2)} ${r1(h / 2 - rx)} V${r1(-h / 2 + rx)} Q${r1(-w / 2)} ${r1(-h / 2)} ${r1(-w / 2 + rx)} ${r1(-h / 2)} Z`;
-  const PEB = { file: [8.4, 8.4, 2.6], folder: [12, 9, 3], piece: [15, 11, 3.8] };
+  /* The halo: one seeded field drawn two ways.
+   *  · the body — six nested contours of low-opacity ink, blurred, denser towards the circle; their centres
+   *    drift progressively to one seeded side, so it reads like smoke or a cell, never a round glow;
+   *  · the strands — hairline contours of the same field (shared low harmonics that twist a little with the
+   *    radius, plus a slow drift of their own, so strands of one ring cross, part and merge), bundled into up to
+   *    three growth rings; each fades out across the halo (a gradient stroke), so they read as silky, partial.
+   * Completion f sets the reach (≈ 1.8R → 3.9R), the density, the number of rings (one per third of the work,
+   * the ring being grown only partly drawn) and the calm: a finished halo is rounder and fuller; a growing one
+   * smaller, sparser and looser. The living halo morphs along its own field (three seeded phases) and breathes;
+   * with reduced motion it is still. */
+  function haloSvg(n, uid, f, live) {
+    const R = n.R;
+    const seed = hash(n.id) + 7;
+    const rnd = rng(seed);
+    const R0 = R * 1.18, RF = R * 3.5, Rh = R0 + (RF - R0) * (0.12 + 0.88 * f) + R * 0.35;
+    const ang = rnd() * TAU, drift = R * (0.22 + 0.38 * f);
+    const dx = Math.cos(ang) * drift, dy = Math.sin(ang) * drift;
+    const done = n.vis === 'done';
+    const amp = done ? 0.085 : 0.12 + 0.05 * (1 - f);
+    const dens = 0.35 + 0.65 * f;
+    const b0 = Rh * 0.15, blur = b0 <= 8 ? Math.max(1.5, Math.round(b0 * 2) / 2) : Math.min(24, Math.round(b0));
+    const field = harmonics(seed + 3, amp);                // the shared, low-frequency shape
+    const fieldAt = (u, extra) => field.map((h) => ({ k: h.k, a: h.a * (0.45 + 0.75 * u), p: h.p + u * 0.9 * h.s, s: h.s })).concat(extra || []);
+    const anim = (r, H, cx, cy, dur, ph) => {
+      const a = contour(r, H, cx, cy, 0, 28);
+      if (!live) return [a, ''];
+      const b = contour(r, H, cx, cy, 0.9 + ph, 28), c = contour(r, H, cx, cy, -0.8 - ph, 28);
+      return [a, `<animate attributeName="d" dur="${dur}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.33;.67;1" keySplines=".45 0 .55 1;.45 0 .55 1;.45 0 .55 1" values="${a};${b};${c};${a}"/>`];
+    };
+    // the body
+    const LAY = 6;
+    let body = '';
+    for (let i = 0; i < LAY; i++) {
+      const u = 1 - i / LAY;                              // 1 = outermost
+      const r = R0 + 2 + (Rh - R0 - 2) * u;
+      const [d, an] = anim(r, fieldAt(u), dx * u * u, dy * u * u, 10 + i * 1.7, i * 0.2);
+      body += `<path class="hb" d="${d}" fill-opacity="${((0.028 + 0.03 * (1 - u)) * dens).toFixed(3)}">${an}</path>`;
+    }
+    // the filaments, bundled into growth rings: one ring per third of the work (a ring per piece when a step
+    // repeats for 3 pieces), the ring being grown now only partly drawn; each strand fades out across the halo
+    const BANDS = 3, PER = 4;
+    const full = Math.floor(f * BANDS + 1e-6), part = f * BANDS - full;
+    let fil = '', grads = '', i = 0;
+    for (let b = 0; b < BANDS; b++) {
+      const cnt = b < full ? PER : b === full ? Math.round(PER * part) : 0;
+      const u = (b + 1) / BANDS;
+      for (let s = 0; s < cnt; s++, i++) {
+        const off = (s - (PER - 1) / 2) * (1.1 + 0.5 * u) + (rnd() - 0.5) * 0.8;
+        const r = R0 + 2.2 + (RF - R0 - 2.2) * (0.06 + 0.86 * u) + off;
+        // a strand's own slow drift (k 2–3) lets the strands of one ring cross, part and merge — braided, not grooved
+        const own = [{ k: 2 + Math.floor(rnd() * 2), a: (0.012 + rnd() * 0.03) * (0.6 + u), p: rnd() * TAU, s: rnd() < 0.5 ? -1 : 1 },
+          { k: 4 + Math.floor(rnd() * 4), a: 0.006 + rnd() * 0.012, p: rnd() * TAU, s: rnd() < 0.5 ? -1 : 1 }];
+        const [d, an] = anim(r, fieldAt(u, own), dx * u, dy * u, 12 + i * 1.3, 0.3 + i * 0.07);
+        const ga = ang + Math.PI + (rnd() - 0.5) * 2.2;     // where the strand is strongest (mostly away from the drift)
+        const gx = Math.cos(ga) * r, gy = Math.sin(ga) * r;
+        const o = (0.2 + 0.16 * (1 - u)) * (1 - Math.abs(off) / 6) * (b < full ? 1 : 0.7);
+        grads += `<linearGradient id="${uid}-f${i}" gradientUnits="userSpaceOnUse" x1="${r1(gx)}" y1="${r1(gy)}" x2="${r1(-gx)}" y2="${r1(-gy)}"><stop offset="0" class="hs" stop-opacity="${o.toFixed(3)}"/><stop offset=".62" class="hs" stop-opacity="${(o * 0.3).toFixed(3)}"/><stop offset="1" class="hs" stop-opacity="0"/></linearGradient>`;
+        fil += `<path class="hm" d="${d}" stroke="url(#${uid}-f${i})">${an}</path>`;
+      }
+    }
+    return `<g class="halo${live ? ' is-live' : ''}">${grads}<g filter="url(#g-blur-${String(blur).replace('.', '_')})">${body}</g>${fil}</g>`;
+  }
+  const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
   // ───────── model + layout ─────────
   function buildGraph(d) {
@@ -224,16 +272,16 @@
     const work = loopIds.filter((id) => id !== 'drift');
     const pieceFrac = (x) => (x.done ? 1 : work.filter((id) => x.steps && x.steps[id]).length / Math.max(1, work.length));
 
-    // a step's visual state (the blob shows it): waiting · current · partial · done · missing · skipped · next · future
+    // a step's visual state (the halo shows it): waiting · current · partial · done · missing · skipped · next · future
     const visOf = (st, f) => (st === 'blocked' ? 'waiting' : st === 'current' ? 'current'
       : f != null && f > 0 && f < 1 ? 'partial' : f === 1 || st === 'done' ? 'done' : st === 'missing' ? 'missing'
         : st === 'skipped' || st === 'notneeded' ? 'skipped' : st === 'next' ? 'next' : 'future');
-    // size follows the step's weight: what it makes, who works on it, what you decide there
+    // size follows the step's weight (what it makes, who works on it, what you decide there), within a narrow range
     const weight = (s) => (s.outputs || []).length + (s.agents || []).length + 1.5 * (s.gates || []).length + 0.5 * (s.steps || []).length;
-    const radius = (s) => Math.max(9, Math.min(16, 7 + 2.3 * Math.sqrt(weight(s))));
+    const radius = (s) => Math.max(7.5, Math.min(11.5, 5.6 + 1.5 * Math.sqrt(weight(s))));
 
     const font = FONT();
-    const SF = `500 12.5px ${font}`, AF = `400 11px ${font}`;
+    const SF = `500 12px ${font}`, AF = `400 10.5px ${font}`;
     const st = CAT.stages.map((s) => {
       const status = d.status(s.id);
       const frac = stageFrac(s);
@@ -249,7 +297,7 @@
       return { s, status, frac, vis: visOf(status, frac), items, R: radius(s), lines: wrap(s.title, LABW, SF) };
     });
 
-    // ── rows: two phases per row, alternating direction (a meander) ──
+    // ── rows: two phases per row, each row read left → right ──
     const phases = CAT.phases.filter((ph) => CAT.stages.some((s) => s.phase === ph.id));
     const rows = [];
     for (let i = 0; i < phases.length; i += 2) rows.push(phases.slice(i, i + 2));
@@ -268,142 +316,123 @@
     const order = [];                    // tab / reading order
     let top = 0;
     const rowBox = [];
+    const LH = 14;                       // step label line height
     rowSeq.forEach((rw, ri) => {
-      const dir = ri % 2 ? -1 : 1;
       const k = rw.len ? Math.min(STRETCH, Lmax / rw.len) : 1;
-      const off = (Lmax - rw.len * k) / 2;
-      const spine = top + TOP;
-      let bottom = spine + 40;
+      const y = top + TOP;
+      let bottom = y + 40;
       rw.seq.forEach(({ a, s, ph }) => {
-        const x = dir > 0 ? off + s * k : Lmax - off - s * k;
-        const y = spine + WAVE * Math.sin((x / Lmax) * Math.PI * 1.7 + ri * 2.3);
-        const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, R: a.R, status: a.status, frac: a.frac, vis: a.vis, lines: a.lines, row: ri, dir, phase: ph });
+        const x = s * k;
+        const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, R: a.R, status: a.status, frac: a.frac, vis: a.vis, lines: a.lines, row: ri, phase: ph });
         stageNode.set(a.s.id, n);
         order.push(n);
-        // your decisions: a small node on the step's upper side, facing where the flow comes from
+        // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
         if ((a.s.gates || []).length) {
           const decided = (d.decisions(a.s.id) || []).some((x) => x.answered);
           const optional = a.s.gates.every((g) => g.optional);
-          const gs = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
-          const g = add({ id: 'g:' + a.s.id, kind: 'gate', sid: a.s.id, owner: a.s.id, x: x - a.R - 11, y: y - a.R - 15, status: gs, optional, gates: a.s.gates });
-          order.push(g);
-          edges.push({ id: `e:${g.id}>${n.id}`, a: g.id, b: n.id, cls: `e-gate is-${gs}`,
-            d: `M${r1(g.x + 4.5)} ${r1(g.y + 4.5)} C${r1(g.x + 9)} ${r1(g.y + 10)} ${r1(x - a.R * 0.95)} ${r1(y - a.R * 0.85)} ${r1(x - a.R * 0.62)} ${r1(y - a.R * 0.62)}` });
+          n.gate = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
+          n.gates = a.s.gates;
         }
-        // the chain of files under the label, on root-like tendrils
-        let yy = y + a.R + 15 + (a.lines.length - 1) * 15 + 21;
-        const seed = hash(a.s.id);
+        // the label sits beside the circle, just under the line; the file tree hangs below it
+        const lx = x + a.R + 7;
+        n.right = lx + Math.max(...a.lines.map((l) => measure(l, SF)));
+        let yy = y + 17 + (a.lines.length - 1) * LH + 20;
         const parents = [];
-        n.right = x - a.R + Math.max(...a.lines.map((l) => measure(l, SF)));
-        a.items.forEach((it, i) => {
+        a.items.forEach((it) => {
           const depth = it.depth || 0;
           const kind = it.piece ? 'piece' : it.kind;
-          const ax = x - a.R + 7 + depth * 15 + 2.2 * Math.sin(i * 1.3 + (seed % 7));
-          const label = shorten(it.label || baseName(it.path), ALW - depth * 15, AF);
+          const ax = x + 13 + depth * 13;
+          const label = shorten(it.label || baseName(it.path), ALW - depth * 13, AF);
           const id = (it.report ? 'r:' + a.s.id + ':' : 'a:') + it.path;
           const m = add({ id, kind: it.kind, pk: kind, path: it.path, x: ax, y: yy, label, labels: it.labels, exists: it.exists, owner: a.s.id, input: !!it.input,
             report: !!it.report, depth, piece: it.piece || null, frac: it.frac, pieceIndex: it.pieceIndex, slicesRoot: !!it.slicesRoot,
-            count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file'), rot: ((hash(id) % 15) - 7) });
+            count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file') });
           order.push(m);
           parents[depth] = m;
           const from = depth ? parents[depth - 1] : null;
-          const w = PEB[kind][0] / 2;
-          // leaves the blob (or the parent pebble) downwards, runs along a lane left of the labels, turns into the pebble
-          const sx = from ? from.x - 1 : x - a.R * 0.72, sy = from ? from.y + 5 : y + a.R * 0.7;
-          const lane = (from ? from.x - 3 : x - a.R - 5) + ((hash(id) % 5) - 2) * 0.6;
-          const ex = ax - w - 2.5;
-          edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
-            d: `M${r1(sx)} ${r1(sy)} C${r1(lane - 1)} ${r1(sy + (yy - sy) * 0.42)} ${r1(lane)} ${r1(yy - 1)} ${r1(ex)} ${r1(yy)}` });
-          n.right = Math.max(n.right, ax + 11 + measure(label, AF));
+          // a tree, drawn with straight lines: down the parent's stem, then across to the dot
+          const sx = from ? from.x : x, sy = from ? from.y + 3.5 : y + a.R + 4;
+          edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, owner: a.s.id, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
+            d: `M${r1(sx)} ${r1(sy)} V${r1(yy)} H${r1(ax - 4.5)}` });
+          n.right = Math.max(n.right, ax + 8 + measure(label, AF));
           if (it.slicesRoot) n.sliceFolder = m;
           yy += AP;
         });
-        n.bottom = a.items.length ? yy - AP + 12 : y + a.R + 15 + (a.lines.length - 1) * 15 + 8;
-        n.left = x - a.R - 18;
+        n.bottom = a.items.length ? yy - AP + 8 : y + 17 + (a.lines.length - 1) * LH + 6;
+        n.left = x - a.R - 8;
         bottom = Math.max(bottom, n.bottom);
       });
-      rowBox.push({ top, spine, bottom, dir });
+      rowBox.push({ top, y, bottom });
       top = bottom + ROWGAP;
     });
 
-    // phase cells: a soft, barely-there field hugging each phase's steps, its name just above
+    // phases: a small name in spaced capitals above each phase's first step (no fields, no cells)
     rows.forEach((phs) => phs.forEach((ph) => {
       const ns = [...stageNode.values()].filter((n) => n.phase === ph);
       if (!ns.length) return;
-      const x0 = Math.min(...ns.map((n) => n.left)) - 14, x1 = Math.max(...ns.map((n) => n.right)) + 18;
-      const y0 = Math.min(...ns.map((n) => n.y - n.R)) - 46, y1 = Math.max(...ns.map((n) => n.bottom)) + 16;
       const first = [...ns].sort((p, q) => p.x - q.x)[0];
-      regions.push({ ph, index: CAT.phases.indexOf(ph), x: x0, y: y0, w: x1 - x0, h: y1 - y0, d: cell(ns, hash(ph.id)), lx: first.left + 2, ly: first.y - first.R - 46 });
+      regions.push({ ph, index: CAT.phases.indexOf(ph), lx: first.x - first.R, ly: first.y - 66 });
     }));
 
-    // ── flow ──
+    // ── flow: straight lines ──
     const stages = order.filter((n) => n.kind === 'stage');
     const past = (n) => ['done', 'partial', 'skipped', 'missing'].includes(n.vis) || n.frac > 0;
     const reached = (n) => past(n) || n.vis === 'current' || n.vis === 'waiting';
-    let sideMax = -Infinity, sideMin = Infinity;
+    const maxRight = Math.max(...stages.map((n) => n.right));
+    let sideMax = maxRight;
     stages.forEach((a, i) => {
       const b = stages[i + 1];
       if (!b) return;
       const trail = past(a) && reached(b);
       const cls = `e-flow${trail ? ' is-trail' : ''}`;
       if (a.row === b.row) {
-        const dir = a.dir, L = Math.abs(b.x - a.x) - a.R - b.R;
-        const sag = ((hash(a.sid) % 7) - 3) * 2.4;            // a calm, slightly uneven S
-        const x0 = a.x + dir * (a.R + 3), x1 = b.x - dir * (b.R + 5);
-        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls, arrow: true,
-          d: `M${r1(x0)} ${r1(a.y)} C${r1(x0 + dir * L * 0.4)} ${r1(a.y + sag)} ${r1(x1 - dir * L * 0.4)} ${r1(b.y - sag)} ${r1(x1)} ${r1(b.y)}` });
+        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls, d: `M${r1(a.x + a.R + 5)} ${r1(a.y)} H${r1(b.x - b.R - 5)}` });
       } else {
-        // the meander's turn: out past the row's last column, a long soft bend down, back into the next row
-        const s = a.dir;
-        const cols = [...stageNode.values()].filter((n) => n.row === a.row || n.row === b.row);
-        const edge = s > 0 ? Math.max(...cols.filter((n) => Math.abs(n.x - a.x) < P * 0.6 || Math.abs(n.x - b.x) < P * 0.6).map((n) => n.right)) : Math.min(...cols.filter((n) => Math.abs(n.x - a.x) < P * 0.6 || Math.abs(n.x - b.x) < P * 0.6).map((n) => n.left));
-        const X = edge + s * 30;
-        const mid = (a.y + b.y) / 2;
-        const pts = [[a.x + s * (a.R + 3), a.y], [X - s * 6, a.y + 34], [X + s * 6, mid], [X - s * 10, b.y - 30], [b.x + s * (b.R + 5), b.y]];
-        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls: cls + ' e-turn', arrow: true, d: spline(pts, [a.x - s * 40, a.y], [b.x - s * 40, b.y]) });
-        if (s > 0) sideMax = Math.max(sideMax, X + 14); else sideMin = Math.min(sideMin, X - 14);
+        // a carriage return: out past the row's last label, down into the gap between the rows, back to the
+        // left edge, down and into the next row's first step
+        const rb = rowBox[a.row];
+        const X1 = Math.max(a.right, a.x + a.R) + 22, Y = rb.bottom + ROWGAP / 2 + 4, X0 = b.x - b.R - 26;
+        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls: cls + ' e-turn',
+          d: `M${r1(a.x + a.R + 5)} ${r1(a.y)} H${r1(X1)} V${r1(Y)} H${r1(X0)} V${r1(b.y)} H${r1(b.x - b.R - 5)}` });
+        sideMax = Math.max(sideMax, X1 + 8);
       }
     });
 
     // ── loops ──
-    // per piece: an arc over the steps that repeat (last → first)
+    // per piece: a straight bracket over the steps that repeat (last → first)
     const loopNodes = loopStages.map((s) => stageNode.get(s.id)).filter(Boolean);
     if (loopNodes.length > 1) {
       const a = loopNodes[loopNodes.length - 1], b = loopNodes[0];
-      const topY = Math.min(...loopNodes.map((n) => n.y - n.R)) - 40;
+      const topY = Math.min(...loopNodes.map((n) => n.y)) - 42;
       const piecesDone = sl.filter((x) => x.done).length;
       const ph = CAT.phases.find((p) => p.id === b.stage.phase) || {};
-      const s = Math.sign(a.x - b.x) || 1;
-      const pts = [[a.x - s * 2, a.y - a.R - 3], [a.x - s * 26, topY + 8], [(a.x + b.x) / 2, topY - 4], [b.x + s * 30, topY + 8], [b.x + s * 3, b.y - b.R - 4]];
       edges.push({ id: `e:loop:${a.id}>${b.id}`, a: a.id, b: b.id, cls: `e-loop${piecesDone ? ' is-trail' : ''}`, arrow: true,
-        d: spline(pts, [a.x, a.y], [b.x, b.y + 20]),
-        label: sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece', lx: b.x + (a.x - b.x) * 0.66, ly: topY - 8, always: true, tip: ph.loop || 'Repeats for every piece' });
+        d: `M${r1(a.x)} ${r1(a.y - a.R - 6)} V${r1(topY)} H${r1(b.x)} V${r1(b.y - b.R - 6)}`,
+        label: sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece', lx: (a.x + b.x) / 2, ly: topY - 6, always: true, tip: ph.loop || 'Repeats for every piece' });
     }
-    // the iteration loop: from the last step back up along the outside; one trunk that forks to each target
+    // the iteration loop: a short note at the last step; the ways back appear while you point at it
     const last = stages[stages.length - 1];
     const rets = (last.stage.returns || []).map((r) => ({ r, b: stageNode.get(r.to) })).filter((x) => x.b);
     if (rets.length) {
-      const s = last.dir;
-      const X = (s > 0 ? Math.max(sideMax, ...stages.map((n) => n.right)) : Math.min(sideMin, ...stages.map((n) => n.left))) + s * 34;
-      rets.sort((p, q) => q.b.y - p.b.y);                   // the nearer target forks off first
+      const X = sideMax + 18;
       rets.forEach(({ r, b }, k) => {
-        const ty = b.y - b.R - 36;
-        const pts = [[last.x + s * (last.R + 3), last.y], [X - s * 12, last.y - 30], [X, (last.y + ty) / 2], [X - s * 14, ty - 4], [b.x + s * 34, ty + 2], [b.x + s * 4, b.y - b.R - 4]];
-        edges.push({ id: `e:iter:${last.id}>${b.id}`, a: last.id, b: b.id, cls: 'e-loop e-iter', arrow: true, d: spline(pts, [last.x - s * 40, last.y], [b.x, b.y + 30]),
-          label: `if ${r.when}`, lx: b.x + s * 38, ly: ty - 7, anchor: s > 0 ? 'start' : 'end', hover: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
+        const lane = b.y - 50 + k * 6;
+        edges.push({ id: `e:iter:${last.id}>${b.id}`, a: last.id, b: b.id, cls: 'e-ret e-iter', arrow: true,
+          d: `M${r1(last.x)} ${r1(last.y - last.R - 6)} V${r1(last.y - 30)} H${r1(X + k * 6)} V${r1(lane)} H${r1(b.x)} V${r1(b.y - b.R - 6)}`,
+          label: `if ${r.when}`, lx: b.x + 6, ly: lane - 6, anchor: 'start', hover: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
       });
-      edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', d: '', label: 'next change', lx: last.x + s * (last.R + 12), ly: last.y - 12, anchor: s > 0 ? 'start' : 'end', always: true });
-      if (s > 0) sideMax = Math.max(sideMax, X + 16); else sideMin = Math.min(sideMin, X - 16);
+      edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', d: `M${r1(last.x)} ${r1(last.y - last.R - 6)} V${r1(last.y - 30)} H${r1(last.x + 26)}`,
+        label: '↺ then the next change', lx: last.x + 31, ly: last.y - 26.5, anchor: 'start', always: true });
+      sideMax = Math.max(sideMax, X + 6 * rets.length + 4, last.x + 31 + measure('↺ then the next change', `500 10px ${font}`));
     }
-    // other ways back (shown while you point at one of the two ends)
+    // other ways back (shown while you point at one of the two ends): a straight bracket above
     stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
       if (a === last) return;
       const b = stageNode.get(r.to);
       if (!b) return;
-      const topY = Math.min(a.y - a.R, b.y - b.R) - 30 - Math.min(18, Math.abs(a.x - b.x) / 30);
-      const s = Math.sign(b.x - a.x) || 1;
-      const pts = [[a.x + s * 3, a.y - a.R - 3], [a.x + s * 22, topY + 6], [(a.x + b.x) / 2, topY], [b.x - s * 22, topY + 6], [b.x - s * 2, b.y - b.R - 4]];
-      edges.push({ id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls: 'e-ret', arrow: true, d: spline(pts, [a.x, a.y], [b.x, b.y + 20]),
+      const topY = Math.min(a.y, b.y) - 34;
+      edges.push({ id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls: 'e-ret', arrow: true,
+        d: `M${r1(a.x - 3)} ${r1(a.y - a.R - 6)} V${r1(topY)} H${r1(b.x + 3)} V${r1(b.y - b.R - 6)}`,
         label: `if ${r.when}`, lx: (a.x + b.x) / 2, ly: topY - 6, hover: true });
     }));
 
@@ -415,77 +444,57 @@
     const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
     if (sf) writers.forEach((s) => link('s:' + s.id, sf.id));
 
-    const minX = Math.min(sideMin, ...regions.map((r) => r.x)) - 24;
-    const maxX = Math.max(sideMax, ...regions.map((r) => r.x + r.w)) + 24;
-    const maxY = rowBox.length ? rowBox[rowBox.length - 1].bottom + 20 : 400;
-    const bounds = { x: minX, y: -4, w: maxX - minX, h: maxY + 4 };
+    const minX = Math.min(...stages.map((n) => n.x - n.R * 3.2)) - 30;
+    const maxX = sideMax + 24;
+    const maxY = rowBox.length ? rowBox[rowBox.length - 1].bottom + 16 : 400;
+    const bounds = { x: minX, y: 0, w: maxX - minX, h: maxY };
     return { nodes: order, edges, regions, adj, byId, stageNode, bounds };
   }
 
   // ───────── drawing ─────────
+  const HK = { current: 'hk-now', waiting: 'hk-wait' };
   function stageSvg(n, api) {
-    const R = n.R, seed = hash(n.id), v = n.vis, f = n.frac;
+    const R = n.R, v = n.vis;
+    const f = growth(n);
     const live = (v === 'current' || v === 'waiting') && !reduced();
-    const lines = `<g class="sl" style="transform-origin:${r1(-R)}px ${r1(R + 4)}px">${n.lines.map((l, i) => `<text class="slabel" x="${r1(-R)}" y="${r1(R + 15 + i * 15)}">${esc(l)}</text>`).join('')}</g>`;
-    let h = '';
-    const filled = v === 'done' || v === 'waiting' || (v === 'current' && !(f > 0 && f < 1));
-    const liquidLevel = v === 'partial' || (v === 'current' && f > 0 && f < 1) ? f : null;
-    if (v === 'current' || v === 'waiting') {
-      // the living halo: slowly breathes and morphs between two shapes (static with reduced motion)
-      const a = blob(R * 2, seed + 5, 0.13, 8), b = blob(R * 2.2, seed + 17, 0.17, 8);
-      h += `<path class="halo" d="${a}">${live ? `<animate attributeName="d" dur="6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1" values="${a};${b};${a}"/>` : ''}</path>`;
+    const uid = 'h-' + String(n.sid).replace(/[^\w-]/g, '_');
+    const halo = f != null ? `<g class="${HK[v] || 'hk-ink'}">${haloSvg(n, uid, f, live)}</g>` : '';
+    // not started: a smaller grey circle; skipped: a ring; otherwise solid black
+    const r = f != null || v === 'missing' ? R : R * 0.72;
+    const core = `<circle class="core" r="${r1(r)}"/>`;
+    // a decision of yours at this step: a tiny mark at the circle's upper right
+    let mark = '';
+    if (n.gate) {
+      const a = -Math.PI / 4, q = R + 5.2;
+      mark = `<circle class="dmark dm-${esc(n.gate)}" cx="${r1(Math.cos(a) * q)}" cy="${r1(Math.sin(a) * q)}" r="2.3"/>`;
     }
-    if (filled || liquidLevel != null) {
-      const shape = blob(R, seed, v === 'done' ? 0.06 : 0.1);
-      if (v === 'done') h += `<path class="ring" d="${blob(R * 1.38, seed + 3, 0.05, 8)}"/>`;
-      if (liquidLevel != null) {
-        const cid = `lq-${esc(n.sid)}`;
-        h += `<clipPath id="${cid}"><path d="${liquid(liquidLevel, R * 1.15, R * 1.15)}"/></clipPath>`;
-        h += `<path class="core is-hollow" d="${shape}"/><path class="fill" d="${shape}" clip-path="url(#${cid})"/><path class="rim" d="${shape}"/>`;
-      } else {
-        h += `<path class="core" d="${shape}"/>`;
-        if (v === 'done') h += `<path class="glow" d="${blob(R * 0.5, seed + 9, 0.12, 6)}" transform="translate(${r1(-R * 0.18)} ${r1(-R * 0.2)})"/>`;
-      }
-    } else {
-      // not started: a small seed of the shape it will become
-      const k = v === 'next' ? 0.72 : v === 'missing' ? 0.8 : 0.6;
-      h += `<path class="core is-seed" d="${blob(R * k, seed, 0.17, 6)}"/>`;
-    }
-    const lw = Math.max(...n.lines.map((l) => measure(l, `500 12.5px ${FONT()}`)), 20);
-    const hitH = R + 22 + (n.lines.length - 1) * 15;
-    return `<g class="gn gs v-${esc(v)}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-      <rect class="hit" x="${r1(-R - 6)}" y="${r1(-R - 6)}" width="${r1(Math.max(2 * R + 12, lw + 12))}" height="${r1(hitH + R + 6)}" rx="10"/>
-      <path class="fr" d="${blob(R + 7, seed + 1, 0.06, 8)}"/>${h}${lines}</g>`;
+    const lines = `<g class="sl" style="transform-origin:${r1(R + 7)}px 4px">${n.lines.map((l, i) => `<text class="slabel" x="${r1(R + 7)}" y="${r1(17 + i * 14)}">${esc(l)}</text>`).join('')}</g>`;
+    const lw = Math.max(...n.lines.map((l) => measure(l, `500 12px ${FONT()}`)), 20);
+    const aria = api.aria(n) + (n.gate ? ` You decide something here: ${GATE_TXT[n.gate] || n.gate}.` : '');
+    return `<g class="gn gs v-${esc(v)}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(aria)}">
+      ${halo}<rect class="hit" x="${r1(-R - 5)}" y="${r1(-R - 5)}" width="${r1(2 * R + 12 + lw)}" height="${r1(R + 5 + 23 + (n.lines.length - 1) * 14)}" rx="8"/>
+      <circle class="fr" r="${r1(R + 4.5)}"/>${core}${mark}${lines}</g>`;
   }
+  const GATE_TXT = { waiting: 'waiting for your answer', done: 'answered', skipped: 'not needed', open: 'coming up', future: 'later' };
 
-  function gateSvg(n, api) {
-    const s = n.status;
-    return `<g class="gn gg gt-${esc(s)}${n.optional ? ' is-optional' : ''}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-      <rect class="hit" x="-12" y="-22" width="24" height="32" rx="8"/>
-      <circle class="fr" r="10.5"/>
-      ${s === 'waiting' ? '<circle class="halo" r="12"/>' : ''}<circle class="core" r="5.6"/>
-      <text class="glabel" x="0" y="-10">You</text></g>`;
-  }
-
+  // files and folders: small dots (a folder a little larger, a piece folder with a thin progress ring)
   function artSvg(n, api) {
-    const [w, h, rx] = PEB[n.pk];
-    const shape = pebble(w, h, rx);
-    let body;
+    const r = n.pk === 'piece' ? 3.4 : n.kind === 'folder' ? 3 : 2.2;
+    let ring = '';
     if (n.pk === 'piece') {
       const st = api.pieceState(n.piece);
-      const f = n.frac || 0;
-      const cid = `pc-${esc(n.piece)}`;
-      body = `<path class="peb is-hollow" d="${shape}"/>${f > 0 ? `<clipPath id="${cid}"><path d="${liquid(f, h / 2 + 0.6, w / 2)}"/></clipPath><path class="pfill pf-${esc(st)}" d="${shape}" clip-path="url(#${cid})"/>` : ''}<path class="prim pf-${esc(st)}" d="${shape}"/>`;
-    } else body = `<path class="peb" d="${shape}"/>`;
-    const lw = measure(n.label, `400 11px ${FONT()}`);
-    return `<g class="gn ga ${n.exists ? 'is-real' : 'is-plan'} k-${esc(n.pk)}${n.input ? ' is-input' : ''}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-      <rect class="hit" x="-9" y="-10" width="${r1(lw + 24)}" height="20" rx="6"/>
-      <rect class="fr" x="-10" y="-10.5" width="${r1(lw + 26)}" height="21" rx="7"/>
-      <g transform="rotate(${n.rot})">${body}</g>
-      <text class="alabel" x="${r1(w / 2 + 5)}" y="3.8">${esc(n.label)}</text></g>`;
+      const f = n.frac || 0, c = 2 * Math.PI * (r + 2.6);
+      ring = `<circle class="pring" r="${r1(r + 2.6)}"/>${f > 0 ? `<circle class="pprog pf-${esc(st)}" r="${r1(r + 2.6)}" stroke-dasharray="${r1(c * f)} ${r1(c)}" transform="rotate(-90)"/>` : ''}`;
+    }
+    const lw = measure(n.label, `400 10.5px ${FONT()}`);
+    return `<g class="gn ga ${n.exists ? 'is-real' : 'is-plan'} k-${esc(n.pk)}${n.input ? ' is-input' : ''}" data-id="${esc(n.id)}" data-owner="${esc(n.owner)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
+      <rect class="hit" x="-7" y="-8" width="${r1(lw + 18)}" height="16" rx="5"/>
+      <rect class="fr" x="-8" y="-8.5" width="${r1(lw + 20)}" height="17" rx="6"/>
+      ${ring}<circle class="dot" r="${r}"/>
+      <text class="alabel" x="${r1(r + 5)}" y="3.6">${esc(n.label)}</text></g>`;
   }
 
-  const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : n.kind === 'gate' ? gateSvg(n, api) : artSvg(n, api));
+  const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : artSvg(n, api));
 
   function create(host, api) {
     let G = null;              // the built graph
@@ -496,27 +505,30 @@
     let inset = 0;             // px covered by the detail panel on the right
     let saved = null;          // the view before the panel opened
     let anim = null;
-    const LEG = (cls, d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
+    const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
+    const lgHalo = (id, vis, frac, hk) => { const n = { id, vis, frac, R: 3.6 }; return `<g class="${hk}">${haloSvg(n, 'lg-' + id, growth(n), false)}</g><circle class="core" r="3.6"/>`; };
+    const blurs = BLURS().map((b) => `<filter id="g-blur-${String(b).replace('.', '_')}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('')
+      + [30, 44].map((b) => `<filter id="g-v${b}" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('');
 
     host.innerHTML = `<svg class="g-svg" xmlns="http://www.w3.org/2000/svg" aria-labelledby="g-title" role="group">
-        <title id="g-title">The pipeline as a map: steps, your decisions and the files they make</title>
+        <title id="g-title">The pipeline as a map: steps and the files they make</title>
         <defs>
-          <marker id="g-arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.4 1.6 L6.2 4 L1.4 6.4" fill="none" stroke="context-stroke" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></marker>
-          <filter id="g-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6"/></filter>
+          <marker id="g-arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.6 1.8 L6 4 L1.6 6.2" fill="none" stroke="context-stroke" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></marker>
+          ${blurs}
         </defs>
         <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-nodes"></g></g>
       </svg>
+      <div class="g-cellwrap" hidden><div class="g-cellbody"></div><div class="g-cell-link" aria-hidden="true"></div>
+        <div class="g-cellcard" role="dialog" aria-modal="false" aria-labelledby="g-cell-title"></div></div>
       <div class="g-tip" role="tooltip" id="g-tip" hidden></div>
       <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
       <div class="g-legend" aria-hidden="true">
-        <span class="lg-done">${LEG('', `<path class="ring" d="${blob(10, 3, 0.05, 8)}"/><path class="core" d="${blob(7, 4, 0.06)}"/>`)}Done</span>
-        <span class="lg-part">${LEG('', `<clipPath id="lg-lq"><path d="${liquid(0.4, 8, 8)}"/></clipPath><path class="core is-hollow" d="${blob(7, 9)}"/><path class="fill" d="${blob(7, 9)}" clip-path="url(#lg-lq)"/><path class="rim" d="${blob(7, 9)}"/>`)}Partly done</span>
-        <span class="lg-cur">${LEG('', `<path class="halo" d="${blob(11, 6, 0.12, 8)}"/><path class="core" d="${blob(6.5, 21)}"/>`)}Now</span>
-        <span class="lg-wait">${LEG('', `<path class="halo" d="${blob(11, 8, 0.12, 8)}"/><path class="core" d="${blob(6.5, 22)}"/>`)}Waiting for you</span>
-        <span class="lg-later">${LEG('', `<path class="core is-seed" d="${blob(5, 31, 0.17, 6)}"/>`)}Later</span>
-        <span class="lg-you">${LEG('', '<circle class="core" r="4.6"/>')}Your decision</span>
-        <span class="lg-real">${LEG('', `<path class="peb" d="${pebble(10, 8, 2.8)}"/>`, '-8 -8 16 16')}File or folder</span>
-        <span class="lg-plan">${LEG('', `<path class="peb" d="${pebble(10, 8, 2.8)}"/>`, '-8 -8 16 16')}Not made yet</span>
+        <span class="lg-step">${LEG('<circle class="core" r="4.4"/>')}Step</span>
+        <span class="lg-grow">${LEG(lgHalo('a1', 'partial', 0.34, 'hk-ink'))}${LEG(lgHalo('a2', 'partial', 0.67, 'hk-ink'))}${LEG(lgHalo('a3', 'done', 1, 'hk-ink'))}Halo grows as the work gets done</span>
+        <span class="lg-cur">${LEG(lgHalo('c1', 'current', 0.5, 'hk-now'))}Living halo: now</span>
+        <span class="lg-wait">${LEG(lgHalo('w1', 'waiting', 0.6, 'hk-wait'))}Warm halo: waiting for you</span>
+        <span class="lg-later">${LEG('<circle class="core is-later" r="2.8"/>')}Not started</span>
+        <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files (zoom in)</span>
       </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
         <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
@@ -528,6 +540,7 @@
     const vp = host.querySelector('.g-vp');
     const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes');
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
+    const cellWrap = host.querySelector('.g-cellwrap'), cellBody = host.querySelector('.g-cellbody'), cellCard = host.querySelector('.g-cellcard'), cellLink = host.querySelector('.g-cell-link');
 
     // ── view transform ──
     const visW = () => Math.max(120, W - inset);
@@ -546,13 +559,12 @@
       vp.setAttribute('transform', `translate(${r1(view.x)} ${r1(view.y)}) scale(${Math.round(view.k * 1000) / 1000})`);
       svg.classList.toggle('lod-1', view.k >= LOD);
       svg.classList.toggle('lod-0', view.k < 0.42);
-      svg.style.setProperty('--ls', Math.min(1.28, Math.max(1, 0.8 / view.k)).toFixed(3));
+      svg.style.setProperty('--ls', Math.min(1.36, Math.max(1, 0.8 / view.k)).toFixed(3));
       svg.style.setProperty('--ps', Math.min(1.7, Math.max(1, 0.85 / view.k)).toFixed(3));
-      const s = 24 * view.k;
-      host.style.backgroundSize = `${r1(s)}px ${r1(s)}px`;
-      host.style.backgroundPosition = `${r1(view.x)}px ${r1(view.y)}px`;
+      svg.style.setProperty('--hw', Math.min(0.75, Math.max(0.4, 0.62 * view.k)).toFixed(2));   // halo strands: finer when far away
       if (tipFor) placeTip(tipFor);
       if (popId) placePop();
+      if (cellId) placeCell();
     }
     function animateTo(target, ms = 420) {
       if (anim) cancelAnimationFrame(anim);
@@ -605,7 +617,8 @@
       const f = fitView();
       view = f; apply();
       const n = nowNode();
-      if (!n || api.keepFit && api.keepFit()) return;
+      // only when the whole map is too small to read does it drift towards "now"
+      if (!n || f.k >= 0.62 || api.keepFit && api.keepFit()) return;
       const k = Math.min(1, f.k * 1.3);
       if (k > f.k * 1.05) setTimeout(() => { if (view.k === f.k && view.x === f.x) animateTo(contain(centreOn(n, k)), 1100); }, reduced() ? 0 : 700);
     }
@@ -615,36 +628,52 @@
       G = buildGraph(api.data());
       gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
-        return `<g class="g-region ph-${esc(st)}"><path d="${r.d}"/>
-          <text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" style="transform-origin:${r1(r.lx)}px ${r1(r.ly)}px"><tspan class="pnum">${r.index + 1}</tspan><tspan dx="8">${esc(r.ph.title)}</tspan></text></g>`;
+        return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" style="transform-origin:${r1(r.lx)}px ${r1(r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.ph.title)}</tspan></text></g>`;
       }).join('');
-      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}">${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}">${esc(e.label)}</text>` : ''}</g>`).join('');
+      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}">${esc(e.label)}</text>` : ''}</g>`).join('');
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
       if (!fitted && W && H) initialView();
       if (hadFocus) { const el = gN.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`); if (el) el.focus({ preventScroll: true }); }
-      if (hoverId) highlight(hoverId);
+      if (cellId) {
+        const n = G.byId.get(cellId);
+        if (!n) closeCell({ instant: true, focus: false });
+        else {
+          const inCard = cellCard.contains(document.activeElement), sc = cellCard.scrollTop;
+          fillCell(n); markCell(cellId); highlight(cellId); cellCard.scrollTop = sc;
+          if (inCard) { const t = cellCard.querySelector('#g-cell-title'); if (t) t.focus({ preventScroll: true }); }
+        }
+      } else if (hoverId) highlight(hoverId);
       if (popId) { if (!G.byId.get(popId)) closePop(); else gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('is-popped', el.dataset.id === popId)); }
       apply();
     }
+    let selSid = null, hlOwner = null;
     function select(sid) {
+      selSid = sid || null;
       gN.querySelectorAll('.is-sel').forEach((el) => el.classList.remove('is-sel'));
-      if (!sid) return;
-      const el = gN.querySelector(`[data-id="${CSS.escape('s:' + sid)}"]`);
+      const el = sid && gN.querySelector(`[data-id="${CSS.escape('s:' + sid)}"]`);
       if (el) el.classList.add('is-sel');
+      showTrees();
+    }
+    // level of detail: a step's files show while it is pointed at, focused or open in the panel (and when zoomed in)
+    function showTrees() {
+      const own = new Set([selSid, hlOwner].filter(Boolean));
+      [...gN.querySelectorAll('.ga'), ...gE.querySelectorAll('.e-sat')].forEach((el) => el.classList.toggle('show', own.has(el.dataset.owner)));
     }
 
     // ── neighbourhood highlight + tooltip ──
     function highlight(id) {
-      const nb = id && G && G.adj.get(id);
+      const nb0 = id && G && G.adj.get(id);
+      const n = nb0 && G.byId.get(id);
+      hlOwner = n ? (n.kind === 'stage' ? n.sid : n.owner) : null;
+      // the neighbourhood, plus the whole file tree of the step it belongs to
+      const nb = nb0 && new Set(nb0);
+      if (nb && hlOwner) { nb.add('s:' + hlOwner); G.nodes.forEach((m) => { if (m.owner === hlOwner) nb.add(m.id); }); }
       svg.classList.toggle('is-hl', !!nb);
-      const n = nb && G.byId.get(id);
-      const self = new Set([id]);
-      if (n && n.kind === 'gate') self.add('s:' + n.sid);
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', !!nb && nb.has(el.dataset.id)));
-      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', !!nb && (self.has(el.dataset.a) || self.has(el.dataset.b))));
-      gR.querySelectorAll('.g-region').forEach((el) => el.classList.remove('on'));
+      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', !!nb && (el.dataset.a === id || el.dataset.b === id || (!!hlOwner && el.dataset.owner === hlOwner))));
+      showTrees();
     }
     let tipFor = null, tipTimer = null;
     function showTip(id, delay = 90) {
@@ -652,7 +681,7 @@
       tipTimer = setTimeout(() => {
         const n = G && G.byId.get(id);
         if (!n || popId === id) return;
-        tip.innerHTML = api.tipHtml(n);
+        tip.innerHTML = api.tipHtml(n) + (n.gate ? `<span class='g-tip-st g-tip-you dm-${esc(n.gate)}'>You decide here · ${esc(GATE_TXT[n.gate] || n.gate)}</span>` : '');
         tip.hidden = false;
         tipFor = id;
         placeTip(id);
@@ -673,21 +702,41 @@
     function placeTip(id) { const n = G.byId.get(id); if (n && !tip.hidden) placeAt(tip, n, false); }
 
     // ── popover for files and folders (click / Enter / right-click) ──
+    let popAnchor = null;      // a cell's satellite button, when the popover belongs to one
+    function openPopAt(n, el) {
+      hideTip();
+      popId = n.id; popAnchor = el;
+      pop.innerHTML = api.popHtml(n);
+      pop.hidden = false;
+      placePop();
+    }
     function openPop(id) {
       const n = G.byId.get(id);
       if (!n) return;
       hideTip();
+      popAnchor = null;
       popId = id;
       pop.innerHTML = api.popHtml(n);
       pop.hidden = false;
       placePop();
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('is-popped', el.dataset.id === id));
     }
-    function placePop() { const n = G && G.byId.get(popId); if (n) placeAt(pop, n, true); }
+    function placePop() {
+      if (popAnchor) {
+        const r = popAnchor.getBoundingClientRect(), hr = host.getBoundingClientRect();
+        const w = pop.offsetWidth, h = pop.offsetHeight;
+        const x = Math.max(8, Math.min(r.left - hr.left - 10, visW() - w - 8));
+        let y = r.bottom - hr.top + 8;
+        if (y + h > H - 6) y = Math.max(6, r.top - hr.top - h - 8);
+        pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+        return;
+      }
+      const n = G && G.byId.get(popId); if (n) placeAt(pop, n, true);
+    }
     function closePop(refocus) {
       if (!popId) return;
       const id = popId;
-      popId = null; pop.hidden = true; pop.innerHTML = '';
+      popId = null; popAnchor = null; pop.hidden = true; pop.innerHTML = '';
       gN.querySelectorAll('.is-popped').forEach((el) => el.classList.remove('is-popped'));
       if (refocus) { const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`); if (el) el.focus({ preventScroll: true }); }
     }
@@ -696,8 +745,7 @@
       const n = G && G.byId.get(id);
       if (!n) return;
       hideTip();
-      if (n.kind === 'stage') { closePop(); api.openStage(n.sid); return; }
-      if (n.kind === 'gate') { closePop(); api.openStage(n.sid, 'decisions'); return; }
+      if (n.kind === 'stage') { closePop(); openCell(id); return; }
       if (how !== 'menu' && n.exists) api.reveal(n);
       openPop(id);
       if (how === 'key') { const b = pop.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
@@ -750,7 +798,8 @@
       if (moved) { moved = false; return; }
       const g = e.target.closest('.gn');
       if (g) { focusId = g.dataset.id; activate(g.dataset.id, 'click'); return; }
-      closePop();
+      if (popId) { closePop(); return; }
+      if (cellId) closeCell();
     });
     svg.addEventListener('contextmenu', (e) => {
       const g = e.target.closest('.ga');
@@ -773,12 +822,13 @@
     svg.addEventListener('pointerover', (e) => {
       const g = e.target.closest('.gn');
       if (!g || (drag && moved)) return;
-      hoverId = g.dataset.id; highlight(hoverId); showTip(hoverId);
+      hoverId = g.dataset.id; if (!cellId) highlight(hoverId); showTip(hoverId);
     });
     svg.addEventListener('pointerout', (e) => {
       const g = e.target.closest('.gn');
       if (!g || (e.relatedTarget && g.contains(e.relatedTarget))) return;
       hoverId = null;
+      if (cellId) { hideTip(); return; }
       const f = document.activeElement && document.activeElement.closest && document.activeElement.closest('.gn');
       if (f && gN.contains(f)) highlight(f.dataset.id); else highlight(null);
       // the keyboard's tooltip stays (the map may slide under a resting mouse)
@@ -790,20 +840,21 @@
       const g = e.target.closest && e.target.closest('.gn');
       if (!g) return;
       focusId = g.dataset.id;
-      highlight(focusId);
+      if (!cellId) highlight(focusId);
       // keyboard focus brings the node into view; a click never moves the map
       if (e.target.matches(':focus-visible')) { ensureVisible(G.byId.get(focusId)); showTip(focusId, 0); }
     });
     host.addEventListener('focusout', (e) => {
       if (e.relatedTarget && host.contains(e.relatedTarget)) return;
-      if (!hoverId) highlight(null);
+      if (!hoverId && !cellId) highlight(null);
       hideTip();
     });
     host.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const inPop = e.target.closest && e.target.closest('.g-pop');
-      if (e.key === 'Escape' && (popId || !tip.hidden)) { e.preventDefault(); e.stopPropagation(); closePop(true); hideTip(); return; }
-      if (inPop) return;
+      if (e.key === 'Escape' && (popId || !tip.hidden)) { e.preventDefault(); e.stopPropagation(); const sat = popAnchor; closePop(!sat); hideTip(); if (sat && sat.isConnected) sat.focus({ preventScroll: true }); return; }
+      if (e.key === 'Escape' && cellId) { e.preventDefault(); e.stopPropagation(); closeCell(); return; }
+      if (inPop || (e.target.closest && e.target.closest('.g-cellwrap'))) return;
       const g = e.target.closest && e.target.closest('.gn');
       if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(g.dataset.id, 'key'); return; }
       if (e.target.closest && e.target.closest('button')) return;
@@ -823,6 +874,7 @@
     host.querySelector('.g-ctrl').addEventListener('click', (e) => {
       const b = e.target.closest('[data-z]');
       if (!b) return;
+      if (cellId && (b.dataset.z === 'fit' || b.dataset.z === 'now')) closeCell({ restore: false, instant: true, focus: false });
       const c = { x: visW() / 2, y: (H - PADB) / 2 };
       if (b.dataset.z === 'in') zoomAt(c.x, c.y, 1.35, true);
       else if (b.dataset.z === 'out') zoomAt(c.x, c.y, 1 / 1.35, true);
@@ -841,7 +893,239 @@
       if (a === 'read') { closePop(); api.readFile(n); return; }
       api.popAction(a, n, b);
     });
-    document.addEventListener('pointerdown', (e) => { if (popId && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.ga'))) closePop(); });
+    document.addEventListener('pointerdown', (e) => { if (popId && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.ga, .g-sat'))) closePop(); });
+
+
+    // ── the cell: a clicked step grows into a large cell (microscope zoom) with its details beside it ──
+    // The map zooms so the step sits left of centre; an overlay redraws it large (nucleus + its own seeded halo,
+    // alive if it is the current step), growing from the node's own size. Its files orbit it as satellite dots;
+    // a card anchored to it holds the essentials. Esc / empty canvas / × shrink it back to the exact former view.
+    let cellId = null, cellSaved = null, cellGeo = null, cellTimer = null;
+    // the cell's geometry for a step: its size follows its own halo (a finished step makes the largest cell); the
+    // map zooms so the neighbours sit just outside it; the card goes to the right, below the flow line (so the next
+    // step stays visible) — or, on a narrow pane, under the cell
+    function cellLayout(n) {
+      const w = visW(), h = H - PADB;
+      const narrow = w < 720;
+      const Rmax = narrow ? Math.max(64, Math.min(112, h * 0.2, w * 0.27)) : Math.max(84, Math.min(150, h * 0.3, w * 0.16));
+      const RB = Rmax / 3.85;
+      const f = growth(n);
+      const Rh = RB * (f != null ? 1.53 + 2.32 * (0.12 + 0.88 * f) : 1.45);
+      const Rs = Rh + 14;
+      const k = Math.min(2.2, Math.max(1.1, (Rs + 72) / P));
+      if (narrow) {
+        const cy = Rs + 14, top = cy + Rs + 14;
+        return { narrow, RB, Rh, Rs, k, cx: w / 2, cy, card: { left: 12, top, width: w - 24, maxH: Math.max(160, H - PADB - top - 4) } };
+      }
+      const cx = Math.max(Rs + 200, w * 0.36);
+      const cy = Math.max(Rs + 12, Math.min(h * 0.42, h - Rs - 8));
+      const left = cx + Rh + 22;
+      let top = cy + 62, maxH = H - PADB - top - 4;      // stays clear of the legend and the zoom buttons
+      if (maxH < 200) { top = 12; maxH = H - PADB - 16; }   // a short pane: the card may cover the next step
+      return { narrow, RB, Rh, Rs, k, cx, cy, card: { left, top, width: Math.min(430, w - left - 16), maxH } };
+    }
+    function cellNodeHtml(n, L) {
+      const big = Object.assign({}, n, { R: L.RB });
+      const f = growth(n);
+      const live = (n.vis === 'current' || n.vis === 'waiting') && !reduced();
+      const S = Math.ceil(L.Rh * 1.7 + 20);
+      const uid = 'cell-' + String(n.sid).replace(/[^\w-]/g, '_');
+      const halo = f != null ? `<g class="${HK[n.vis] || 'hk-ink'}">${haloSvg(big, uid, f, live)}</g>` : '';
+      const core = `<circle class="core" r="${r1(f != null || n.vis === 'missing' ? L.RB : L.RB * 0.8)}"/>`;
+      // the veil (organic white dust under the cell's content) is filled in by buildVeil once laid out
+      const lens = '<g class="g-veil"></g>';
+      // satellites: the step's files and folders — wide: two arcs on the left, above and below the flow line;
+      // narrow: an arc over the top (names on hover / focus)
+      const items = G.nodes.filter((m) => m.owner === n.sid);
+      const m = items.length;
+      const deg = Math.PI / 180;
+      const sat = items.map((it, i) => {
+        let th;
+        if (L.narrow) th = (200 + (m > 1 ? (i / (m - 1)) * 140 : 70)) * deg;
+        else {
+          // the arcs keep ~60 px clear of the flow line (the neighbours and their names live there)
+          const a0 = Math.max(22, Math.asin(Math.min(0.95, 60 / L.Rs)) / deg);
+          const half = Math.ceil(m / 2), step = Math.min(15, (100 - a0) / Math.max(1, half));
+          const u = (m - 1) / 2 - i;                       // > 0: above the line, from the top down
+          th = (180 + (u >= 0 ? 1 : -1) * (a0 + (Math.abs(u) - (m % 2 ? 0 : 0.5)) * step)) * deg;
+        }
+        const x = Math.cos(th) * L.Rs, y = Math.sin(th) * L.Rs;
+        const side = Math.cos(th) < -0.25 ? 'l' : Math.cos(th) > 0.25 ? 'r' : 'm';
+        return `<button type="button" class="g-sat side-${side} ${it.exists ? 'is-real' : 'is-plan'}${it.kind === 'folder' ? ' is-folder' : ''}" data-sat="${esc(it.id)}" style="left:${r1(x)}px;top:${r1(y)}px" aria-label="${esc(api.aria(it))}" title="${esc(it.path)}">
+          <span class="g-sat-dot" aria-hidden="true"></span><span class="g-sat-label">${esc(it.label)}</span></button>`;
+      }).join('');
+      return `<svg class="g-cellsvg" width="${2 * S}" height="${2 * S}" viewBox="${-S} ${-S} ${2 * S} ${2 * S}" style="left:${-S}px;top:${-S}px" aria-hidden="true">
+          <g class="g-cellgrow gs v-${esc(n.vis)}">${lens}${halo}${core}</g></svg>
+        <div class="g-sats" role="group" aria-label="Files and folders of this step">${sat}</div>`;
+    }
+    // follow the node on screen (every apply); the card keeps its place relative to the cell
+    function placeCell() {
+      if (!cellId || !G) return;
+      const n = G.byId.get(cellId);
+      if (!n || !cellGeo) return;
+      const p = screenOf(n), L = cellGeo;
+      cellBody.style.transform = `translate(${r1(p.x)}px, ${r1(p.y)}px)`;
+      const c = L.card;
+      Object.assign(cellCard.style, {
+        left: `${r1(p.x + (c.left - L.cx))}px`,
+        top: `${r1(p.y + (c.top - L.cy))}px`,
+        width: `${r1(c.width)}px`, maxHeight: `${r1(c.maxH)}px` });
+      cellLink.style.display = 'none';
+    }
+    /* The veil: an organic white dust under everything the cell lays out (the cell, its satellites, its card),
+     * so nothing of the map shows through the information — opaque where the text and dots are, then thinning
+     * out with distance in seeded puffs drawn with the halos' own contour family (never a rectangle, never a
+     * plain radial gradient). Sized from the laid-out content's real bounds, rebuilt whenever the cell is. */
+    function buildVeil(n) {
+      const g = cellBody.querySelector('.g-veil');
+      const box = cellBody.querySelector('.g-cellsvg');
+      if (!g || !box || !cellGeo) return;
+      const p = screenOf(n), hr = host.getBoundingClientRect();
+      const rel = (r, m) => ({ x: r.left - hr.left - p.x - m, y: r.top - hr.top - p.y - m, w: r.width + 2 * m, h: r.height + 2 * m });
+      const rects = [];
+      cellBody.querySelectorAll('.g-sat').forEach((b) => rects.push(rel(b.getBoundingClientRect(), 12)));
+      const cr = cellCard.getBoundingClientRect();
+      if (cr.width) rects.push(rel(cr, 20));
+      const cellR = cellGeo.Rh * 1.1 + 12;
+      const rnd = rng(hash(n.id) + 991);
+      const puff = (x, y, r, i, o) => `<path d="${contour(r, harmonics(hash(n.id) + i * 13, 0.16), x, y, 0, 12)}" fill-opacity="${o.toFixed(3)}"/>`;
+      // the core: fully opaque under the content (rounded boxes + the cell's disc), only lightly softened
+      let core = `<path d="${contour(cellR, harmonics(hash(n.id) + 5, 0.08), 0, 0, 0, 20)}"/>`;
+      rects.forEach((r) => { core += `<rect x="${r1(r.x)}" y="${r1(r.y)}" width="${r1(r.w)}" height="${r1(r.h)}" rx="18"/>`; });
+      // the falloff: puffs along every box's edge (and round the cell), pushed outwards in three ever softer layers;
+      // the further from the cell, the thinner
+      const pts = [];
+      const edge = (r) => {
+        const per = 2 * (r.w + r.h), k = Math.max(4, Math.round(per / 54));
+        for (let i = 0; i < k; i++) {
+          let t = (i + rnd() * 0.6) / k * per, x, y;
+          if (t < r.w) { x = r.x + t; y = r.y; } else if ((t -= r.w) < r.h) { x = r.x + r.w; y = r.y + t; }
+          else if ((t -= r.h) < r.w) { x = r.x + r.w - t; y = r.y + r.h; } else { t -= r.w; x = r.x; y = r.y + r.h - t; }
+          const cx = r.x + r.w / 2, cy = r.y + r.h / 2, d = Math.hypot(x - cx, y - cy) || 1;
+          pts.push({ x, y, ux: (x - cx) / d, uy: (y - cy) / d });
+        }
+      };
+      rects.forEach(edge);
+      const kc = Math.max(8, Math.round(cellR / 14));
+      for (let i = 0; i < kc; i++) { const a = (i / kc) * TAU + rnd() * 0.3; pts.push({ x: Math.cos(a) * cellR, y: Math.sin(a) * cellR, ux: Math.cos(a), uy: Math.sin(a) }); }
+      const LAY = [[0, 30, 0.95, 9], [20, 52, 0.6, 18], [46, 86, 0.32, 'v30']];
+      let lay = '';
+      LAY.forEach(([push, r0, o0, blur], li) => {
+        let s = '';
+        pts.forEach((q, i) => {
+          const dist = Math.hypot(q.x, q.y);
+          const fade = 1 - 0.45 * Math.min(1, dist / 700);
+          s += puff(q.x + q.ux * push, q.y + q.uy * push, r0 * (0.8 + rnd() * 0.5), li * 997 + i, o0 * fade);
+        });
+        lay += `<g filter="url(#${typeof blur === 'string' ? 'g-' + blur : 'g-blur-' + blur})">${s}</g>`;
+      });
+      // and round the cell itself, a wide, thin breath of white
+      const rings = [[cellR + 40, 0.4, 18], [cellR + 100, 0.17, 'v30'], [cellR + 170, 0.08, 'v44']].map(([r, o, blur], i) =>
+        `<g filter="url(#${typeof blur === 'string' ? 'g-' + blur : 'g-blur-' + blur})"><path d="${contour(r, harmonics(hash(n.id) + 70 + i, 0.14), 0, 0, 0, 18)}" fill-opacity="${o}"/></g>`).join('');
+      g.innerHTML = `${rings}${lay}<g filter="url(#g-blur-4)">${core}</g>`;
+      // the cell's own canvas must hold the whole veil
+      let ext = cellR + 300;
+      rects.forEach((r) => { ext = Math.max(ext, Math.abs(r.x) + 160, Math.abs(r.x + r.w) + 160, Math.abs(r.y) + 160, Math.abs(r.y + r.h) + 160); });
+      const S = Math.ceil(ext);
+      Object.assign(box.style, { left: `${-S}px`, top: `${-S}px` });
+      box.setAttribute('width', 2 * S); box.setAttribute('height', 2 * S); box.setAttribute('viewBox', `${-S} ${-S} ${2 * S} ${2 * S}`);
+    }
+    function fillCell(n) {
+      cellBody.innerHTML = cellNodeHtml(n, cellGeo || (cellGeo = cellLayout(n)));
+      cellCard.innerHTML = `<button type="button" class="g-cell-x" data-cell="close" aria-label="Close (Esc)" title="Close (Esc)">×</button>
+        <div class="g-cell-body">${api.cellHtml(n.sid)}</div>
+        <p class="g-cell-more"><button type="button" class="act" data-cell="more">All details<span aria-hidden="true"> →</span></button></p>`;
+      placeCell();
+      buildVeil(n);
+    }
+    function markCell(id) {
+      gN.querySelectorAll('.is-celled').forEach((el) => el.classList.remove('is-celled'));
+      gE.querySelectorAll('.is-celled').forEach((el) => el.classList.remove('is-celled'));
+      if (!id) return;
+      const n = G.byId.get(id);
+      const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`);
+      if (el) el.classList.add('is-celled');
+      gN.querySelectorAll(`.ga[data-owner="${CSS.escape(n.sid)}"]`).forEach((x) => x.classList.add('is-celled'));
+      gE.querySelectorAll(`.e-sat[data-owner="${CSS.escape(n.sid)}"]`).forEach((x) => x.classList.add('is-celled'));
+    }
+    function openCell(id) {
+      const n = G && G.byId.get(id);
+      if (!n || n.kind !== 'stage') return;
+      hideTip(); closePop();
+      clearTimeout(cellTimer);
+      const switching = !!cellId;
+      if (!switching) cellSaved = Object.assign({}, view);
+      cellId = id;
+      cellGeo = cellLayout(n);
+      const L = cellGeo;
+      cellWrap.hidden = false;
+      cellWrap.classList.toggle('is-narrow', L.narrow);
+      fillCell(n);
+      svg.classList.add('is-cellmode');
+      markCell(id);
+      highlight(id);
+      const k = L.k;
+      const target = { k, x: L.cx - n.x * k, y: L.cy - n.y * k };
+      // grow from the node's present size to the full cell, in step with the zoom
+      const grow = cellBody.querySelector('.g-cellgrow');
+      const s0 = Math.max(0.05, (n.R * view.k) / L.RB);
+      cellWrap.classList.remove('is-open');
+      grow.style.transition = 'none';
+      grow.style.transform = `scale(${s0})`;
+      placeCell();
+      void grow.getBoundingClientRect();
+      grow.style.transition = '';
+      grow.style.transform = 'scale(1)';
+      requestAnimationFrame(() => cellWrap.classList.add('is-open'));
+      if (anim) cancelAnimationFrame(anim);
+      if (reduced()) { view = target; apply(); } else animateTo(target, 620);
+      const t = cellCard.querySelector('#g-cell-title');
+      if (t) t.focus({ preventScroll: true });
+    }
+    function closeCell(opts = {}) {
+      if (!cellId) return;
+      const id = cellId, n = G && G.byId.get(id);
+      const back = opts.restore === false ? null : cellSaved;
+      cellWrap.classList.remove('is-open');
+      const grow = cellBody.querySelector('.g-cellgrow');
+      const L = cellGeo || (n && cellLayout(n));
+      const done = () => {
+        if (cellId !== id) return;
+        cellId = null; cellSaved = null; cellGeo = null;
+        cellWrap.hidden = true; cellBody.innerHTML = ''; cellCard.innerHTML = '';
+        svg.classList.remove('is-cellmode');
+        markCell(null);
+        highlight(hoverId || null);
+      };
+      if (opts.instant || reduced() || !n) {
+        if (back) { view = back; apply(); }
+        done();
+      } else {
+        if (grow && back) grow.style.transform = `scale(${Math.max(0.05, (n.R * back.k) / L.RB)})`;
+        if (back) animateTo(back, 480);
+        cellTimer = setTimeout(done, 500);
+      }
+      if (opts.focus !== false) { const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`); if (el) el.focus({ preventScroll: true }); }
+    }
+    cellWrap.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cell],[data-sat]');
+      if (!b) return;
+      if (b.dataset.cell === 'close') { closeCell(); return; }
+      if (b.dataset.cell === 'more') { const sid = G.byId.get(cellId).sid; closeCell({ instant: true, focus: false }); api.openStage(sid); return; }
+      if (b.dataset.sat) {
+        const it = G.byId.get(b.dataset.sat);
+        if (!it) return;
+        if (it.exists) api.reveal(it);
+        openPopAt(it, b);
+      }
+    });
+    cellWrap.addEventListener('contextmenu', (e) => {
+      const b = e.target.closest('[data-sat]');
+      if (!b) return;
+      e.preventDefault();
+      const it = G.byId.get(b.dataset.sat);
+      if (it) openPopAt(it, b);
+    });
 
     function ensureVisible(n) {
       if (!n) return;
@@ -854,7 +1138,7 @@
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
       if (W && H && G && !fitted) initialView();
-      else if (W && H && G) apply();
+      else if (W && H && G) { if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); } apply(); }
     });
     ro.observe(host);
 
@@ -865,6 +1149,7 @@
       panel(open, px, nodeId) {
         hideTip();
         closePop();
+        if (cellId) closeCell({ instant: true, focus: false });
         if (open) {
           if (!saved) saved = Object.assign({}, view);
           inset = px || 0;
@@ -881,7 +1166,9 @@
       focusNode(id) { const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`); if (el) { focusId = id; el.focus({ preventScroll: true }); } },
       fit() { animateTo(fitView(), 0); },
       closePop,
+      closeCell,
       get popOpen() { return !!popId; },
+      get cellOpen() { return !!cellId; },
       get view() { return Object.assign({}, view); },
     };
   }

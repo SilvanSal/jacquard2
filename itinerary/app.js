@@ -261,6 +261,8 @@
     document.addEventListener('focusin', (e) => rove(e.target.closest && e.target.closest('[data-seg]')));
     window.addEventListener('popstate', onPop);
     WIDE.addEventListener('change', () => { ensureSelection(); renderAll(); });
+    // the map measures its labels: once the self-hosted face has loaded, it is drawn again with the real widths
+    if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Space Grotesk"').then(() => { graphKey = null; renderGraph(); }, () => {});
     await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase');
     if (qs || qp || qph) {
@@ -492,6 +494,7 @@
         <p class="g-pop-what">${esc(artWhat(n))}</p><p class="g-pop-st${n.exists ? '' : ' is-plan'}">${esc(status)}</p>
         <p class="g-pop-path mono" title="${esc(abs)}">${esc(n.path)}</p><div class="g-pop-acts">${acts}</div>`;
     },
+    cellHtml: (sid) => cellCard(sid),
     openStage: (sid, section) => openGraphDetail({ type: 'stage', id: sid }, (section ? 'g:' : 's:') + sid, section),
     openPiece: (id) => openGraphDetail({ type: 'piece', id }, null),
     readFile: (n) => {
@@ -509,6 +512,53 @@
     },
   };
   // clicking a file or folder in the graph: show it on this computer (serve.py), else copy its path
+  // the graph's enlarged "cell": the essentials of a step, compact (the side panel keeps the full details)
+  function cellCard(sid) {
+    const s = stageById(sid);
+    if (!s) return '<h2 id="g-cell-title" class="gc-title" tabindex="-1">Unknown step</h2>';
+    const e = stState(sid);
+    const st = stageStatus(sid);
+    const ph = phaseById(s.phase) || {};
+    const happened = ['done', 'current', 'blocked', 'missing'].includes(st) || (st === 'notneeded' && !s.per_slice);
+    const runs = allRuns().filter((r) => r.stage === sid).sort((a, b) => Date.parse(a.start || a.end) - Date.parse(b.start || b.end));
+    let h = `<p class="gc-phase">Phase ${CAT.phases.indexOf(ph) + 1} · ${esc(ph.title || '')}</p>
+      <h2 id="g-cell-title" class="gc-title" tabindex="-1">${esc(s.title)}</h2>
+      <div class="meta-row">${chip(st)}${datesText(st, e)}</div>`;
+    h += nowBox(sid);
+    const sec = (t, inner) => (inner ? `<section class="gc-sec"><h3>${esc(t)}</h3>${inner}</section>` : '');
+    if (happened || (s.per_slice && runs.length)) {
+      h += sec('What happened', whatHappened(s, e, st, runs) + (s.per_slice ? piecesThrough(s) : ''));
+      h += sec('What this step does', `<p>${esc(s.what)}</p>`);
+    } else {
+      h += sec('What will happen', `<p>${esc(s.what)}</p>`);
+      const gates = s.gates || [];
+      if (gates.length) h += sec('What you will be asked', `<ul class="gc-list">${gates.map((g) => `<li><strong>${esc(gateTitle(g))}</strong>${g.optional ? ' <span class="muted">· only if needed</span>' : ''}<span>${esc(g.what)}</span></li>`).join('')}</ul>`);
+    }
+    const decs = e.decisions || [];
+    if (decs.length) {
+      h += sec('Decisions', `<ul class="gc-list">${decs.map((d) => {
+        const open = !d.answered;
+        let title = cap(plain(d.title || ''));
+        if (d.kind === 'choice' && /^which architecture/i.test(title)) title = 'How to build it';
+        const r = open || d.kind === 'adr' ? null : resolveAnswer(d);
+        const ans = open ? '<span class="status-blocked">Waiting for your answer — reply in the chat.</span>'
+          : r && r.chosen ? `<span>${md(cap(r.chosen))}</span>` : '';
+        return `<li class="${open ? 'is-open' : ''}"><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
+      }).join('')}</ul>`);
+    }
+    if (runs.length) {
+      h += sec('Who worked on it', `<ul class="gc-list gc-runs">${runs.map((r) => {
+        const dur = r.status === 'running' ? 'working now' : r.start && r.end ? fmtDur(Date.parse(r.end) - Date.parse(r.start)) : '';
+        return `<li><strong>${esc(runWho(r))}</strong><span class="muted">${esc([r.start ? fmtDateTime(r.start) : '', dur, outcomeText(r.outcome)].filter(Boolean).join(' · '))}</span></li>`;
+      }).join('')}</ul>`);
+    } else if (happened) {
+      h += sec('Who worked on it', `<p class="muted">${(s.agents || []).length ? 'No helper runs were recorded.' : 'Handled directly in the chat.'}</p>`);
+    }
+    const files = e.files || [];
+    if (files.length) h += sec('Files', `<p class="muted">${esc(plural(files.length, 'file'))} — the dots around the cell; click one to show it on your computer.</p>`);
+    return h;
+  }
+
   function graphReveal(n) {
     const abs = artAbs(n);
     if (CONFIG) { localAction('reveal', abs, null, n.kind === 'folder' ? 'Opened the folder in your file manager' : null); return; }
@@ -745,6 +795,36 @@
     return Math.max(0.04, Math.min(1, (d + 0.5) / n));
   }
 
+
+  // ───────── ribs: the progress geometry ─────────
+  // After Calatrava's brise-soleil (Milwaukee) and cable-stayed spans: slender ribs of graduated length rise from
+  // a spine and lean a little more each, with one fine cable from the first root to the last tip. Ribs up to the
+  // share done are inked (the live phase's in the accent, "waiting for you" in the warm colour), the rest stay
+  // hairlines. A stretched viewBox with non-scaling strokes keeps every line crisp at any width.
+  const RIBK = { done: 'done', current: 'current', blocked: 'blocked', missing: 'missing', skipped: 'skipped', notneeded: 'skipped' };
+  function ribs(f, status, n = 13, H = 26) {
+    const kind = RIBK[status] || 'later';
+    const on = kind === 'done' ? n : Math.min(n, Math.max(kind === 'current' || kind === 'blocked' ? 1 : 0, Math.round(f * n)));
+    const y0 = H - 1;
+    let s = '';
+    for (let j = 0; j < n; j++) {
+      const u = n > 1 ? j / (n - 1) : 1;
+      const x = 1 + u * 93, h = (H - 2) * (0.3 + 0.66 * Math.pow(u, 1.45)), lean = 0.5 + 4.5 * u;
+      const cls = j < on ? (j === on - 1 && kind !== 'done' ? 'rib on front' : 'rib on') : 'rib';
+      s += `<line class="${cls}" x1="${x.toFixed(2)}" y1="${y0}" x2="${(x + lean).toFixed(2)}" y2="${(y0 - h).toFixed(2)}"/>`;
+    }
+    const tip = (H - 2) * 0.96;
+    return `<svg class="ribs rk-${kind}" viewBox="0 0 100 ${H}" preserveAspectRatio="none" aria-hidden="true" focusable="false">`
+      + `<line class="spine" x1="0" y1="${y0}" x2="100" y2="${y0}"/><line class="cable" x1="1" y1="${y0}" x2="98.5" y2="${(y0 - tip).toFixed(2)}"/>${s}</svg>`;
+  }
+  // one rib for a step of the mini-stepper: taller with every step, the current one capped with a small node
+  function stepRib(status, i, n) {
+    const kind = RIBK[status] || 'later';
+    const h = 8 + (12 * i) / Math.max(1, n - 1), lean = 0.6 + 2.4 * (i / Math.max(1, n - 1));
+    return `<svg class="msrib rk-${kind}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line class="rib on" x1="12" y1="23" x2="${(12 + lean).toFixed(2)}" y2="${(23 - h).toFixed(2)}"/>`
+      + `${kind === 'current' || kind === 'blocked' ? `<circle class="cap" cx="${(12 + lean).toFixed(2)}" cy="${(23 - h).toFixed(2)}" r="2.6"/>` : ''}</svg>`;
+  }
+
   // The phase bar is also the way between phases: every segment is a button that opens its phase.
   // Two separate signals: the colour is the pipeline's state (done · now · waiting for you · later); the ring
   // and underline mark the phase the page is showing (aria-current="page"). The live phase, when it is not
@@ -765,7 +845,7 @@
       const cur = isViewed ? ' aria-current="page"' : live && live.index === i ? ' aria-current="step"' : '';
       return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg tabindex="${i === tab ? 0 : -1}"
           aria-label="${esc(`Phase ${i + 1} of ${n}: ${p.ph.title} (${st})`)}" title="${esc(`Phase ${i + 1} · ${p.ph.title} · ${st}`)}"${cur}>
-          <span class="seg-bar"><span class="seg-fill" style="width:${Math.round(f * 100)}%"></span></span><span class="seg-label" aria-hidden="true">${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
+          <span class="seg-bar rb">${ribs(f, p.status, ctx ? 11 : 13, ctx ? 18 : 26)}</span><span class="seg-label" aria-hidden="true">${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
     }).join('');
     return `<nav class="progress${ctx ? ' progress-compact' : ''}" aria-label="Phase progress"><ol class="segs">${segs}</ol></nav>`;
   }
@@ -824,7 +904,9 @@
     const caption = [`${d} done`, now ? `${now} in progress` : '', n - d - now > 0 ? `${n - d - now} to go` : ''].filter(Boolean).join(' · ');
     const segs = items.map((it) => {
       const label = `Piece ${it.index + 1} of ${n}: ${pieceTitle(it.piece)} (${STATUS[it.status] || it.status})`;
-      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}"></button>`;
+      const loop = loopIds().filter((x) => x !== 'drift');
+      const pf = it.status === 'done' ? 1 : it.piece && it.piece.steps ? loop.filter((id) => it.piece.steps[id]).length / Math.max(1, loop.length) : 0;
+      return `<button type="button" class="tseg rb tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}">${ribs(pf, it.status, 7, 20)}</button>`;
     }).join('');
     return `<div class="focus-track"><span class="track" role="group" aria-label="Pieces">${segs}</span><span class="track-cap">${esc(caption)}</span></div>`;
   }
@@ -840,8 +922,8 @@
     if (pieceIt) {
       target = `piece:${cs.id}`; sel = isSelected('piece', cs.id);
       head = `<span class="focus-kicker">Piece ${pieceIt.index + 1} of ${p.items.length} ·</span> ${esc(pieceTitle(cs))}`;
-      body += `<ol class="ministep" aria-label="Steps for this piece">${pieceIt.children.map((ch) =>
-        `<li class="ms ms-${esc(markKey(ch.status))}">${mark(ch.status, 'ms-node')}<span class="ms-label" aria-hidden="true">${esc(shortTitle(ch.stage))}</span><span class="sr-only">${esc(ch.stage.title)}: ${esc(STATUS[ch.status] || ch.status)}</span></li>`).join('')}</ol>`;
+      body += `<ol class="ministep rb" aria-label="Steps for this piece">${pieceIt.children.map((ch, ci, all) =>
+        `<li class="ms ms-${esc(markKey(ch.status))}">${stepRib(ch.status, ci, all.length)}<span class="ms-label" aria-hidden="true">${esc(shortTitle(ch.stage))}</span><span class="sr-only">${esc(ch.stage.title)}: ${esc(STATUS[ch.status] || ch.status)}</span></li>`).join('')}</ol>`;
       body += whoLine(c.stage, cs.id) + waitLines(c.stage) + piecesTrack(p.items);
     } else {
       const s = stageById(c.stage) || { id: c.stage, title: c.stage };

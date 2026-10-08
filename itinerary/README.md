@@ -36,31 +36,39 @@ move through the list, Left/Right along the phase bar, Enter opens, Esc goes bac
 choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` builds it from `stages.json` +
 `state.json` every time, and it never moves on its own (no physics).
 
-- **Layout** — two phases per row, rows alternating direction (a meander: left→right, a soft U-turn, right→left …),
-  each row riding a gentle wave; each phase sits in a faint cell that hugs its steps, its name above. The per-piece
-  loop arcs over the build steps ("every piece · 1 of 3 done"); the iteration loop returns along the outside and
-  forks to where a new feature / a new technical decision starts. Other ways back appear while you point at a step.
-- **Steps are blobs** (closed splines through a few seeded, perturbed points, so the shape is stable): size follows
-  the step's weight (outputs, helpers, decisions). Later = a small outlined seed · done = a settled filled blob with
-  a ring · partly done (build steps, piece folders) = filled like liquid to the share of pieces done · now = the
-  accent colour with a slowly breathing halo · waiting for you = the "waiting" colour with a halo. The travelled
-  trail is drawn a touch stronger than the road ahead.
-- **"You"** — a small round node on every step where you decide something (answered · waiting · later; dashed when
-  optional and not needed).
-- **Files and folders** hang under their step as small pebbles on thin tendrils (several files in one folder only
-  that step writes become the folder; one folder per piece under `slices/`; `input/`; a step's report). Solid =
-  exists, dashed outline = not made yet. Their names appear when zoomed in, on hover or on focus.
+- **Steps are black circles** (a little larger when the step weighs more: outputs, helpers, decisions), the name beside
+  each, just under the line. Not started = a smaller grey circle, skipped = a grey ring.
+- **The halo carries how finished a step is.** Around each circle: a soft, slightly asymmetric aura (six nested,
+  blurred low-opacity contours whose centres drift to one seeded side) and fine hairline strands of the same seeded
+  field, bundled into up to three **growth rings**, each strand fading out across the halo. Completion f sets the
+  reach (about 1.8 → 3.9 × the circle's radius), the density and the number of rings (one per third of the work; a step that
+  repeats for every piece grows a ring per piece of three, the ring being grown only partly drawn). No halo = not
+  started · a small, loose halo = partly done · full, rounder, three rings = done · **now** = the halo is alive (it
+  slowly morphs along its own field and breathes) with a faint accent tint · **waiting for you** = tinted with the
+  theme's "waiting" colour. Shapes are seeded by the step's id, so they never change between polls. Only the current
+  step animates; with "reduce motion" it is still.
+- **Your decisions** are a tiny dot at a circle's upper right (filled = answered, warm = waiting, open = coming up);
+  the tooltip says so and the step's panel has the details.
+- **Lines are straight**: thin light grey, the travelled path a little darker. Two phases per row, every row read
+  left → right; a "carriage return" leads from the end of one row to the start of the next. The per-piece loop is a
+  straight bracket over the build steps ("every piece · 1 of 3 done"); the iteration loop is a short note at the last
+  step ("then the next change"), and its ways back (like the other ways back) appear while you point at a step.
+  Phases are just a small name in spaced capitals.
+- **Files and folders** (level of detail) are small dots in a straight-lined tree under their step — solid = exists,
+  dashed ring = not made yet; a piece folder has a thin progress ring. They show when zoomed in, or while their step
+  is pointed at, focused or open in the panel; otherwise the map is only circles, halos, lines and names.
 - **Moving around** — wheel / pinch zooms at the pointer, drag pans, double-click zooms in; buttons − + (now) Fit;
-  keys `+` `−` `0` and the arrows; Tab walks the nodes in reading order, Enter opens. Hovering or focusing a node
-  keeps its neighbourhood and dims the rest, with a short tooltip.
-- **Clicks** — a step (or its "You" node, which jumps to the decisions) opens the same detail as the list, in a
-  panel over the map; Back / Esc returns to the map exactly as it was. A file or folder that exists is shown in the
-  file manager (folders open in it) through `serve.py`'s `/__open`, and a small card offers Open / Read here /
-  Copy path / its step; under a plain static server the path is copied instead. A dashed one says which step will
-  create it.
+  keys `+` `−` `0` and the arrows; Tab walks the steps in reading order (a focused step opens its files to Tab into),
+  Enter opens. Hovering or focusing a node keeps its neighbourhood and dims the rest, with a short tooltip. The first
+  view is the whole map; only on small screens does it then drift towards where the project is now.
+- **Clicks** — a step opens the same detail as the list, in a panel over the map; Back / Esc returns to the map
+  exactly as it was. A file or folder that exists is shown in the file manager (folders open in it) through
+  `serve.py`'s `/__open`, and a small card offers Open / Read here / Copy path / its step; under a plain static server
+  the path is copied instead. A dashed one says which step will create it.
 
-The map is always a white sheet (also in dark mode), with the theme's colours for done / now / waiting. With
-"reduce motion" the halo stands still.
+The graph view is one white surface: the map is pure white, and while it is shown the header (and the step panel)
+use the theme's light variant on white, whatever the stored theme or the system's dark mode (`theme.js` flags it
+before the first paint, so there is no dark flash). The list view keeps its theme and mode.
 
 ## Themes
 
