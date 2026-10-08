@@ -793,8 +793,32 @@ class Builder:
             "running": [r["id"] for r in running],
             "events": {"file": "specs/.pipeline-state/events.jsonl", "count": getattr(self, "events_count", 0)},
             "other_files": other_files,
+            "folders": self.folders(),
             "warnings": self.warnings,
         }
+
+    # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
+    FOLDER_ROOTS = ("specs", "reports", "input", "PIPELINE_IMPROVEMENT_CRITIQUE")
+    MAX_FOLDERS = 400
+
+    def folders(self) -> list[str]:
+        root = self.p.root
+        out: list[str] = []
+        for top in self.FOLDER_ROOTS:
+            base = root / top
+            if not base.is_dir():
+                continue
+            out.append(top + "/")
+            for dirpath, dirnames, _ in os.walk(base):
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+                depth = Path(dirpath).relative_to(root).as_posix().count("/")
+                if depth >= 4:
+                    dirnames[:] = []
+                for d in dirnames:
+                    out.append(Path(dirpath, d).relative_to(root).as_posix() + "/")
+                if len(out) >= self.MAX_FOLDERS:
+                    return out
+        return out
 
     # every artifact, not only the ones the catalogue names: files the pipeline wrote that no stage
     # output pattern matched are attached to the stage that most plausibly made them
@@ -1069,6 +1093,20 @@ def check(pipeline_root: Path) -> int:
                 problems.append(f"stage {s['id']}: returns to unknown stage {r['to']}")
         if not (s.get("done") or s.get("slice_done")):
             problems.append(f"stage {s['id']}: no completion rule")
+        # the graph view draws a node per output glob and per folder a stage reads: they must be project paths
+        for o in s.get("outputs", []):
+            g = o.get("glob", "") if isinstance(o, dict) else ""
+            if not g or g.startswith(("/", "\\")) or ".." in g.split("/") or not o.get("label"):
+                problems.append(f"stage {s['id']}: output {g!r} needs a relative glob and a label")
+            if s.get("per_slice") and "{slice}" not in g and not g.startswith("specs/{feature}/"):
+                problems.append(f"stage {s['id']}: per-piece output {g!r} is neither per piece ({{slice}}) nor in the feature folder")
+        for d in s.get("reads", []):
+            if not isinstance(d, str) or not d.endswith("/") or d.startswith("/") or ".." in d.split("/"):
+                problems.append(f"stage {s['id']}: reads {d!r} must be a relative folder ending in /")
+    for slug, a in cat["agents"].items():
+        w = a.get("writes")
+        if w is not None and (not isinstance(w, str) or not w.endswith("/") or w.startswith("/") or ".." in w.split("/")):
+            problems.append(f"agent {slug}: writes {w!r} must be a relative folder ending in /")
     agents_dir = pipeline_root / "agents"
     if not agents_dir.is_dir():
         agents_dir = pipeline_root / ".claude" / "agents"

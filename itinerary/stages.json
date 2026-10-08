@@ -5,6 +5,7 @@
     "the stage ladder in hooks/validate-state.py (`ladder` fields name its labels). After changing the pipeline,",
     "run:  python itinerary/build-state.py --check   (it fails if a stage doc, agent or ladder label drifted).",
     "Glob placeholders: {feature} = the current feature slug, {slice} = a slice id (S01, S02a, ...).",
+    "Graph view (app.js): one node per output glob (collapsed to its folder), per folder a stage `reads`, and per agent `writes` folder.",
     "done rule: all = every glob matches >=1 file; any = at least one glob matches; checks = named special checks",
     "(stack_pinned mirrors validate-state.py); inferred = no artifact of its own, done once a later stage has outputs."
   ],
@@ -36,7 +37,7 @@
     "system-verifier":       { "title": "End-to-end checker",    "does": "Runs real example cases through the finished system and compares the results with the known-correct answers." },
     "handoff-writer":        { "title": "Handoff writer",        "does": "Summarises what a finished piece delivered, from the actual changes and test results (not from the builder's own account)." },
     "pipeline-critic":       { "title": "Process critic",        "does": "Reviews how the process itself went and suggests improvements." },
-    "report-writer":         { "title": "Report writer",         "does": "Turns a finished milestone into a short plain-language report for you (a cheap, fast model; it only summarizes)." }
+    "report-writer":         { "title": "Report writer",         "does": "Turns a finished milestone into a short plain-language report for you (a cheap, fast model; it only summarizes).", "writes": "reports/" }
   },
   "stages": [
     {
@@ -69,6 +70,7 @@
       "summary": "Your idea in your own words, plus only the background it needs.",
       "what": "Your idea is written down faithfully, in your words (no interpretation yet). Then I propose how much background to read - your business, existing assets or APIs you must use, a product you want to emulate - you confirm, and helpers read exactly that.",
       "inputs": ["Your idea", "Materials you put in input/"],
+      "reads": ["input/"],
       "outputs": [
         { "glob": "specs/product-brief.md", "label": "Your idea, in your words" },
         { "glob": "specs/scope-assessment.md", "label": "How much background to read" },

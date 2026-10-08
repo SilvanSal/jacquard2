@@ -11,14 +11,16 @@ project's own files. Compared with plain `python -m http.server` it:
   * refuses hidden paths (.env, .git/, .claude/ …) except specs/.pipeline-state/ — the page never
     needs secrets, and nothing should hand them to a browser tab;
   * sends no-cache headers and redirects / to /itinerary/;
-  * lets the page open a project file on this computer: POST /__open {path, action: "reveal" | "open"}
-    shows it selected in the file manager (reveal) or opens it with its default app (open).
+  * lets the page open a project file or folder on this computer: POST /__open {path, action: "reveal" | "open"}
+    shows a file selected in the file manager (reveal) or opens it with its default app (open); a folder
+    (the graph view's folder nodes) is opened in the file manager for either action.
 The bundled demo is at /itinerary/?state=demo/state.json.
 
 /__open is guarded: 127.0.0.1 only; Host (and Origin, when sent) must be localhost / 127.0.0.1 on this
 port; a random per-process token (handed to the page by GET /__config, which other sites cannot read —
 no CORS headers) must be sent as X-Itinerary-Token; JSON body only; the path must resolve to an existing
-file inside the project folder and not be hidden (.env, .git/, .claude/ …); nothing goes through a shell.
+file or folder inside the project folder (not the project folder itself) and not be hidden (.env, .git/,
+.claude/ …); nothing goes through a shell.
 """
 from __future__ import annotations
 
@@ -66,9 +68,18 @@ def platform_name() -> str:
 
 
 def launch(target: Path, action: str, editor: str | None = None) -> None:
-    """Show `target` in the file manager (reveal) or open it with its default app (open). No shell."""
+    """Show `target` in the file manager (reveal) or open it with its default app (open). No shell.
+    A folder is opened in the file manager, whatever the action."""
     plat = platform_name()
     popen = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    if target.is_dir():
+        if plat == "windows":
+            os.startfile(str(target))      # noqa: S606 — Explorer at that folder (ShellExecute, no command line to parse)
+        elif plat == "mac":
+            subprocess.Popen(["open", str(target)], **popen)
+        else:
+            subprocess.Popen(["xdg-open", str(target)], **popen)
+        return
     if action == "open" and editor == "code" and shutil.which("code"):
         subprocess.Popen([shutil.which("code"), "-g", str(target)], **popen)
     elif action == "reveal":
@@ -152,10 +163,10 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(403, {"ok": False, "error": "local pages only"})
             return
         self._json(200, {"token": TOKEN, "platform": platform_name(), "actions": ["reveal", "open"],
-                         "editor": bool(shutil.which("code"))})
+                         "folders": True, "editor": bool(shutil.which("code"))})
 
     def _resolve(self, raw: str) -> Path | None:
-        """An existing, non-hidden file inside the project folder — else None."""
+        """An existing, non-hidden file or folder inside the project folder (not the folder itself) — else None."""
         if not isinstance(raw, str) or not raw or "\x00" in raw or len(raw) > 1024:
             return None
         cand = Path(raw)
@@ -166,7 +177,7 @@ class Handler(SimpleHTTPRequestHandler):
             rel = target.relative_to(ROOT.resolve()).as_posix()
         except (OSError, ValueError, RuntimeError):
             return None
-        if not target.is_file() or self._hidden(rel):
+        if rel in ("", ".") or not (target.is_file() or target.is_dir()) or self._hidden(rel):
             return None
         return target
 
@@ -201,14 +212,14 @@ class Handler(SimpleHTTPRequestHandler):
             return
         target = self._resolve(req.get("path"))
         if target is None:
-            self._json(403, {"ok": False, "error": "not a file inside this project"})
+            self._json(403, {"ok": False, "error": "not a file or folder inside this project"})
             return
         try:
             launch(target, action, "code" if req.get("editor") == "code" else None)
         except OSError as e:
             self._json(500, {"ok": False, "error": f"could not start the {'file manager' if action == 'reveal' else 'app'} ({e.__class__.__name__})"})
             return
-        self._json(200, {"ok": True, "action": action})
+        self._json(200, {"ok": True, "action": action, "kind": "folder" if target.is_dir() else "file"})
 
     def do_HEAD(self):
         if self._hidden(self._rel()):
