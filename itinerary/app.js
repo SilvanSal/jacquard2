@@ -25,6 +25,17 @@
   let booted = false;
   let CONFIG = null;       // serve.py's local actions (token, platform); null = plain static server, no open/reveal
 
+  // List | Graph: ?view=graph in the URL wins, then the remembered choice, then the list
+  const VIEW_KEY = 'itinerary.view';
+  let MODE = (() => {
+    const q = params.get('view');
+    if (q === 'graph' || q === 'list') return q;
+    try { return localStorage.getItem(VIEW_KEY) === 'graph' ? 'graph' : 'list'; } catch (e) { return 'list'; }
+  })();
+  let GRAPH = null;        // the graph view (graph.js), created on first use
+  let graphKey = null;     // what the graph was last drawn from
+  const graphMode = () => MODE === 'graph' && !!window.ItineraryGraph;
+
   // navigation: stack of entries { sel: {type:'stage'|'piece', id}, file?: {path, base, title}, scroll }
   let stack = [];
   let autoSel = false;     // the top entry was picked automatically (wide screens), not by the person
@@ -276,7 +287,7 @@
   const platform = () => (CONFIG && CONFIG.platform) || (STATE && STATE.platform) || 'windows';
   const revealLabel = () => (platform() === 'mac' ? 'Show in Finder' : 'Show in folder');
 
-  async function localAction(action, path, btn) {
+  async function localAction(action, path, btn, okMsg) {
     if (!CONFIG) return;
     const body = { action, path };
     if (params.get('editor') === 'code') body.editor = 'code';     // opt-in: open in VS Code instead of the default app
@@ -288,7 +299,7 @@
         body: JSON.stringify(body),
       });
       const j = await r.json().catch(() => ({}));
-      if (r.ok && j.ok) msg = action === 'reveal' ? `Opened ${platform() === 'mac' ? 'Finder' : 'the folder'} on your computer` : 'Opened on your computer';
+      if (r.ok && j.ok) msg = okMsg ? okMsg : j.kind === 'folder' ? 'Opened the folder in your file manager' : action === 'reveal' ? `Opened ${platform() === 'mac' ? 'Finder' : 'the folder'} on your computer` : 'Opened on your computer';
       else {
         msg = `Could not ${action === 'reveal' ? 'show it' : 'open it'}: ${j.error || 'HTTP ' + r.status}`;
         if (r.status === 403 && /token/.test(j.error || '')) loadConfig();     // the server restarted: fetch a new token
@@ -355,18 +366,178 @@
   // ───────── navigation ─────────
   const top = () => stack[stack.length - 1] || null;
   const isWide = () => WIDE.matches;
-  const scroller = () => (isWide() ? $('detail') : document.scrollingElement);
+  const scroller = () => (isWide() || graphMode() ? $('detail') : document.scrollingElement);
   const viewName = () => {
+    if (graphMode()) return stack.length ? 'gdetail' : 'graph';
     if (isWide()) return 'split';
     if (!stack.length || (autoSel && stack.length === 1)) return 'list';
     return 'detail';
   };
 
   // narrow: the list or one detail level at a time; wide: both side by side
-  function setView() { $('app').dataset.view = viewName(); }
+  function setView() {
+    const app = $('app');
+    const was = app.dataset.view;
+    app.dataset.mode = graphMode() ? 'graph' : 'list';
+    app.dataset.view = viewName();
+    $('graph').hidden = !graphMode();
+    $('steps').hidden = graphMode();
+    $('master-foot').hidden = graphMode();
+    // the graph keeps its zoom / pan under the panel; tell it how much of it the panel covers
+    if (GRAPH && graphMode() && was !== app.dataset.view) {
+      if (app.dataset.view === 'gdetail') {
+        const w = $('detail').getBoundingClientRect().width;
+        const t = viewedSel();
+        GRAPH.panel(true, w >= window.innerWidth - 24 ? 0 : w, t && t.type === 'stage' ? 's:' + t.id : null);
+      } else if (was === 'gdetail') GRAPH.panel(false);
+    }
+  }
+
+  function setMode(m) {
+    if (m === MODE || (m === 'graph' && !window.ItineraryGraph)) return;
+    MODE = m;
+    try { localStorage.setItem(VIEW_KEY, m); } catch (e) { /* not remembered: fine */ }
+    // leaving or entering the graph closes whatever detail was open (the list picks its own on wide screens)
+    stack = []; autoSel = false;
+    history.replaceState({ d: 0, pushed: false }, '');
+    const p = new URLSearchParams(location.search);
+    if (m === 'graph') p.set('view', 'graph'); else p.delete('view');
+    const q = p.toString().replace(/%2F/gi, '/');
+    history.replaceState(history.state, '', location.pathname + (q ? '?' + q : ''));
+    ensureSelection();
+    syncUrl();
+    renderAll({ restore: true });
+    const b = document.querySelector(`[data-viewmode="${m}"]`);
+    if (b) b.focus({ preventScroll: true });
+  }
+
+  // ───────── graph view (graph.js draws; this hands it the data and the actions) ─────────
+  function renderGraph() {
+    if (!graphMode()) return;
+    if (!GRAPH) GRAPH = window.ItineraryGraph.create($('graph'), graphApi);
+    const key = stateKey + '|' + (CAT ? CAT.version : '');
+    if (key !== graphKey) { graphKey = key; GRAPH.render(); }
+    const t = viewedSel();
+    GRAPH.select(viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null);
+  }
+  const graphFiles = () => {
+    const files = new Map();
+    Object.values((STATE && STATE.stages) || {}).forEach((e) => (e.files || []).forEach((f) => files.set(f.path, f)));
+    ((STATE && STATE.other_files) || []).forEach((f) => files.set(f.path, f));
+    return files;
+  };
+  const artAbs = (n) => {
+    const f = n.kind === 'file' ? fileInfo(n.path) : {};
+    return (f.abs || absPath({ path: n.path })).replace(/[\\/]$/, '');
+  };
+  const nodeName = (n) => n.kind === 'folder' ? n.path.replace(/\/$/, '').split('/').pop() + '/' : n.path.split('/').pop();
+  const artWhat = (n) => (n.piece ? n.labels[0] : stripParen((n.labels || [])[0] || '')) + (n.labels && n.labels.length > 1 && !n.piece ? ` (+${n.labels.length - 1} more)` : '');
+  const graphStatus = (n) => {
+    const s = STATUS[n.status] || n.status;
+    if (n.frac != null && n.frac > 0 && n.frac < 1 && slices().length) {
+      const k = Math.round(n.frac * (n.sid === 'drift' ? Math.max(1, slices().length - 1) : slices().length));
+      return `${s} · ${k} of ${n.sid === 'drift' ? slices().length - 1 : slices().length} pieces`;
+    }
+    return s;
+  };
+  // a file / folder that does not exist yet: where it will come from (or, under a finished step, that it never came)
+  const planText = (n) => {
+    const t = (stageById(n.owner) || {}).title || n.owner;
+    return ['done', 'skipped', 'notneeded', 'missing'].includes(stageStatus(n.owner))
+      ? `Not there — “${t}” is finished without it` : `Not made yet — will be created at “${t}”`;
+  };
+  const GATE_STATE = { waiting: 'waiting for your answer', done: 'answered', skipped: 'not needed', open: 'coming up', future: 'later' };
+  const graphApi = {
+    data: () => ({
+      CAT, feature: STATE && STATE.project.feature, files: graphFiles(), folders: new Set((STATE && STATE.folders) || []), slices: slices(),
+      status: (id) => (STATE ? stageStatus(id) : 'later'),
+      stageFiles: (id) => stState(id).files || [],
+      decisions: (id) => stState(id).decisions || [],
+    }),
+    phaseStatus: (id) => { const p = M && M.phases.find((x) => x.ph.id === id); return p ? markKey(p.view) : 'later'; },
+    currentStage: () => STATE && STATE.current && STATE.current.stage,
+    selected: () => { const t = viewedSel(); return viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null; },
+    keepFit: () => !STATE,
+    pieceState: (id) => { const s = pieceStatusOf(id); return s === 'blocked' ? 'waiting' : s === 'current' ? 'current' : s === 'done' ? 'done' : 'future'; },
+    aria: (n) => {
+      if (n.kind === 'stage') return `${n.stage.title}: ${graphStatus(n)}. Phase ${CAT.phases.indexOf(n.phase) + 1}, ${n.phase.title}. Opens the step.`;
+      if (n.kind === 'gate') return `Your decision at “${n.stage ? n.stage.title : (stageById(n.sid) || {}).title}”: ${n.gates.map(gateTitle).join('; ')} — ${GATE_STATE[n.status] || n.status}. Opens the decisions.`;
+      return `${n.kind === 'folder' ? 'Folder' : 'File'} ${nodeName(n)}: ${artWhat(n)}. ${n.exists ? (CONFIG ? 'Shows it on your computer.' : 'Copies its path.') : planText(n) + '.'}`;
+    },
+    tipHtml: (n) => {
+      if (n.kind === 'stage') return `<strong>${esc(n.stage.title)}</strong><span>${esc(n.stage.summary || '')}</span><span class="g-tip-st st-${esc(n.vis)}">${esc(graphStatus(n))}</span>`;
+      if (n.kind === 'gate') return `<strong>You · ${esc(n.gates.map(gateTitle).join(' · '))}</strong><span>${esc(n.gates.map((g) => g.what).join(' '))}</span><span class="g-tip-st">${esc(cap(GATE_STATE[n.status] || n.status))}</span>`;
+      const meta = n.exists
+        ? [n.kind === 'folder' && n.count ? plural(n.count, 'file') : '', n.time ? `last changed ${fmtShortDay(n.time)}` : ''].filter(Boolean).join(' · ') || 'Made'
+        : planText(n);
+      return `<strong>${esc(nodeName(n))}</strong><span>${esc(artWhat(n))}</span><span class="g-tip-st">${esc(meta)}</span>`;
+    },
+    popHtml: (n) => {
+      const owner = stageById(n.owner) || {};
+      const abs = artAbs(n);
+      const b = (a, icon, text, extra = '') => `<button type="button" class="act" data-pa="${a}"${extra}>${icon}<span class="act-label">${esc(text)}</span></button>`;
+      let acts = '';
+      if (n.exists) {
+        if (CONFIG) acts += b('reveal', ICON.folder, n.kind === 'folder' ? 'Open folder' : revealLabel());
+        if (CONFIG && n.kind === 'file') acts += b('open', ICON.launch, 'Open');
+        if (n.kind === 'file' && /\.(md|txt|json|ya?ml)$/i.test(n.path)) acts += b('read', ICON.read, 'Read here');
+      }
+      acts += b('copy', ICON.copy, 'Copy path', ` title="${esc(abs)}"`);
+      if (n.piece) acts += b('piece', ICON.next, 'This piece');
+      else acts += b('step', ICON.next, `Step: ${owner.title || n.owner}`);
+      const status = n.exists
+        ? (n.kind === 'folder' ? `${n.count ? plural(n.count, 'file') : 'Folder'}${n.time ? ` · last changed ${fmtShortDay(n.time)}` : ''}` : (n.time ? `Last changed ${fmtShortDay(n.time)}` : 'Made'))
+        : planText(n) + '.';
+      return `<div class="g-pop-head"><p class="g-pop-title">${esc(nodeName(n))}</p><button type="button" class="g-pop-x" data-pa="close" aria-label="Close">×</button></div>
+        <p class="g-pop-what">${esc(artWhat(n))}</p><p class="g-pop-st${n.exists ? '' : ' is-plan'}">${esc(status)}</p>
+        <p class="g-pop-path mono" title="${esc(abs)}">${esc(n.path)}</p><div class="g-pop-acts">${acts}</div>`;
+    },
+    openStage: (sid, section) => openGraphDetail({ type: 'stage', id: sid }, (section ? 'g:' : 's:') + sid, section),
+    openPiece: (id) => openGraphDetail({ type: 'piece', id }, null),
+    readFile: (n) => {
+      const f = fileInfo(n.path);
+      const entry = { file: { path: n.path, base: 'root', title: f.title ? plain(f.title) : nodeName(n) } };
+      if (!stack.length) { openerKey = n.id; stack = [entry]; history.pushState({ d: 1, pushed: true }, ''); }
+      else { stack.push(entry); history.pushState({ d: stack.length, pushed: true }, ''); }
+      afterNav(true);
+    },
+    reveal: (n) => graphReveal(n),
+    popAction: (a, n, btn) => {
+      if (a === 'reveal') localAction('reveal', artAbs(n), btn);
+      else if (a === 'open') localAction('open', artAbs(n), btn);
+      else if (a === 'copy') copy(artAbs(n)).then((ok) => toast(ok ? `Copied: ${artAbs(n)}` : 'Could not copy the path'));
+    },
+  };
+  // clicking a file or folder in the graph: show it on this computer (serve.py), else copy its path
+  function graphReveal(n) {
+    const abs = artAbs(n);
+    if (CONFIG) { localAction('reveal', abs, null, n.kind === 'folder' ? 'Opened the folder in your file manager' : null); return; }
+    copy(abs).then((ok) => toast(ok ? `Copied the path (this page cannot open folders under a plain web server): ${abs}` : 'Could not copy the path'));
+  }
+  function openGraphDetail(sel, key, section) {
+    openerKey = key || (sel.type === 'stage' ? 's:' + sel.id : null);
+    autoSel = false;
+    // a panel already open is replaced (Back still returns to the bare map)
+    if (stack.length) history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
+    else history.pushState({ d: 1, pushed: true }, '');
+    stack = [{ sel }];
+    afterNav(true);
+    if (section === 'decisions') {
+      const d = document.querySelector('#detail [data-sec="decisions"], #detail [data-sec="what-you-will-be-asked"]');
+      if (d) { d.scrollIntoView({ block: 'start' }); const h = d.querySelector('h3'); if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } }
+    }
+  }
+  function afterNav(focus) {
+    syncUrl();
+    setView();
+    renderHeader();
+    renderMaster();
+    renderDetail({ scroll: 0, focus });
+    renderGraph();
+  }
 
   function ensureSelection() {
-    if (!stack.length && isWide() && STATE && CAT) {
+    if (!stack.length && isWide() && !graphMode() && STATE && CAT) {
       stack = [{ sel: currentSel() }];
       autoSel = true;
       history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
@@ -395,7 +566,10 @@
   function openFromList(sel, key) {
     openerKey = key;
     autoSel = false;
-    if (isWide()) {
+    if (isWide() && !graphMode()) {
+      stack = [{ sel }];
+      history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
+    } else if (graphMode() && stack.length) {
       stack = [{ sel }];
       history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
     } else {
@@ -407,9 +581,10 @@
     setView();
     renderHeader();
     renderMaster();
-    renderDetail({ scroll: 0, focus: !isWide() });
+    renderDetail({ scroll: 0, focus: !isWide() || graphMode() });
+    renderGraph();
     // wide: the list was redrawn under the pointer / keyboard; keep the focus on the control that was used
-    if (isWide() && key) {
+    if (isWide() && !graphMode() && key) {
       const el = document.querySelector(`#master [data-key="${CSS.escape(key)}"]`);
       if (el) el.focus({ preventScroll: true });
     }
@@ -427,6 +602,7 @@
     renderHeader();
     renderMaster();
     renderDetail({ scroll: 0, focus: true });
+    renderGraph();
   }
 
   // sideways (previous / next phase, step or piece) and up (step → its phase): the current level is replaced,
@@ -444,6 +620,7 @@
     renderMaster();
     // the top pager stays under the keyboard (press Next again); from anywhere else the new title takes the focus
     renderDetail({ scroll: 0, focus: true, focusKey: key && /^nav-top-/.test(key) ? key : null });
+    renderGraph();
   }
 
   function back() {
@@ -462,7 +639,9 @@
     ensureSelection();
     syncUrl();
     renderAll({ restore: true });
-    if (viewName() === 'list') {
+    if (viewName() === 'graph') {
+      if (GRAPH && openerKey && /^[sgar]:/.test(openerKey)) GRAPH.focusNode(openerKey);
+    } else if (viewName() === 'list') {
       window.scrollTo(0, listScroll);
       const el = openerKey && document.querySelector(`#steps [data-key="${CSS.escape(openerKey)}"], #hero [data-key="${CSS.escape(openerKey)}"]`);
       if (el) el.focus({ preventScroll: true });
@@ -482,6 +661,7 @@
     renderMaster();
     const t = top();
     if (!(t && t.file && opts.keepReader !== false && $('reader-body'))) renderDetail({ scroll: opts.restore ? (t && t.scroll) || 0 : null });
+    renderGraph();
     if (focusKey && (inMaster || inDetail)) {
       const el = document.querySelector(`#${inMaster ? 'master' : 'detail'} [data-key="${CSS.escape(focusKey)}"]`);
       if (el && el !== document.activeElement) { rove(el); el.focus({ preventScroll: true }); }
@@ -508,6 +688,13 @@
     return { where, rest: allRuns().some((r) => r.status === 'running') ? 'Working' : '', live };
   }
 
+  // List | Graph: a two-button segmented control (aria-pressed); the graph needs graph.js
+  function viewToggle() {
+    if (!window.ItineraryGraph) return '';
+    const btn = (m, label) => `<button type="button" class="vt" data-viewmode="${m}" aria-pressed="${MODE === m}">${label}</button>`;
+    return `<div class="vtoggle" role="group" aria-label="View">${btn('list', 'List')}${btn('graph', 'Graph')}</div>`;
+  }
+
   function humanWait(w) {
     let t = String(w || '');
     t = t.replace(/\s*\(open:[^)]*\)/i, '');
@@ -527,7 +714,7 @@
     const showFeature = feature && human(feature).toLowerCase() !== name.toLowerCase();
     let html = `<div class="hero-top">
         <div class="hero-name"><h1 id="project-name">${esc(name)}</h1>${showFeature ? `<p class="hero-feature">${esc(human(feature))}</p>` : ''}</div>
-        ${$('live').outerHTML}
+        <div class="hero-side">${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     if (STATE) html += progressBar('');
     const s = statusLine();
@@ -735,11 +922,12 @@
     let label = null;
     if (prev) label = prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id })
       : prev.sel.type === 'phase' ? (phaseById(prev.sel.id) || {}).title : (stageById(prev.sel.id) || {}).title;
+    else if (graphMode()) label = 'Map';
     else if (!isWide()) label = 'Overview';
     if (!label) return '';
     // narrow: the header (and its phase bar) is hidden while a detail is open, so the bar comes along here
-    const bar = !isWide() && STATE && M ? progressBar('d') : '';
-    return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}</div>`;
+    const bar = !isWide() && !graphMode() && STATE && M ? progressBar('d') : '';
+    return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() && !graphMode() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}</div>`;
   }
 
   // ───────── moving between phases, steps and pieces ─────────
@@ -876,7 +1064,7 @@
 
   function section(title, inner) {
     if (!inner) return '';
-    return `<section class="dsec"><h3>${esc(title)}</h3>${inner}</section>`;
+    return `<section class="dsec" data-sec="${esc(title.toLowerCase().replace(/[^a-z]+/g, '-'))}"><h3>${esc(title)}</h3>${inner}</section>`;
   }
 
   function nowBox(stageId, sliceId) {
@@ -1292,8 +1480,9 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-back],[data-look],#reader-body a[href]');
+    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-back],[data-look],[data-viewmode],#reader-body a[href]');
     if (!t) return;
+    if (t.dataset.viewmode) { setMode(t.dataset.viewmode); return; }
     if (t.dataset.look) {
       if (window.ItineraryTheme) window.ItineraryTheme.set(t.dataset.look);
       document.querySelectorAll('[data-look]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.look === t.dataset.look)));
@@ -1333,8 +1522,8 @@
 
   function onKey(e) {
     if (e.key === 'Escape') {
-      if (stack.length > 1 || (stack.length && !isWide() && viewName() === 'detail')) { e.preventDefault(); back(); return; }
-      if (isWide()) { const s = document.querySelector('#steps .is-selected[data-nav], #steps .is-selected [data-nav]'); if (s) s.focus(); }
+      if (stack.length > 1 || (stack.length && ((!isWide() && viewName() === 'detail') || viewName() === 'gdetail'))) { e.preventDefault(); back(); return; }
+      if (isWide() && !graphMode()) { const s = document.querySelector('#steps .is-selected[data-nav], #steps .is-selected [data-nav]'); if (s) s.focus(); }
       return;
     }
     // the phase bar: Left/Right (Home/End) move along the segments, Enter or Space opens one (native button)

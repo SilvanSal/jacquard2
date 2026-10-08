@@ -1,26 +1,31 @@
-/* Itinerary — graph view: the pipeline as a static network (stages, your decisions, the files and folders
- * they make). Drawn from stages.json + state.json at runtime, like the list; app.js hands it the data and
- * the actions (open a step, show a folder) through a small api object.
+/* Itinerary — graph view: the pipeline as a living map (steps, your decisions, the files and folders they
+ * make). Drawn from stages.json + state.json at runtime, like the list; app.js hands it the data and the
+ * actions (open a step, show a folder) through a small api object.
  *
- * Layout is computed, not stored: phases are packed into rows of at most ROWMAX stages (in order), stages sit
- * on a horizontal spine, each stage's files hang below it as a small tree, your decisions sit on the line
- * leaving the stage, rows are joined by a soft carriage-return line, the per-piece loop arcs over the build
- * row and the iteration loop returns along the right edge. Same catalogue + state = same picture; nothing moves.
+ * Layout is computed, never stored, and never moves (no physics): two phases per row, rows alternate
+ * direction (a meander: left→right, a soft U-turn, right→left …), each row rides a gentle wave. A step's
+ * files hang below it as a short chain of pebbles on root-like tendrils. Your decisions are small "You" nodes
+ * on the step. The per-piece loop arcs over its steps; the iteration loop returns along the outside.
+ * Every line is a curve (cubic Béziers / Catmull-Rom splines): nothing is straight.
+ *
+ * Shapes are parametric: a step is a blob — a few perturbed points on a circle joined by a closed spline —
+ * whose size follows the step's weight (outputs, helpers, decisions), whose wobble and fill follow its state
+ * (seed outline → liquid level → settled fill), seeded by its id so it never changes between renders.
  * Pan / zoom is an SVG transform (wheel or pinch zooms at the pointer, drag pans, keyboard + − 0 and arrows). */
 (() => {
   'use strict';
 
   // ───────── geometry (world units = CSS px at zoom 1) ─────────
-  const COL = 178;        // stage spacing on a row
-  const PGAP = 34;        // extra space between two phases on the same row
-  const MX = 118, MY = 30; // margins (the row connectors run in the left margin)
-  const ARC = 78;         // above the spine: phase label + loop arcs
-  const SAT0 = 64, SATH = 23; // first file row below the spine, row height
-  const ROWGAP = 62;      // between rows (the carriage-return line runs here)
-  const ROWMAX = 6;       // stages per row
-  const LABW = 150;       // stage label width
-  const RIGHT = 166;      // a stage's column extends this far right (label, files)
-  const K_MIN = 0.22, K_MAX = 3, LOD = 0.78;
+  const P = 150;            // step pitch along a row
+  const PGAP = 72;          // extra space where one phase ends and the next begins
+  const STRETCH = 1.45;     // a short row may spread up to this much, then it is centred
+  const LABW = 116;         // step label width (two lines at most)
+  const ALW = 98;           // file / folder label width
+  const AP = 22;            // file chain pitch
+  const WAVE = 21;          // amplitude of each row's wave
+  const TOP = 100;          // row top → its spine (phase label, decisions and loop arcs live above)
+  const ROWGAP = 22;
+  const K_MAX = 2.6, LOD = 0.78;
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -56,9 +61,30 @@
   const hash = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
   const PAST = new Set(['done', 'skipped', 'notneeded', 'missing']);
 
-  // organic blobs: a few perturbed points on a circle, joined by a closed Catmull-Rom spline (as cubic Béziers).
-  // Every node has its own stable seed (its id), so the shape never changes between renders.
+  // ───────── parametric shapes ─────────
+  // a seeded random stream: the same seed always gives the same shape
   const rng = (seed) => () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  // closed Catmull-Rom spline through points, as cubic Béziers
+  function closed(pts) {
+    const n = pts.length;
+    const Q = (i) => pts[(i + n) % n];
+    let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+    for (let i = 0; i < n; i++) {
+      const p0 = Q(i - 1), p1 = Q(i), p2 = Q(i + 1), p3 = Q(i + 2);
+      d += ` C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
+    }
+    return d + 'Z';
+  }
+  // open Catmull-Rom spline through points; `a` / `b` are phantom points that set the start / end direction
+  function spline(pts, a, b) {
+    let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || a || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || b || p2;
+      d += ` C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
+    }
+    return d;
+  }
+  // a blob: n points on a circle of radius r, each nudged in angle and radius by `amp`
   function blob(r, seed, amp = 0.12, n = 7) {
     const rnd = rng(seed);
     const pts = [];
@@ -67,28 +93,40 @@
       const rr = r * (1 + (rnd() * 2 - 1) * amp);
       pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
     }
-    const P = (i) => pts[(i + n) % n];
-    let d = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
-    for (let i = 0; i < n; i++) {
-      const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
-      d += ` C${r1(p1[0] + (p2[0] - p0[0]) / 6)} ${r1(p1[1] + (p2[1] - p0[1]) / 6)} ${r1(p2[0] - (p3[0] - p1[0]) / 6)} ${r1(p2[1] - (p3[1] - p1[1]) / 6)} ${r1(p2[0])} ${r1(p2[1])}`;
-    }
-    return d + 'Z';
+    return closed(pts);
   }
-  // liquid level inside a blob: a softly waving surface at fraction f of the height (radius r)
-  const liquid = (f, r) => {
-    const y = r1(r - 2 * r * f), w = r + 3;
-    return `M${-w} ${y} C${r1(-w / 2)} ${r1(y - 1.6)} ${r1(-w / 6)} ${r1(y + 1.6)} 0 ${y} S${r1(w / 2)} ${r1(y - 1.4)} ${w} ${y} V${w} H${-w} Z`;
+  // a phase's cell: a closed spline that hugs its steps — the top follows the row's wave, the bottom each
+  // step's chain of files — lightly perturbed (seeded), so every phase gets its own soft, organic outline
+  function cell(cols, seed) {
+    const rnd = rng(seed);
+    const j = () => (rnd() - 0.5) * 6;
+    const c = [...cols].sort((p, q) => p.x - q.x);
+    const topOf = (n) => n.y - n.R - 36, botOf = (n) => n.bottom + 12;
+    const L = c[0], Rt = c[c.length - 1];
+    const pts = [];
+    pts.push([L.left - 8 + j(), (topOf(L) + botOf(L)) / 2 - 10]);
+    c.forEach((n) => { pts.push([n.left + 6 + j(), topOf(n) + j()]); pts.push([n.right - 6 + j(), topOf(n) + 4 + j()]); });
+    pts.push([Rt.right + 14 + j(), (topOf(Rt) + botOf(Rt)) / 2]);
+    [...c].reverse().forEach((n) => { pts.push([n.right + j(), botOf(n) + j()]); pts.push([n.left + 10 + j(), botOf(n) + 4 + j()]); });
+    return closed(pts);
+  }
+  // liquid level inside a shape of half-height r: a softly waving surface at fraction f
+  const liquid = (f, r, w = r) => {
+    const y = r1(r - 2 * r * f), x = w + 3;
+    return `M${-x} ${y} C${r1(-x / 2)} ${r1(y - 1.6)} ${r1(-x / 6)} ${r1(y + 1.6)} 0 ${y} S${r1(x / 2)} ${r1(y - 1.4)} ${x} ${y} V${r + 4} H${-x} Z`;
   };
+  // a pebble (file / folder): a rounded square or a wider rounded slab, slightly turned
+  const pebble = (w, h, rx) => `M${r1(-w / 2 + rx)} ${r1(-h / 2)} H${r1(w / 2 - rx)} Q${r1(w / 2)} ${r1(-h / 2)} ${r1(w / 2)} ${r1(-h / 2 + rx)} V${r1(h / 2 - rx)} Q${r1(w / 2)} ${r1(h / 2)} ${r1(w / 2 - rx)} ${r1(h / 2)} H${r1(-w / 2 + rx)} Q${r1(-w / 2)} ${r1(h / 2)} ${r1(-w / 2)} ${r1(h / 2 - rx)} V${r1(-h / 2 + rx)} Q${r1(-w / 2)} ${r1(-h / 2)} ${r1(-w / 2 + rx)} ${r1(-h / 2)} Z`;
+  const PEB = { file: [8.4, 8.4, 2.6], folder: [12, 9, 3], piece: [15, 11, 3.8] };
 
-  // ───────── model: nodes, edges, regions ─────────
+  // ───────── model + layout ─────────
   function buildGraph(d) {
     const { CAT } = d;
     const feature = d.feature || '[feature]';
     const sub = (g) => g.replace(/\{feature\}/g, feature);
-    const nodes = [], edges = [], regions = [], labels = [];
+    const nodes = [], edges = [], regions = [];
     const byId = new Map();
-    const add = (n) => { nodes.push(n); byId.set(n.id, n); return n; };
+    const add = (n) => { if (byId.has(n.id)) n.id += '@' + (n.owner || nodes.length); nodes.push(n); byId.set(n.id, n); return n; };
     const fileCount = (prefix) => { let n = 0; d.files.forEach((f, p) => { if (p.startsWith(prefix)) n++; }); return n; };
     const folderExists = (p) => (d.folders ? d.folders.has(p) : false) || fileCount(p) > 0;
     const lastTime = (prefix, exact) => {
@@ -107,16 +145,20 @@
       dirOwners.get(dd).add(s.id);
     }));
     const shared = new Set(['', 'specs/', `specs/${feature}/`]);
-
-    // the satellites (files / folders) of one stage, in tree order
     const loopStages = CAT.stages.filter((s) => s.per_slice);
-    const sliceHost = loopStages.find((s) => (s.outputs || []).some((o) => o.glob.includes('{slice}')));
+    // the piece folders hang under the middle step of the loop that writes into them
+    const writers = loopStages.filter((s) => (s.outputs || []).some((o) => o.glob.includes('{slice}')));
+    const sliceHost = writers[Math.floor((writers.length - 1) / 2)] || null;
+    const stripYour = (t) => String(t).replace(/^Materials you put in .*$/i, 'Your materials (documents, API docs, examples)');
+
+    // the files / folders of one stage, in chain order (folders and their children first)
     function satellites(s, st) {
       const rule = s.done || s.slice_done || {};
       const ruleRes = [...(rule.all || []), ...(rule.any || [])].map((g) => globRe(g.replace(/\{feature\}/g, 'f').replace(/\{slice\}/g, 's')));
       const out = [];
       for (const ro of s.reads || []) {
-        out.push({ path: ro, kind: 'folder', labels: [s.inputs && s.inputs.find((x) => x.includes(ro)) ? stripYour(s.inputs.find((x) => x.includes(ro))) : 'Material you provide'], input: true });
+        const inp = (s.inputs || []).find((x) => x.includes(ro));
+        out.push({ path: ro, kind: 'folder', labels: [inp ? stripYour(inp) : 'Material you provide'], input: true });
       }
       const files = [];
       for (const o of s.outputs || []) {
@@ -139,15 +181,15 @@
         if (list.length >= 3 && !shared.has(dd) && owners && owners.size === 1) fileItems.push({ path: dd, kind: 'folder', labels: list.map((x) => x.labels[0]), required: list.some((x) => x.required), collapsed: true });
         else fileItems.push(...list);
       });
-      // folders first, files in catalogue order, children right after their parent folder
       let items = [...fileItems.filter((x) => x.kind === 'folder'), ...out.filter((x) => !x.input), ...fileItems.filter((x) => x.kind === 'file')];
-      // a shared report folder per helper that writes one (e.g. report-writer → reports/)
+      // a report folder per helper that writes one (e.g. report-writer → reports/): its newest report, or the folder
       for (const a of s.agents || []) {
         const w = (CAT.agents[a] || {}).writes;
         if (!w) continue;
         const own = (d.stageFiles(s.id) || []).filter((f) => f.path.startsWith(w)).sort((x, y) => String(y.time).localeCompare(String(x.time)))[0];
-        items.push(own ? { path: own.path, kind: 'file', labels: [`${(CAT.agents[a] || {}).title || a}: plain-language report`], report: true }
-          : { path: w, kind: 'folder', labels: [`${(CAT.agents[a] || {}).title || a}: a plain-language report goes here`], report: true });
+        const who = (CAT.agents[a] || {}).title || a;
+        items.push(own ? { path: own.path, kind: 'file', labels: [`${who}: plain-language report`], report: true }
+          : { path: w, kind: 'folder', labels: [`${who}: a plain-language report goes here`], report: true });
       }
       // files the pipeline wrote that no pattern names (build-state attaches them to this stage): their folder
       const covered = (p) => items.some((x) => (x.kind === 'folder' ? p.startsWith(x.path) : p === x.path)) || (s.per_slice && /\/slices\//.test(p));
@@ -165,11 +207,11 @@
       if (PAST.has(st)) items = items.filter((x) => x.exists || x.required || x.input || x.report);
       // nesting: a folder that contains another item of the same stage becomes its parent
       const order = [];
-      const place = (x, depth) => { x.depth = depth; order.push(x); items.filter((y) => y !== x && !order.includes(y) && y.path.startsWith(x.path) && x.kind === 'folder' && !items.some((z) => z !== x && z !== y && z.kind === 'folder' && z.path.startsWith(x.path) && y.path.startsWith(z.path) && z.path.length > x.path.length)).forEach((y) => place(y, depth + 1)); };
-      items.filter((x) => !items.some((y) => y !== x && y.kind === 'folder' && x.path.startsWith(y.path) && y.path !== x.path)).forEach((x) => { if (!order.includes(x)) place(x, 0); });
+      const parentOf = (y) => items.filter((z) => z !== y && z.kind === 'folder' && y.path.startsWith(z.path) && z.path !== y.path).sort((p, q) => q.path.length - p.path.length)[0];
+      const place = (x, depth) => { x.depth = depth; order.push(x); items.filter((y) => !order.includes(y) && parentOf(y) === x).forEach((y) => place(y, depth + 1)); };
+      items.filter((x) => !parentOf(x)).forEach((x) => { if (!order.includes(x)) place(x, 0); });
       return order;
     }
-    const stripYour = (t) => String(t).replace(/^Materials you put in .*$/i, 'Your materials (documents, API docs, examples)');
 
     // per-piece completion
     const sl = d.slices || [];
@@ -179,254 +221,271 @@
       if (s.id === 'drift') { const rest = sl.slice(1); return rest.length ? rest.filter((x) => x.done || Object.values(x.steps || {}).some(Boolean)).length / rest.length : 1; }
       return sl.filter((x) => x.done || (x.steps && x.steps[s.id])).length / sl.length;
     };
-    const pieceFrac = (x) => (x.done ? 1 : loopIds.filter((id) => id !== 'drift' && x.steps && x.steps[id]).length / Math.max(1, loopIds.filter((id) => id !== 'drift').length));
+    const work = loopIds.filter((id) => id !== 'drift');
+    const pieceFrac = (x) => (x.done ? 1 : work.filter((id) => x.steps && x.steps[id]).length / Math.max(1, work.length));
 
-    // ── rows: phases packed in order, at most ROWMAX stages per row ──
-    const rows = [];
-    let row = null;
-    CAT.phases.forEach((ph) => {
-      const st = CAT.stages.filter((s) => s.phase === ph.id);
-      if (!st.length) return;
-      if (!row || row.count + st.length > ROWMAX) { row = { phases: [], count: 0 }; rows.push(row); }
-      row.phases.push({ ph, stages: st, index: CAT.phases.indexOf(ph) });
-      row.count += st.length;
-    });
+    // a step's visual state (the blob shows it): waiting · current · partial · done · missing · skipped · next · future
+    const visOf = (st, f) => (st === 'blocked' ? 'waiting' : st === 'current' ? 'current'
+      : f != null && f > 0 && f < 1 ? 'partial' : f === 1 || st === 'done' ? 'done' : st === 'missing' ? 'missing'
+        : st === 'skipped' || st === 'notneeded' ? 'skipped' : st === 'next' ? 'next' : 'future');
+    // size follows the step's weight: what it makes, who works on it, what you decide there
+    const weight = (s) => (s.outputs || []).length + (s.agents || []).length + 1.5 * (s.gates || []).length + 0.5 * (s.steps || []).length;
+    const radius = (s) => Math.max(9, Math.min(16, 7 + 2.3 * Math.sqrt(weight(s))));
 
     const font = FONT();
-    const SF = `500 13px ${font}`, AF = `400 11.5px ${font}`;
-    let y = MY;
-    const stageNode = new Map();
-    let maxRight = 0;
-    rows.forEach((rw, ri) => {
-      const spine = y + ARC;
-      let x = MX, maxSat = 0;
-      rw.stages = [];
-      rw.phases.forEach((p) => {
-        p.x0 = x;
-        p.stages.forEach((s) => {
-          const st = d.status(s.id);
-          const sats = satellites(s, st);
-          const n = add({ id: 's:' + s.id, kind: 'stage', sid: s.id, stage: s, x, y: spine, status: st, frac: stageFrac(s), lines: wrap(s.title, LABW, SF), sats, row: ri, phase: p.ph });
-          stageNode.set(s.id, n);
-          rw.stages.push(n);
-          let rowsUsed = sats.length;
-          if (s === sliceHost && sl.length) rowsUsed += 1 + sl.length;
-          maxSat = Math.max(maxSat, rowsUsed);
-          x += COL;
-        });
-        p.x1 = x - COL;
-        x += PGAP;
-      });
-      rw.spine = spine;
-      rw.top = y;
-      rw.bottom = spine + (maxSat ? SAT0 + (maxSat - 1) * SATH + 14 : 50);
-      maxRight = Math.max(maxRight, rw.stages[rw.stages.length - 1].x + RIGHT);
-      rw.phases.forEach((p) => regions.push({ ph: p.ph, index: p.index, x: p.x0 - 30, y: spine - ARC + 6, w: p.x1 - p.x0 + RIGHT + 30, h: rw.bottom + 12 - (spine - ARC + 6), lx: p.x0 - 6, ly: spine - 48 }));
-      y = rw.bottom + ROWGAP;
-    });
-
-    // ── satellites: positions + tree edges ──
-    const satNodes = [];
-    nodes.filter((n) => n.kind === 'stage').forEach((n) => {
-      const s = n.stage;
-      let i = 0;
-      const parents = [];
-      const place = (item, extra = {}) => {
-        const yy = n.y + SAT0 + i * SATH;
-        const depth = item.depth || 0;
-        const ax = n.x + 2 + depth * 15;
-        const lw = RIGHT - (ax - n.x) - 14;
-        const label = shorten(item.label || baseName(item.path), lw, AF);
-        const id = (item.report ? 'r:' + s.id + ':' : 'a:') + item.path;
-        const a = byId.get(id) || add(Object.assign({ id, kind: item.kind, path: item.path, x: ax, y: yy, label, labels: item.labels, exists: item.exists, owner: s.id, input: !!item.input, report: !!item.report, depth, count: item.kind === 'folder' ? fileCount(item.path) : 0, time: lastTime(item.path, item.kind === 'file') }, extra));
-        satNodes.push(a);
-        parents[depth] = a;
-        const from = depth ? parents[depth - 1] : null;
-        const tx = from ? from.x : n.x - 12;
-        const ty0 = from ? from.y + 6 : n.y + 6;
-        const rr = 6;
-        // a tendril: leaves the node down-left, bends softly into the file (each one a slightly different bow)
-        const x0 = from ? tx : n.x - 6, y0 = from ? ty0 : n.y + 7;
-        const bow = (hash(a.id) % 5) - 2;
-        edges.push({ id: `e:${(from || n).id}>${a.id}`, a: (from || n).id, b: a.id, cls: `e-sat${a.exists ? ' is-real' : ' is-plan'}${a.input ? ' e-in' : ''}`,
-          d: `M${r1(x0)} ${r1(y0)} C${r1(tx - 1 + bow * 0.4)} ${r1(y0 + (yy - y0) * 0.55)} ${r1(tx + 1 + bow * 0.6)} ${r1(yy - rr * 0.2)} ${r1(Math.min(ax - 10, tx + 12 + bow))} ${r1(yy)} H${r1(ax - 8)}` });
-        i++;
-        return a;
-      };
-      n.sats.forEach((item) => place(item));
-      // the per-piece folders (one tree under the first step that writes into them)
+    const SF = `500 12.5px ${font}`, AF = `400 11px ${font}`;
+    const st = CAT.stages.map((s) => {
+      const status = d.status(s.id);
+      const frac = stageFrac(s);
+      const items = satellites(s, status);
       if (s === sliceHost && sl.length) {
         const sp = `specs/${feature}/slices/`;
-        const host = place({ path: sp, kind: 'folder', depth: 0, labels: ['One folder per piece: to-do list, research, test results, reviews, handoff'], exists: folderExists(sp) });
-        sl.forEach((x) => {
+        items.push({ path: sp, kind: 'folder', depth: 0, labels: ['One folder per piece: to-do list, research, test results, reviews, handoff'], exists: folderExists(sp), slicesRoot: true });
+        sl.forEach((x, i) => {
           const p = `${sp}${x.id}/`;
-          place({ path: p, kind: 'folder', depth: 1, label: `${x.id}/  ${x.title || ''}`.trim(), labels: [x.title ? `Piece: ${x.title}` : `Piece ${x.id}`], exists: folderExists(p) }, { piece: x.id, frac: pieceFrac(x) });
+          items.push({ path: p, kind: 'folder', depth: 1, label: `${x.id}/ ${x.title || ''}`.trim(), labels: [x.title ? `Piece ${i + 1}: ${x.title}` : `Piece ${x.id}`], exists: folderExists(p), piece: x.id, frac: pieceFrac(x), pieceIndex: i });
         });
-        n.sliceFolder = host;
       }
+      return { s, status, frac, vis: visOf(status, frac), items, R: radius(s), lines: wrap(s.title, LABW, SF) };
     });
-    // the other steps of the loop write into the piece folders too: one quiet bus line into slices/
-    const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
-    if (sf) {
-      const lend = sf.x + 10 + measure(sf.label, AF) + 8;
-      loopStages.filter((s) => s !== sliceHost && (s.outputs || []).some((o) => o.glob.includes('{slice}'))).forEach((s) => {
-        const w = stageNode.get(s.id);
-        const busY = sf.y;
-        edges.push({ id: `e:${w.id}>${sf.id}`, a: w.id, b: sf.id, cls: `e-sat e-bus${sf.exists ? ' is-real' : ' is-plan'}`,
-          d: `M${r1(w.x - 6)} ${r1(w.y + 7)} C${r1(w.x - 13)} ${r1(w.y + (busY - w.y) * 0.6)} ${r1(w.x - 22)} ${r1(busY)} ${r1(w.x - 48)} ${r1(busY)} H${r1(lend)}` });
+
+    // ── rows: two phases per row, alternating direction (a meander) ──
+    const phases = CAT.phases.filter((ph) => CAT.stages.some((s) => s.phase === ph.id));
+    const rows = [];
+    for (let i = 0; i < phases.length; i += 2) rows.push(phases.slice(i, i + 2));
+    const rowSeq = rows.map((phs) => {
+      const seq = [];
+      let s = 0;
+      phs.forEach((ph, k) => st.filter((a) => a.s.phase === ph.id).forEach((a, j) => {
+        if (seq.length) s += P + (k && !j ? PGAP : 0);
+        seq.push({ a, s, ph });
+      }));
+      return { seq, len: s };
+    });
+    const Lmax = Math.max(1, ...rowSeq.map((r) => r.len));
+
+    const stageNode = new Map();
+    const order = [];                    // tab / reading order
+    let top = 0;
+    const rowBox = [];
+    rowSeq.forEach((rw, ri) => {
+      const dir = ri % 2 ? -1 : 1;
+      const k = rw.len ? Math.min(STRETCH, Lmax / rw.len) : 1;
+      const off = (Lmax - rw.len * k) / 2;
+      const spine = top + TOP;
+      let bottom = spine + 40;
+      rw.seq.forEach(({ a, s, ph }) => {
+        const x = dir > 0 ? off + s * k : Lmax - off - s * k;
+        const y = spine + WAVE * Math.sin((x / Lmax) * Math.PI * 1.7 + ri * 2.3);
+        const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, R: a.R, status: a.status, frac: a.frac, vis: a.vis, lines: a.lines, row: ri, dir, phase: ph });
+        stageNode.set(a.s.id, n);
+        order.push(n);
+        // your decisions: a small node on the step's upper side, facing where the flow comes from
+        if ((a.s.gates || []).length) {
+          const decided = (d.decisions(a.s.id) || []).some((x) => x.answered);
+          const optional = a.s.gates.every((g) => g.optional);
+          const gs = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
+          const g = add({ id: 'g:' + a.s.id, kind: 'gate', sid: a.s.id, owner: a.s.id, x: x - a.R - 11, y: y - a.R - 15, status: gs, optional, gates: a.s.gates });
+          order.push(g);
+          edges.push({ id: `e:${g.id}>${n.id}`, a: g.id, b: n.id, cls: `e-gate is-${gs}`,
+            d: `M${r1(g.x + 4.5)} ${r1(g.y + 4.5)} C${r1(g.x + 9)} ${r1(g.y + 10)} ${r1(x - a.R * 0.95)} ${r1(y - a.R * 0.85)} ${r1(x - a.R * 0.62)} ${r1(y - a.R * 0.62)}` });
+        }
+        // the chain of files under the label, on root-like tendrils
+        let yy = y + a.R + 15 + (a.lines.length - 1) * 15 + 21;
+        const seed = hash(a.s.id);
+        const parents = [];
+        n.right = x - a.R + Math.max(...a.lines.map((l) => measure(l, SF)));
+        a.items.forEach((it, i) => {
+          const depth = it.depth || 0;
+          const kind = it.piece ? 'piece' : it.kind;
+          const ax = x - a.R + 7 + depth * 15 + 2.2 * Math.sin(i * 1.3 + (seed % 7));
+          const label = shorten(it.label || baseName(it.path), ALW - depth * 15, AF);
+          const id = (it.report ? 'r:' + a.s.id + ':' : 'a:') + it.path;
+          const m = add({ id, kind: it.kind, pk: kind, path: it.path, x: ax, y: yy, label, labels: it.labels, exists: it.exists, owner: a.s.id, input: !!it.input,
+            report: !!it.report, depth, piece: it.piece || null, frac: it.frac, pieceIndex: it.pieceIndex, slicesRoot: !!it.slicesRoot,
+            count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file'), rot: ((hash(id) % 15) - 7) });
+          order.push(m);
+          parents[depth] = m;
+          const from = depth ? parents[depth - 1] : null;
+          const w = PEB[kind][0] / 2;
+          // leaves the blob (or the parent pebble) downwards, runs along a lane left of the labels, turns into the pebble
+          const sx = from ? from.x - 1 : x - a.R * 0.72, sy = from ? from.y + 5 : y + a.R * 0.7;
+          const lane = (from ? from.x - 3 : x - a.R - 5) + ((hash(id) % 5) - 2) * 0.6;
+          const ex = ax - w - 2.5;
+          edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
+            d: `M${r1(sx)} ${r1(sy)} C${r1(lane - 1)} ${r1(sy + (yy - sy) * 0.42)} ${r1(lane)} ${r1(yy - 1)} ${r1(ex)} ${r1(yy)}` });
+          n.right = Math.max(n.right, ax + 11 + measure(label, AF));
+          if (it.slicesRoot) n.sliceFolder = m;
+          yy += AP;
+        });
+        n.bottom = a.items.length ? yy - AP + 12 : y + a.R + 15 + (a.lines.length - 1) * 15 + 8;
+        n.left = x - a.R - 18;
+        bottom = Math.max(bottom, n.bottom);
       });
-    }
-
-    // ── your decisions: a small diamond on the line leaving the stage ──
-    const gates = new Map();
-    nodes.filter((n) => n.kind === 'stage' && (n.stage.gates || []).length).forEach((n) => {
-      const g = n.stage.gates;
-      const st = n.status === 'blocked' ? 'waiting' : PAST.has(n.status) ? 'done' : n.status === 'current' ? 'open' : 'idle';
-      const optional = g.every((x) => x.optional);
-      gates.set(n.sid, add({ id: 'g:' + n.sid, kind: 'gate', sid: n.sid, owner: n.sid, x: n.x + 50, y: n.y, status: st, optional, gates: g }));
+      rowBox.push({ top, spine, bottom, dir });
+      top = bottom + ROWGAP;
     });
 
-    // ── flow: stage → (your decision) → next stage ──
-    const done = (st) => PAST.has(st);
-    const reached = (st) => PAST.has(st) || st === 'current' || st === 'blocked';
-    const stages = nodes.filter((n) => n.kind === 'stage');
-    const rowOf = (n) => rows[n.row];
+    // phase cells: a soft, barely-there field hugging each phase's steps, its name just above
+    rows.forEach((phs) => phs.forEach((ph) => {
+      const ns = [...stageNode.values()].filter((n) => n.phase === ph);
+      if (!ns.length) return;
+      const x0 = Math.min(...ns.map((n) => n.left)) - 14, x1 = Math.max(...ns.map((n) => n.right)) + 18;
+      const y0 = Math.min(...ns.map((n) => n.y - n.R)) - 46, y1 = Math.max(...ns.map((n) => n.bottom)) + 16;
+      const first = [...ns].sort((p, q) => p.x - q.x)[0];
+      regions.push({ ph, index: CAT.phases.indexOf(ph), x: x0, y: y0, w: x1 - x0, h: y1 - y0, d: cell(ns, hash(ph.id)), lx: first.left + 2, ly: first.y - first.R - 46 });
+    }));
+
+    // ── flow ──
+    const stages = order.filter((n) => n.kind === 'stage');
+    const past = (n) => ['done', 'partial', 'skipped', 'missing'].includes(n.vis) || n.frac > 0;
+    const reached = (n) => past(n) || n.vis === 'current' || n.vis === 'waiting';
+    let sideMax = -Infinity, sideMin = Infinity;
     stages.forEach((a, i) => {
       const b = stages[i + 1];
-      const g = gates.get(a.sid);
-      const trail = b ? done(a.status) && reached(b.status) : false;
-      let sx = a.x + 10;
-      if (g) {
-        edges.push({ id: `e:${a.id}>${g.id}`, a: a.id, b: g.id, cls: `e-flow${done(a.status) ? ' is-trail' : ''}`, d: `M${r1(a.x + 10)} ${a.y} H${r1(g.x - 9)}` });
-        sx = g.x + 9;
-      }
       if (!b) return;
-      const from = g || a;
+      const trail = past(a) && reached(b);
+      const cls = `e-flow${trail ? ' is-trail' : ''}`;
       if (a.row === b.row) {
-        const sag = ((hash(a.sid) % 5) - 2) * 1.5;      // a calm, slightly uneven S; never near a label
-        const x0 = sx, x1 = b.x - 12, L = x1 - x0;
-        edges.push({ id: `e:${from.id}>${b.id}`, a: from.id, b: b.id, cls: `e-flow${trail ? ' is-trail' : ''}`, arrow: true,
-          d: `M${r1(x0)} ${a.y} C${r1(x0 + L * 0.35)} ${r1(a.y + sag)} ${r1(x0 + L * 0.65)} ${r1(b.y - sag)} ${r1(x1)} ${b.y}` });
+        const dir = a.dir, L = Math.abs(b.x - a.x) - a.R - b.R;
+        const sag = ((hash(a.sid) % 7) - 3) * 2.4;            // a calm, slightly uneven S
+        const x0 = a.x + dir * (a.R + 3), x1 = b.x - dir * (b.R + 5);
+        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls, arrow: true,
+          d: `M${r1(x0)} ${r1(a.y)} C${r1(x0 + dir * L * 0.4)} ${r1(a.y + sag)} ${r1(x1 - dir * L * 0.4)} ${r1(b.y - sag)} ${r1(x1)} ${r1(b.y)}` });
       } else {
-        // carriage return: right past this row's files, back along the gap, down into the next row
-        const ra = rowOf(a), rb = rowOf(b);
-        const xr = a.x + RIGHT + 14, xl = b.x - 52, lane = (ra.bottom + 12 + rb.spine - ARC + 6) / 2, R = 26;
-        edges.push({ id: `e:${from.id}>${b.id}`, a: from.id, b: b.id, cls: `e-flow e-cr${trail ? ' is-trail' : ''}`, arrow: true,
-          d: `M${r1(sx)} ${a.y} H${r1(xr - R)} C${r1(xr - R * 0.35)} ${a.y} ${r1(xr)} ${r1(a.y + R * 0.35)} ${r1(xr)} ${r1(a.y + R)} V${r1(lane - R)} C${r1(xr)} ${r1(lane - R * 0.3)} ${r1(xr - R * 0.3)} ${r1(lane)} ${r1(xr - R)} ${r1(lane)} H${r1(xl + R)} C${r1(xl + R * 0.3)} ${r1(lane)} ${r1(xl)} ${r1(lane + R * 0.3)} ${r1(xl)} ${r1(lane + R)} V${r1(b.y - R)} C${r1(xl)} ${r1(b.y - R * 0.35)} ${r1(xl + R * 0.35)} ${b.y} ${r1(xl + R)} ${b.y} H${r1(b.x - 12)}` });
+        // the meander's turn: out past the row's last column, a long soft bend down, back into the next row
+        const s = a.dir;
+        const cols = [...stageNode.values()].filter((n) => n.row === a.row || n.row === b.row);
+        const edge = s > 0 ? Math.max(...cols.filter((n) => Math.abs(n.x - a.x) < P * 0.6 || Math.abs(n.x - b.x) < P * 0.6).map((n) => n.right)) : Math.min(...cols.filter((n) => Math.abs(n.x - a.x) < P * 0.6 || Math.abs(n.x - b.x) < P * 0.6).map((n) => n.left));
+        const X = edge + s * 30;
+        const mid = (a.y + b.y) / 2;
+        const pts = [[a.x + s * (a.R + 3), a.y], [X - s * 6, a.y + 34], [X + s * 6, mid], [X - s * 10, b.y - 30], [b.x + s * (b.R + 5), b.y]];
+        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls: cls + ' e-turn', arrow: true, d: spline(pts, [a.x - s * 40, a.y], [b.x - s * 40, b.y]) });
+        if (s > 0) sideMax = Math.max(sideMax, X + 14); else sideMin = Math.min(sideMin, X - 14);
       }
     });
 
     // ── loops ──
-    // per piece: an arc over the row with the repeating steps (last → first)
+    // per piece: an arc over the steps that repeat (last → first)
     const loopNodes = loopStages.map((s) => stageNode.get(s.id)).filter(Boolean);
     if (loopNodes.length > 1) {
       const a = loopNodes[loopNodes.length - 1], b = loopNodes[0];
-      const h = 38, piecesDone = sl.filter((x) => x.done).length;
+      const topY = Math.min(...loopNodes.map((n) => n.y - n.R)) - 40;
+      const piecesDone = sl.filter((x) => x.done).length;
       const ph = CAT.phases.find((p) => p.id === b.stage.phase) || {};
+      const s = Math.sign(a.x - b.x) || 1;
+      const pts = [[a.x - s * 2, a.y - a.R - 3], [a.x - s * 26, topY + 8], [(a.x + b.x) / 2, topY - 4], [b.x + s * 30, topY + 8], [b.x + s * 3, b.y - b.R - 4]];
       edges.push({ id: `e:loop:${a.id}>${b.id}`, a: a.id, b: b.id, cls: `e-loop${piecesDone ? ' is-trail' : ''}`, arrow: true,
-        d: `M${a.x} ${a.y - 12} C${r1(a.x - 10)} ${r1(a.y - h - 8)} ${r1(b.x + 24)} ${r1(b.y - h - 6)} ${b.x} ${b.y - 13}`,
-        label: sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece', lx: (a.x + b.x) / 2, ly: a.y - h - 2, always: true, tip: ph.loop || 'Repeats for every piece' });
+        d: spline(pts, [a.x, a.y], [b.x, b.y + 20]),
+        label: sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece', lx: b.x + (a.x - b.x) * 0.66, ly: topY - 8, always: true, tip: ph.loop || 'Repeats for every piece' });
     }
-    // the iteration loop: from the last step back to where a new feature starts, along the right edge
+    // the iteration loop: from the last step back up along the outside; one trunk that forks to each target
     const last = stages[stages.length - 1];
-    const xR = maxRight + 44;
-    (last.stage.returns || []).forEach((r, k) => {
-      const b = stageNode.get(r.to);
-      if (!b) return;
-      const g = gates.get(last.sid);
-      const from = g || last;
-      const sx = (g ? g.x : last.x) + 10;
-      if (k === 0) {
-        const top = b.y - 40, R = 34;
-        edges.push({ id: `e:iter:${last.id}>${b.id}`, a: from.id, b: b.id, cls: 'e-loop e-iter', arrow: true,
-          d: `M${r1(sx)} ${last.y} H${r1(xR - R)} C${r1(xR - R * 0.3)} ${last.y} ${xR} ${r1(last.y - R * 0.3)} ${xR} ${r1(last.y - R)} V${r1(top + R)} C${xR} ${r1(top + R * 0.3)} ${r1(xR - R * 0.3)} ${top} ${r1(xR - R)} ${top} H${r1(b.x + R)} C${r1(b.x + R * 0.35)} ${top} ${b.x} ${r1(top + R * 0.35)} ${b.x} ${r1(top + R * 0.75)} V${b.y - 13}`,
-          label: `next change: ${r.when}`, lx: (xR + b.x) / 2 + 20, ly: top - 7, always: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
-      } else {
-        edges.push(returnEdge(from, b, r.when, 'e-ret'));
-      }
-    });
-    // other ways back (only while you point at one of the two ends)
+    const rets = (last.stage.returns || []).map((r) => ({ r, b: stageNode.get(r.to) })).filter((x) => x.b);
+    if (rets.length) {
+      const s = last.dir;
+      const X = (s > 0 ? Math.max(sideMax, ...stages.map((n) => n.right)) : Math.min(sideMin, ...stages.map((n) => n.left))) + s * 34;
+      rets.sort((p, q) => q.b.y - p.b.y);                   // the nearer target forks off first
+      rets.forEach(({ r, b }, k) => {
+        const ty = b.y - b.R - 36;
+        const pts = [[last.x + s * (last.R + 3), last.y], [X - s * 12, last.y - 30], [X, (last.y + ty) / 2], [X - s * 14, ty - 4], [b.x + s * 34, ty + 2], [b.x + s * 4, b.y - b.R - 4]];
+        edges.push({ id: `e:iter:${last.id}>${b.id}`, a: last.id, b: b.id, cls: 'e-loop e-iter', arrow: true, d: spline(pts, [last.x - s * 40, last.y], [b.x, b.y + 30]),
+          label: `if ${r.when}`, lx: b.x + s * 38, ly: ty - 7, anchor: s > 0 ? 'start' : 'end', hover: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
+      });
+      edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', d: '', label: 'next change', lx: last.x + s * (last.R + 12), ly: last.y - 12, anchor: s > 0 ? 'start' : 'end', always: true });
+      if (s > 0) sideMax = Math.max(sideMax, X + 16); else sideMin = Math.min(sideMin, X - 16);
+    }
+    // other ways back (shown while you point at one of the two ends)
     stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
       if (a === last) return;
       const b = stageNode.get(r.to);
-      if (b) edges.push(returnEdge(a, b, r.when, 'e-ret'));
+      if (!b) return;
+      const topY = Math.min(a.y - a.R, b.y - b.R) - 30 - Math.min(18, Math.abs(a.x - b.x) / 30);
+      const s = Math.sign(b.x - a.x) || 1;
+      const pts = [[a.x + s * 3, a.y - a.R - 3], [a.x + s * 22, topY + 6], [(a.x + b.x) / 2, topY], [b.x - s * 22, topY + 6], [b.x - s * 2, b.y - b.R - 4]];
+      edges.push({ id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls: 'e-ret', arrow: true, d: spline(pts, [a.x, a.y], [b.x, b.y + 20]),
+        label: `if ${r.when}`, lx: (a.x + b.x) / 2, ly: topY - 6, hover: true });
     }));
-    function returnEdge(a, b, when, cls) {
-      let dd;
-      if (a.y === b.y) {
-        const h = Math.min(46, 18 + Math.abs(a.x - b.x) / 22);
-        dd = `M${a.x} ${a.y - 12} C${a.x} ${r1(a.y - h - 6)} ${b.x} ${r1(b.y - h - 6)} ${b.x} ${b.y - 13}`;
-        return { id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls, arrow: true, d: dd, label: `if ${when}`, lx: (a.x + b.x) / 2, ly: a.y - h - 4, hover: true };
-      }
-      const xl = MX - 70;
-      dd = `M${a.x - 9} ${a.y} C${r1(xl)} ${a.y} ${r1(xl)} ${b.y} ${b.x - 12} ${b.y}`;
-      return { id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls, arrow: true, d: dd, label: `if ${when}`, lx: xl + 40, ly: (a.y + b.y) / 2, hover: true };
-    }
 
-    // neighbourhoods
+    // neighbourhoods (hover / focus highlights these)
     const adj = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
-    edges.forEach((e) => { if (adj.has(e.a) && adj.has(e.b)) { adj.get(e.a).add(e.b); adj.get(e.b).add(e.a); } });
-    // a gate belongs to its stage's neighbourhood and the other way round
-    gates.forEach((g, sid) => { const s = stageNode.get(sid); adj.get(s.id).forEach((x) => adj.get(g.id).add(x)); adj.get(g.id).forEach((x) => adj.get(s.id).add(x)); });
+    const link = (p, q) => { if (adj.has(p) && adj.has(q)) { adj.get(p).add(q); adj.get(q).add(p); } };
+    edges.forEach((e) => link(e.a, e.b));
+    // every step of the loop works in the piece folders
+    const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
+    if (sf) writers.forEach((s) => link('s:' + s.id, sf.id));
 
-    const bottom = rows.length ? rows[rows.length - 1].bottom + 30 : 400;
-    const bounds = { x: MX - 80, y: MY - 6, w: xR + 70 - (MX - 80), h: bottom - MY + 16 };
-    return { nodes, edges, regions, adj, byId, stageNode, bounds, rows };
+    const minX = Math.min(sideMin, ...regions.map((r) => r.x)) - 24;
+    const maxX = Math.max(sideMax, ...regions.map((r) => r.x + r.w)) + 24;
+    const maxY = rowBox.length ? rowBox[rowBox.length - 1].bottom + 20 : 400;
+    const bounds = { x: minX, y: -4, w: maxX - minX, h: maxY + 4 };
+    return { nodes: order, edges, regions, adj, byId, stageNode, bounds };
   }
 
   // ───────── drawing ─────────
-  const MARK_ARC = (f, r) => {
-    if (f >= 0.999) return `<circle class="prog" r="${r}"/>`;
-    if (f <= 0) return '';
-    const a = f * 2 * Math.PI;
-    const x = r1(r * Math.sin(a)), y = r1(-r * Math.cos(a));
-    return `<path class="prog" d="M0 ${-r} A${r} ${r} 0 ${f > 0.5 ? 1 : 0} 1 ${x} ${y}"/>`;
-  };
-  const FOLDER = 'M-5.6 -2.9 Q-5.6 -4.2 -4.3 -4.2 H-1.6 L-0.3 -2.8 H4.4 Q5.6 -2.8 5.6 -1.6 V3.3 Q5.6 4.5 4.4 4.5 H-4.4 Q-5.6 4.5 -5.6 3.3 Z';
-
-  function nodeSvg(n, api) {
-    const st = n.status;
-    if (n.kind === 'stage') {
-      const lines = n.lines.map((l, i) => `<text class="slabel" x="-6" y="${25 + i * 16}">${esc(l)}</text>`).join('');
-      const f = n.frac;
-      const seed = hash(n.id);
-      const partial = f !== null && f !== undefined && f > 0 && f < 1;
-      const r = st === 'done' || st === 'blocked' || st === 'current' || partial ? 8 : st === 'next' ? 7 : 6.2;
-      const shape = blob(r, seed);
-      const live = st === 'current' && !reduced();
-      // the current blob breathes: its outline slowly morphs between two shapes (static with reduced motion)
-      const morph = live ? `<animate attributeName="d" dur="5.5s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1" values="${shape};${blob(r, seed + 11, 0.15)};${shape}"/>` : '';
-      let h = '';
-      if (st === 'current' || st === 'blocked') h += `<path class="halo" d="${blob(17, seed + 5, 0.1, 8)}"/>`;
-      if (st === 'done' || f === 1) h += `<path class="bloom" d="${blob(12, seed + 3, 0.09, 8)}"/>`;
-      if (partial) h += `<clipPath id="lq-${esc(n.sid)}"><path d="${liquid(f, r)}"/></clipPath>`;
-      h += `<path class="core" d="${shape}">${morph}</path>`;
-      if (partial) h += `<path class="liquid" d="${shape}" clip-path="url(#lq-${esc(n.sid)})"/><path class="rim" d="${shape}">${morph}</path>`;
-      if (st === 'current' && !partial) h += `<path class="dot" d="${blob(3, seed + 7, 0.12, 5)}"/>`;
-      const lw = Math.max(...n.lines.map((l) => measure(l, `500 13px ${FONT()}`)), 20);
-      return `<g class="gn gs st-${esc(st)}${partial ? ' is-partial' : ''}" data-id="${esc(n.id)}" transform="translate(${n.x} ${n.y})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-        <rect class="hit" x="-16" y="-16" width="${r1(Math.max(32, lw + 12))}" height="${16 + 10 + n.lines.length * 16}" rx="8"/>
-        <circle class="fr" r="16"/>${h}${lines}</g>`;
+  function stageSvg(n, api) {
+    const R = n.R, seed = hash(n.id), v = n.vis, f = n.frac;
+    const live = (v === 'current' || v === 'waiting') && !reduced();
+    const lines = `<g class="sl" style="transform-origin:${r1(-R)}px ${r1(R + 4)}px">${n.lines.map((l, i) => `<text class="slabel" x="${r1(-R)}" y="${r1(R + 15 + i * 15)}">${esc(l)}</text>`).join('')}</g>`;
+    let h = '';
+    const filled = v === 'done' || v === 'waiting' || (v === 'current' && !(f > 0 && f < 1));
+    const liquidLevel = v === 'partial' || (v === 'current' && f > 0 && f < 1) ? f : null;
+    if (v === 'current' || v === 'waiting') {
+      // the living halo: slowly breathes and morphs between two shapes (static with reduced motion)
+      const a = blob(R * 2, seed + 5, 0.13, 8), b = blob(R * 2.2, seed + 17, 0.17, 8);
+      h += `<path class="halo" d="${a}">${live ? `<animate attributeName="d" dur="6s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.5;1" keySplines=".45 0 .55 1;.45 0 .55 1" values="${a};${b};${a}"/>` : ''}</path>`;
     }
-    if (n.kind === 'gate') {
-      return `<g class="gn gg gt-${esc(st)}${n.optional ? ' is-optional' : ''}" data-id="${esc(n.id)}" transform="translate(${n.x} ${n.y})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-        <rect class="hit" x="-12" y="-22" width="24" height="34" rx="6"/>
-        <rect class="fr" x="-11" y="-11" width="22" height="22" rx="7" transform="rotate(45)"/>
-        ${st === 'waiting' ? '<circle class="halo" r="15"/>' : ''}<rect class="core" x="-4.6" y="-4.6" width="9.2" height="9.2" rx="2.2" transform="rotate(45)"/>
-        <text class="glabel" x="0" y="-12">You</text></g>`;
+    if (filled || liquidLevel != null) {
+      const shape = blob(R, seed, v === 'done' ? 0.06 : 0.1);
+      if (v === 'done') h += `<path class="ring" d="${blob(R * 1.38, seed + 3, 0.05, 8)}"/>`;
+      if (liquidLevel != null) {
+        const cid = `lq-${esc(n.sid)}`;
+        h += `<clipPath id="${cid}"><path d="${liquid(liquidLevel, R * 1.15, R * 1.15)}"/></clipPath>`;
+        h += `<path class="core is-hollow" d="${shape}"/><path class="fill" d="${shape}" clip-path="url(#${cid})"/><path class="rim" d="${shape}"/>`;
+      } else {
+        h += `<path class="core" d="${shape}"/>`;
+        if (v === 'done') h += `<path class="glow" d="${blob(R * 0.5, seed + 9, 0.12, 6)}" transform="translate(${r1(-R * 0.18)} ${r1(-R * 0.2)})"/>`;
+      }
+    } else {
+      // not started: a small seed of the shape it will become
+      const k = v === 'next' ? 0.72 : v === 'missing' ? 0.8 : 0.6;
+      h += `<path class="core is-seed" d="${blob(R * k, seed, 0.17, 6)}"/>`;
     }
-    // a file or folder
-    const w = measure(n.label, `400 11.5px ${FONT()}`);
-    let glyph;
-    if (n.kind === 'folder') {
-      glyph = `<path class="glyph" d="${FOLDER}"/>`;
-      if (n.piece && n.frac > 0) glyph = `<clipPath id="clip-${esc(n.piece)}"><rect x="-6" y="${r1(4.6 - 9 * n.frac)}" width="12" height="${r1(9 * n.frac + 0.2)}"/></clipPath>${glyph}<path class="fill" d="${FOLDER}" clip-path="url(#clip-${esc(n.piece)})"/>`;
-    } else glyph = '<rect class="glyph" x="-4" y="-4.8" width="8" height="9.6" rx="1.8"/>';
-    return `<g class="gn ga ${n.exists ? 'is-real' : 'is-plan'}${n.piece ? ' is-piece' : ''}${n.input ? ' is-input' : ''}" data-id="${esc(n.id)}" transform="translate(${n.x} ${n.y})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-      <rect class="hit" x="-9" y="-10" width="${r1(w + 24)}" height="20" rx="5"/>
-      <rect class="fr" x="-9" y="-10" width="${r1(w + 24)}" height="20" rx="6"/>${glyph}
-      <text class="alabel" x="10" y="4">${esc(n.label)}</text></g>`;
+    const lw = Math.max(...n.lines.map((l) => measure(l, `500 12.5px ${FONT()}`)), 20);
+    const hitH = R + 22 + (n.lines.length - 1) * 15;
+    return `<g class="gn gs v-${esc(v)}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
+      <rect class="hit" x="${r1(-R - 6)}" y="${r1(-R - 6)}" width="${r1(Math.max(2 * R + 12, lw + 12))}" height="${r1(hitH + R + 6)}" rx="10"/>
+      <path class="fr" d="${blob(R + 7, seed + 1, 0.06, 8)}"/>${h}${lines}</g>`;
   }
+
+  function gateSvg(n, api) {
+    const s = n.status;
+    return `<g class="gn gg gt-${esc(s)}${n.optional ? ' is-optional' : ''}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
+      <rect class="hit" x="-12" y="-22" width="24" height="32" rx="8"/>
+      <circle class="fr" r="10.5"/>
+      ${s === 'waiting' ? '<circle class="halo" r="12"/>' : ''}<circle class="core" r="5.6"/>
+      <text class="glabel" x="0" y="-10">You</text></g>`;
+  }
+
+  function artSvg(n, api) {
+    const [w, h, rx] = PEB[n.pk];
+    const shape = pebble(w, h, rx);
+    let body;
+    if (n.pk === 'piece') {
+      const st = api.pieceState(n.piece);
+      const f = n.frac || 0;
+      const cid = `pc-${esc(n.piece)}`;
+      body = `<path class="peb is-hollow" d="${shape}"/>${f > 0 ? `<clipPath id="${cid}"><path d="${liquid(f, h / 2 + 0.6, w / 2)}"/></clipPath><path class="pfill pf-${esc(st)}" d="${shape}" clip-path="url(#${cid})"/>` : ''}<path class="prim pf-${esc(st)}" d="${shape}"/>`;
+    } else body = `<path class="peb" d="${shape}"/>`;
+    const lw = measure(n.label, `400 11px ${FONT()}`);
+    return `<g class="gn ga ${n.exists ? 'is-real' : 'is-plan'} k-${esc(n.pk)}${n.input ? ' is-input' : ''}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
+      <rect class="hit" x="-9" y="-10" width="${r1(lw + 24)}" height="20" rx="6"/>
+      <rect class="fr" x="-10" y="-10.5" width="${r1(lw + 26)}" height="21" rx="7"/>
+      <g transform="rotate(${n.rot})">${body}</g>
+      <text class="alabel" x="${r1(w / 2 + 5)}" y="3.8">${esc(n.label)}</text></g>`;
+  }
+
+  const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : n.kind === 'gate' ? gateSvg(n, api) : artSvg(n, api));
 
   function create(host, api) {
     let G = null;              // the built graph
@@ -437,29 +496,32 @@
     let inset = 0;             // px covered by the detail panel on the right
     let saved = null;          // the view before the panel opened
     let anim = null;
+    const LEG = (cls, d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
 
     host.innerHTML = `<svg class="g-svg" xmlns="http://www.w3.org/2000/svg" aria-labelledby="g-title" role="group">
         <title id="g-title">The pipeline as a map: steps, your decisions and the files they make</title>
         <defs>
-          <marker id="g-arr" viewBox="0 0 8 8" refX="6.4" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.2 1.4 L6.4 4 L1.2 6.6" fill="none" stroke="context-stroke" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker>
+          <marker id="g-arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.4 1.6 L6.2 4 L1.4 6.4" fill="none" stroke="context-stroke" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></marker>
+          <filter id="g-soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6"/></filter>
         </defs>
         <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-nodes"></g></g>
       </svg>
       <div class="g-tip" role="tooltip" id="g-tip" hidden></div>
-      <div class="g-pop" id="g-pop" hidden></div>
+      <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
       <div class="g-legend" aria-hidden="true">
-        <span><svg viewBox="-13 -13 26 26"><path class="lg-bloom" d="${blob(11, 3, 0.09, 8)}"/><path class="lg-done" d="${blob(7.5, 4)}"/></svg>Done</span>
-        <span><svg viewBox="-13 -13 26 26"><clipPath id="lg-lq"><path d="${liquid(0.4, 7.5)}"/></clipPath><path class="lg-seed" d="${blob(7.5, 9)}"/><path class="lg-done" d="${blob(7.5, 9)}" clip-path="url(#lg-lq)"/></svg>Partly done</span>
-        <span><svg viewBox="-13 -13 26 26"><path class="lg-cur" d="${blob(7.5, 21)}"/><path class="lg-dot" d="${blob(2.8, 2, 0.1, 5)}"/></svg>Now</span>
-        <span><svg viewBox="-13 -13 26 26"><rect class="lg-you" x="-4.4" y="-4.4" width="8.8" height="8.8" rx="2.2" transform="rotate(45)"/></svg>Your decision</span>
-        <span><svg viewBox="-13 -13 26 26"><path class="lg-later" d="${blob(6.2, 31)}"/></svg>Later</span>
-        <span><svg viewBox="-8 -8 16 16"><path class="lg-file" d="${FOLDER}"/></svg>Made</span>
-        <span><svg viewBox="-8 -8 16 16"><path class="lg-plan" d="${FOLDER}"/></svg>Not made yet</span>
+        <span class="lg-done">${LEG('', `<path class="ring" d="${blob(10, 3, 0.05, 8)}"/><path class="core" d="${blob(7, 4, 0.06)}"/>`)}Done</span>
+        <span class="lg-part">${LEG('', `<clipPath id="lg-lq"><path d="${liquid(0.4, 8, 8)}"/></clipPath><path class="core is-hollow" d="${blob(7, 9)}"/><path class="fill" d="${blob(7, 9)}" clip-path="url(#lg-lq)"/><path class="rim" d="${blob(7, 9)}"/>`)}Partly done</span>
+        <span class="lg-cur">${LEG('', `<path class="halo" d="${blob(11, 6, 0.12, 8)}"/><path class="core" d="${blob(6.5, 21)}"/>`)}Now</span>
+        <span class="lg-wait">${LEG('', `<path class="halo" d="${blob(11, 8, 0.12, 8)}"/><path class="core" d="${blob(6.5, 22)}"/>`)}Waiting for you</span>
+        <span class="lg-later">${LEG('', `<path class="core is-seed" d="${blob(5, 31, 0.17, 6)}"/>`)}Later</span>
+        <span class="lg-you">${LEG('', '<circle class="core" r="4.6"/>')}Your decision</span>
+        <span class="lg-real">${LEG('', `<path class="peb" d="${pebble(10, 8, 2.8)}"/>`, '-8 -8 16 16')}File or folder</span>
+        <span class="lg-plan">${LEG('', `<path class="peb" d="${pebble(10, 8, 2.8)}"/>`, '-8 -8 16 16')}Not made yet</span>
       </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
-        <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
-        <button type="button" data-z="in" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24"><path d="M6 12h12M12 6v12"/></svg></button>
-        <button type="button" data-z="now" aria-label="Centre on the current step" title="Centre on the current step"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg></button>
+        <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+        <button type="button" data-z="in" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+        <button type="button" data-z="now" aria-label="Centre on where the project is now" title="Where the project is now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg></button>
         <button type="button" data-z="fit" class="g-fit" aria-label="Fit the whole map" title="Fit the whole map (0)">Fit</button>
       </div>`;
     const svg = host.querySelector('.g-svg');
@@ -468,19 +530,33 @@
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
 
     // ── view transform ──
+    const visW = () => Math.max(120, W - inset);
+    const kMin = () => Math.min(0.3, fitK() * 0.8);
+    const clampK = (k) => Math.min(K_MAX, Math.max(kMin(), k));
+    // keep at least a part of the map on screen
+    function clampView(v) {
+      if (!G) return v;
+      const b = G.bounds, m = 90;
+      const x = Math.min(visW() - m - b.x * v.k, Math.max(m - (b.x + b.w) * v.k, v.x));
+      const y = Math.min(H - m - b.y * v.k, Math.max(m - (b.y + b.h) * v.k, v.y));
+      return { k: v.k, x, y };
+    }
     function apply() {
+      view = clampView(view);
       vp.setAttribute('transform', `translate(${r1(view.x)} ${r1(view.y)}) scale(${Math.round(view.k * 1000) / 1000})`);
       svg.classList.toggle('lod-1', view.k >= LOD);
-      svg.classList.toggle('lod-0', view.k < 0.5);
-      const s = 22 * view.k;
+      svg.classList.toggle('lod-0', view.k < 0.42);
+      svg.style.setProperty('--ls', Math.min(1.28, Math.max(1, 0.8 / view.k)).toFixed(3));
+      svg.style.setProperty('--ps', Math.min(1.7, Math.max(1, 0.85 / view.k)).toFixed(3));
+      const s = 24 * view.k;
       host.style.backgroundSize = `${r1(s)}px ${r1(s)}px`;
       host.style.backgroundPosition = `${r1(view.x)}px ${r1(view.y)}px`;
       if (tipFor) placeTip(tipFor);
       if (popId) placePop();
     }
-    const clampK = (k) => Math.min(K_MAX, Math.max(K_MIN, k));
     function animateTo(target, ms = 420) {
       if (anim) cancelAnimationFrame(anim);
+      target = clampView(target);
       if (reduced() || ms === 0) { view = target; apply(); return; }
       const from = Object.assign({}, view), t0 = performance.now();
       const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -498,58 +574,77 @@
       const t = { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
       if (animate) animateTo(t, 260); else { if (anim) { cancelAnimationFrame(anim); anim = null; } view = t; apply(); }
     }
-    const visW = () => Math.max(120, W - inset);
+    const PADB = 44;           // the legend and the zoom buttons sit at the bottom
+    function fitK() {
+      if (!G || !W || !H) return 1;
+      const b = G.bounds, pad = 18;
+      return Math.min(K_MAX, Math.min((visW() - pad * 2) / b.w, (H - pad * 2 - PADB) / b.h));
+    }
     function fitView() {
       if (!G) return view;
-      const b = G.bounds, pad = 28;
-      const k = clampK(Math.min((visW() - pad * 2) / b.w, (H - pad * 2 - 34) / b.h));
-      return { k, x: (visW() - b.w * k) / 2 - b.x * k, y: (H - 34 - b.h * k) / 2 - b.y * k };
+      const b = G.bounds, k = fitK();
+      return { k, x: (visW() - b.w * k) / 2 - b.x * k, y: (H - PADB - b.h * k) / 2 - b.y * k };
     }
-    function centreOn(n, k, dx = 70, dy = 40) {
-      return { k, x: visW() / 2 - (n.x + dx) * k, y: (H - 34) / 2 - (n.y + dy) * k };
+    function centreOn(n, k, dx = 30, dy = 30) {
+      return { k, x: visW() / 2 - (n.x + dx) * k, y: (H - PADB) / 2 - (n.y + dy) * k };
+    }
+    // as close to a target as possible without showing empty space past the map's edges
+    function contain(v) {
+      const b = G.bounds, w = visW(), h = H - PADB;
+      const ax = (lo, hi, val) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, val)));
+      return { k: v.k, x: ax(w - (b.x + b.w) * v.k, -b.x * v.k, v.x), y: ax(h - (b.y + b.h) * v.k, -b.y * v.k, v.y) };
     }
     const nowNode = () => {
       const c = api.currentStage();
       return (c && G && G.stageNode.get(c)) || (G && G.nodes[0]);
     };
-    // first look: the whole map, then a gentle glide to where the project is now
+    // first look: the whole map, then a gentle drift towards where the project is now
     function initialView() {
       if (!G || !W || !H) return;
       fitted = true;
       const f = fitView();
       view = f; apply();
       const n = nowNode();
-      if (!n) return;
-      if (f.k < 0.86) setTimeout(() => animateTo(centreOn(n, Math.min(1, Math.max(f.k * 1.75, 0.92))), 900), reduced() ? 0 : 650);
+      if (!n || api.keepFit && api.keepFit()) return;
+      const k = Math.min(1, f.k * 1.3);
+      if (k > f.k * 1.05) setTimeout(() => { if (view.k === f.k && view.x === f.x) animateTo(contain(centreOn(n, k)), 1100); }, reduced() ? 0 : 700);
     }
 
     // ── render ──
     function render() {
       G = buildGraph(api.data());
-      const sel = api.selected();
       gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
-        return `<g class="g-region ph-${esc(st)}"><rect x="${r1(r.x)}" y="${r1(r.y)}" width="${r1(r.w)}" height="${r1(r.h)}" rx="18"/>
-          <text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}"><tspan class="pnum">${r.index + 1}</tspan><tspan dx="7">${esc(r.ph.title)}</tspan></text></g>`;
+        return `<g class="g-region ph-${esc(st)}"><path d="${r.d}"/>
+          <text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" style="transform-origin:${r1(r.lx)}px ${r1(r.ly)}px"><tspan class="pnum">${r.index + 1}</tspan><tspan dx="8">${esc(r.ph.title)}</tspan></text></g>`;
       }).join('');
-      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"><path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="middle">${esc(e.label)}</text>` : ''}</g>`).join('');
+      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}">${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}">${esc(e.label)}</text>` : ''}</g>`).join('');
+      const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
-      if (sel) { const el = gN.querySelector(`[data-id="${CSS.escape('s:' + sel)}"]`); if (el) el.classList.add('is-sel'); }
+      select(api.selected());
       if (!fitted && W && H) initialView();
-      if (focusId && host.contains(document.activeElement) === false && document.activeElement === document.body) { /* keep */ }
-      const f = focusId && gN.querySelector(`[data-id="${CSS.escape(focusId)}"]`);
-      if (f && document.activeElement && document.activeElement.closest && document.activeElement.closest('.g-nodes') === null && host.dataset.refocus) f.focus({ preventScroll: true });
+      if (hadFocus) { const el = gN.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`); if (el) el.focus({ preventScroll: true }); }
       if (hoverId) highlight(hoverId);
-      if (popId && !G.byId.get(popId)) closePop();
+      if (popId) { if (!G.byId.get(popId)) closePop(); else gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('is-popped', el.dataset.id === popId)); }
       apply();
+    }
+    function select(sid) {
+      gN.querySelectorAll('.is-sel').forEach((el) => el.classList.remove('is-sel'));
+      if (!sid) return;
+      const el = gN.querySelector(`[data-id="${CSS.escape('s:' + sid)}"]`);
+      if (el) el.classList.add('is-sel');
     }
 
     // ── neighbourhood highlight + tooltip ──
     function highlight(id) {
-      const nb = G && G.adj.get(id);
+      const nb = id && G && G.adj.get(id);
       svg.classList.toggle('is-hl', !!nb);
+      const n = nb && G.byId.get(id);
+      const self = new Set([id]);
+      if (n && n.kind === 'gate') self.add('s:' + n.sid);
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', !!nb && nb.has(el.dataset.id)));
-      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', !!nb && (el.dataset.a === id || el.dataset.b === id || (G.byId.get(id) && G.byId.get(id).kind === 'gate' && (el.dataset.a === 's:' + G.byId.get(id).sid || el.dataset.b === 's:' + G.byId.get(id).sid)))));
+      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', !!nb && (self.has(el.dataset.a) || self.has(el.dataset.b))));
+      gR.querySelectorAll('.g-region').forEach((el) => el.classList.remove('on'));
     }
     let tipFor = null, tipTimer = null;
     function showTip(id, delay = 90) {
@@ -568,9 +663,10 @@
     function placeAt(el, n, below) {
       const p = screenOf(n);
       const w = el.offsetWidth, h = el.offsetHeight;
-      let x = p.x - 18, y = below ? p.y + 18 : p.y - h - 16;
-      if (y < 6) y = p.y + 20;
-      if (y + h > H - 6) y = Math.max(6, p.y - h - 16);
+      const r = (n.R || 8) * view.k;
+      let x = p.x - 18, y = below ? p.y + r + 14 : p.y - r - h - 12;
+      if (y < 6) y = p.y + r + 14;
+      if (y + h > H - 6) y = Math.max(6, p.y - r - h - 12);
       x = Math.max(8, Math.min(x, visW() - w - 8));
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     }
@@ -604,6 +700,7 @@
       if (n.kind === 'gate') { closePop(); api.openStage(n.sid, 'decisions'); return; }
       if (how !== 'menu' && n.exists) api.reveal(n);
       openPop(id);
+      if (how === 'key') { const b = pop.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
     }
 
     // ── pointer: pan, pinch, click ──
@@ -675,7 +772,7 @@
     }, { passive: false });
     svg.addEventListener('pointerover', (e) => {
       const g = e.target.closest('.gn');
-      if (!g || drag && moved) return;
+      if (!g || (drag && moved)) return;
       hoverId = g.dataset.id; highlight(hoverId); showTip(hoverId);
     });
     svg.addEventListener('pointerout', (e) => {
@@ -683,8 +780,9 @@
       if (!g || (e.relatedTarget && g.contains(e.relatedTarget))) return;
       hoverId = null;
       const f = document.activeElement && document.activeElement.closest && document.activeElement.closest('.gn');
-      if (f && gN.contains(f)) { highlight(f.dataset.id); } else highlight(null);
-      hideTip();
+      if (f && gN.contains(f)) highlight(f.dataset.id); else highlight(null);
+      // the keyboard's tooltip stays (the map may slide under a resting mouse)
+      if (!(f && gN.contains(f) && tipFor === f.dataset.id)) hideTip();
     });
 
     // ── keyboard ──
@@ -693,8 +791,8 @@
       if (!g) return;
       focusId = g.dataset.id;
       highlight(focusId);
-      ensureVisible(G.byId.get(focusId));
-      if (e.target.matches(':focus-visible')) showTip(focusId, 0);
+      // keyboard focus brings the node into view; a click never moves the map
+      if (e.target.matches(':focus-visible')) { ensureVisible(G.byId.get(focusId)); showTip(focusId, 0); }
     });
     host.addEventListener('focusout', (e) => {
       if (e.relatedTarget && host.contains(e.relatedTarget)) return;
@@ -708,7 +806,8 @@
       if (inPop) return;
       const g = e.target.closest && e.target.closest('.gn');
       if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(g.dataset.id, 'key'); return; }
-      const c = { x: visW() / 2, y: H / 2 };
+      if (e.target.closest && e.target.closest('button')) return;
+      const c = { x: visW() / 2, y: (H - PADB) / 2 };
       const step = e.shiftKey ? 220 : 70;
       let used = true;
       if (e.key === '+' || e.key === '=') zoomAt(c.x, c.y, 1.3, true);
@@ -724,11 +823,11 @@
     host.querySelector('.g-ctrl').addEventListener('click', (e) => {
       const b = e.target.closest('[data-z]');
       if (!b) return;
-      const c = { x: visW() / 2, y: (H - 34) / 2 };
+      const c = { x: visW() / 2, y: (H - PADB) / 2 };
       if (b.dataset.z === 'in') zoomAt(c.x, c.y, 1.35, true);
       else if (b.dataset.z === 'out') zoomAt(c.x, c.y, 1 / 1.35, true);
       else if (b.dataset.z === 'fit') animateTo(fitView());
-      else if (b.dataset.z === 'now') { const n = nowNode(); if (n) animateTo(centreOn(n, Math.max(view.k, 0.95))); }
+      else if (b.dataset.z === 'now') { const n = nowNode(); if (n) animateTo(contain(centreOn(n, Math.max(view.k, 1)))); }
     });
     pop.addEventListener('click', (e) => {
       const b = e.target.closest('[data-pa]');
@@ -742,12 +841,12 @@
       if (a === 'read') { closePop(); api.readFile(n); return; }
       api.popAction(a, n, b);
     });
-    document.addEventListener('pointerdown', (e) => { if (popId && !pop.contains(e.target) && !e.target.closest('.ga')) closePop(); });
+    document.addEventListener('pointerdown', (e) => { if (popId && !pop.contains(e.target) && !(e.target.closest && e.target.closest('.ga'))) closePop(); });
 
     function ensureVisible(n) {
       if (!n) return;
-      const p = screenOf(n), m = 60;
-      if (p.x < m || p.x > visW() - m - 120 || p.y < m || p.y > H - m - 40) animateTo(centreOn(n, Math.max(view.k, 0.8)), 300);
+      const p = screenOf(n), m = 50;
+      if (p.x < m || p.x > visW() - m - 110 || p.y < m || p.y > H - PADB - m) animateTo(contain(centreOn(n, Math.max(view.k, 0.85), 40, 20)), 300);
     }
 
     // ── size ──
@@ -755,30 +854,35 @@
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
       if (W && H && G && !fitted) initialView();
+      else if (W && H && G) apply();
     });
     ro.observe(host);
 
     return {
       render,
-      // the detail panel covers the right part (wide screens): keep the chosen node in the visible part
+      select,
+      // the detail panel covers the right part (px wide; 0 = it covers everything): keep the chosen node visible
       panel(open, px, nodeId) {
+        hideTip();
+        closePop();
         if (open) {
           if (!saved) saved = Object.assign({}, view);
           inset = px || 0;
           const n = nodeId && G && G.byId.get(nodeId);
           if (n && inset) {
             const p = screenOf(n);
-            if (p.x > visW() - 80 || p.x < 40) animateTo({ k: view.k, x: view.x + (visW() * 0.45 - p.x), y: view.y }, 320);
+            if (p.x > visW() - 60 || p.x < 30) animateTo({ k: view.k, x: view.x + (visW() * 0.5 - p.x), y: view.y }, 320);
           }
         } else {
           inset = 0;
-          if (saved) { const s = saved; saved = null; animateTo(s, 300); }
+          if (saved) { const s = saved; saved = null; animateTo(s, 280); }
         }
-        hideTip();
       },
       focusNode(id) { const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`); if (el) { focusId = id; el.focus({ preventScroll: true }); } },
+      fit() { animateTo(fitView(), 0); },
       closePop,
       get popOpen() { return !!popId; },
+      get view() { return Object.assign({}, view); },
     };
   }
 

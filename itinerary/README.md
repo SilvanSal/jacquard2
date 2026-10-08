@@ -30,6 +30,38 @@ Narrow (the Claude desktop app's browser pane next to the chat): the detail repl
 control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: Up/Down
 move through the list, Left/Right along the phase bar, Enter opens, Esc goes back. Light and dark follow the system.
 
+## Graph view
+
+**List | Graph** in the header switches to a map of the whole pipeline (`?view=graph` links straight to it; the
+choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` builds it from `stages.json` +
+`state.json` every time, and it never moves on its own (no physics).
+
+- **Layout** — two phases per row, rows alternating direction (a meander: left→right, a soft U-turn, right→left …),
+  each row riding a gentle wave; each phase sits in a faint cell that hugs its steps, its name above. The per-piece
+  loop arcs over the build steps ("every piece · 1 of 3 done"); the iteration loop returns along the outside and
+  forks to where a new feature / a new technical decision starts. Other ways back appear while you point at a step.
+- **Steps are blobs** (closed splines through a few seeded, perturbed points, so the shape is stable): size follows
+  the step's weight (outputs, helpers, decisions). Later = a small outlined seed · done = a settled filled blob with
+  a ring · partly done (build steps, piece folders) = filled like liquid to the share of pieces done · now = the
+  accent colour with a slowly breathing halo · waiting for you = the "waiting" colour with a halo. The travelled
+  trail is drawn a touch stronger than the road ahead.
+- **"You"** — a small round node on every step where you decide something (answered · waiting · later; dashed when
+  optional and not needed).
+- **Files and folders** hang under their step as small pebbles on thin tendrils (several files in one folder only
+  that step writes become the folder; one folder per piece under `slices/`; `input/`; a step's report). Solid =
+  exists, dashed outline = not made yet. Their names appear when zoomed in, on hover or on focus.
+- **Moving around** — wheel / pinch zooms at the pointer, drag pans, double-click zooms in; buttons − + (now) Fit;
+  keys `+` `−` `0` and the arrows; Tab walks the nodes in reading order, Enter opens. Hovering or focusing a node
+  keeps its neighbourhood and dims the rest, with a short tooltip.
+- **Clicks** — a step (or its "You" node, which jumps to the decisions) opens the same detail as the list, in a
+  panel over the map; Back / Esc returns to the map exactly as it was. A file or folder that exists is shown in the
+  file manager (folders open in it) through `serve.py`'s `/__open`, and a small card offers Open / Read here /
+  Copy path / its step; under a plain static server the path is copied instead. A dashed one says which step will
+  create it.
+
+The map is always a white sheet (also in dark mode), with the theme's colours for done / now / waiting. With
+"reduce motion" the halo stands still.
+
 ## Themes
 
 Four looks, switchable under the legend ("Look"), remembered per browser; `?theme=linen|card|riso|clean` in the URL
@@ -76,8 +108,8 @@ it would also serve `.env` to the local browser — prefer `serve.py`.
 manager), **Open** (its usual app) and **Copy path** (the full path); clicking the row reads it in the page. The
 first two go through `serve.py` (`POST /__open {path, action: "reveal" | "open"}`) and are guarded: 127.0.0.1
 only, Host/Origin must be localhost, a random per-run token (handed to the page by `GET /__config`, which other
-sites cannot read) is required, JSON only, the path must resolve to an existing file inside the project folder that
-is not hidden (`.env`, `.git/`, `.claude/` …), and nothing goes through a shell. Add `?editor=code` to the page
+sites cannot read) is required, JSON only, the path must resolve to an existing file or folder inside the project folder
+(not the folder itself) that is not hidden (`.env`, `.git/`, `.claude/` …), and nothing goes through a shell. Add `?editor=code` to the page
 URL to open files in VS Code (`code -g`) instead of the default app. Under a plain static server these two buttons
 are hidden; Copy path still works. Files the pipeline wrote that no stage pattern names (`specs/**`, `reports/**`,
 `PIPELINE_IMPROVEMENT_CRITIQUE/**`) are listed too, under the step that most plausibly made them ("More files"), or
@@ -117,7 +149,7 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 ## Files
 
-`index.html` · `app.js` · `style.css` · `theme.js` (the page) · `stages.json` (catalogue) · `build-state.py` (state builder,
+`index.html` · `app.js` · `graph.js` · `style.css` · `theme.js` (the page) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two
 `settings.json` entries (`SubagentStart`, second `SubagentStop` group), see

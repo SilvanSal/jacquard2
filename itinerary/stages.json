@@ -5,7 +5,7 @@
     "the stage ladder in hooks/validate-state.py (`ladder` fields name its labels). After changing the pipeline,",
     "run:  python itinerary/build-state.py --check   (it fails if a stage doc, agent or ladder label drifted).",
     "Glob placeholders: {feature} = the current feature slug, {slice} = a slice id (S01, S02a, ...).",
-    "Graph view (app.js): one node per output glob (collapsed to its folder), per folder a stage `reads`, and per agent `writes` folder.",
+    "Graph view (graph.js): one node per output glob (collapsed to its folder), per folder a stage `reads`, and per agent `writes` folder.",
     "done rule: all = every glob matches >=1 file; any = at least one glob matches; checks = named special checks",
     "(stack_pinned mirrors validate-state.py); inferred = no artifact of its own, done once a later stage has outputs."
   ],
