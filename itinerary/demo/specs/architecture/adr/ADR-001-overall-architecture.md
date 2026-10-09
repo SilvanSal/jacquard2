@@ -22,6 +22,8 @@ Chosen: **Option 1**, because SQLite is transactional (D-01) and Spoonacular sea
 - [Candidates compared](../candidates.md) — the weighted matrix behind this choice
 - Research: [recipe API](../landscape/recipe-api.md) · [data store](../landscape/data-store.md) · [web framework](../landscape/web-framework.md)
 
+- Sources behind the decision: [SQLite: atomic commit](https://www.sqlite.org/atomiccommit.html) · [Spoonacular: ingredient search](https://spoonacular.com/food-api/docs)
+
 ## Consequences
 
 - **Good:** crash-safe data; trivial backup (one file).

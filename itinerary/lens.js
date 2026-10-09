@@ -121,6 +121,7 @@
     const layers = (p0.layers && typeof p0.layers === 'object') ? Object.assign({}, p0.layers) : {};
     if (Array.isArray(p0.off) && !p0.layers) p0.off.forEach((t) => { layers[t] = false; });
     let M = null, geo = null, lastState = null, raf = 0, tipFor = null;
+    let need2 = { L2: 0, R2: 0 };          // second-hop lanes the routing needed last time (the gutter is widened to fit them, ≥ 7 px apart)
     host.innerHTML = `<div class="lz${inline ? ' is-inline' : ''}" role="region" aria-label="Connections"></div>`;
     const root = host.firstElementChild;
 
@@ -230,7 +231,7 @@
     // ── markup ──
     function vias(n) {
       if (n.group) { const v = n.members.map((m) => shortUrl(m.url).replace(/^.*\//, '') || hostOf(m.url)); return v.slice(0, 3).join(' · ') + (v.length > 3 ? ` · +${v.length - 3}` : ''); }
-      if (n.url) return [shortUrl(n.url), ...new Set(n.refs.map((r) => 'line ' + r.line))].join(' · ');
+      if (n.url) { const ls = [...new Set(n.refs.map((r) => r.line))]; return [`line${ls.length > 1 ? 's' : ''} ${ls.slice(0, 3).join(', ')}`, shortUrl(n.url)].join(' · '); }
       if (n.path && !info(n.path).exists) return 'not in this checkout';
       const v = [...new Set(n.refs.map((r) => r.via))];
       return v.slice(0, 3).join(' · ') + (v.length > 3 ? ` · +${v.length - 3}` : '');
@@ -342,7 +343,7 @@
 
     const rel = (el, base) => { const a = el.getBoundingClientRect(), b = base.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top, w: a.width, h: a.height }; };
 
-    function place(again) {
+    function place(again, again2) {
       const body = root.querySelector('.lz-body'), cv = root.querySelector('.lz-canvas');
       if (!body || !cv) return;
       const bw = body.clientWidth, bh = inline ? 0 : body.clientHeight;
@@ -369,8 +370,8 @@
       const P = {
         gL: part(clamp(nConn(M.L) * 7 + 36, nConn(M.L) ? 56 : 32, 156), gMin(M.L)),
         gR: part(clamp(nConn(M.R) * 7 + 36, nConn(M.R) ? 56 : 32, 156), gMin(M.R)),
-        g2L: M.L2 ? part(clamp(n2(M.L2) * 6 + 28, 44, 120), empty2(M.L2) ? 24 : Math.min(120, Math.max(32, n2(M.L2) * 4 + 22))) : part(0, 0),
-        g2R: M.R2 ? part(clamp(n2(M.R2) * 6 + 28, 44, 120), empty2(M.R2) ? 24 : Math.min(120, Math.max(32, n2(M.R2) * 4 + 22))) : part(0, 0),
+        g2L: M.L2 ? part(Math.max(clamp(n2(M.L2) * 6 + 28, 44, 120), need2.L2 * 7 + 26), empty2(M.L2) ? 24 : Math.max(Math.min(120, Math.max(32, n2(M.L2) * 4 + 22)), need2.L2 * 7 + 26)) : part(0, 0),
+        g2R: M.R2 ? part(Math.max(clamp(n2(M.R2) * 6 + 28, 44, 120), need2.R2 * 7 + 26), empty2(M.R2) ? 24 : Math.max(Math.min(120, Math.max(32, n2(M.R2) * 4 + 22)), need2.R2 * 7 + 26)) : part(0, 0),
         wc: part(clamp(bw * 0.22, 188, 250), 140),
       };
       const fixed = 2 * pad + P.gL.pref + P.gR.pref + P.g2L.pref + P.g2R.pref + P.wc.pref;
@@ -414,6 +415,8 @@
       const svg = cv.querySelector('.lz-lines');
       svg.setAttribute('width', f1(cw)); svg.setAttribute('height', f1(ch)); svg.setAttribute('viewBox', `0 0 ${f1(cw)} ${f1(ch)}`);
       route(cv);
+      // the second hop needed more lanes than its gutter was given (a first layout has no way to know): once more, wider
+      if (!again2 && ['L2', 'R2'].some((k) => M[k] && geo.need2 && geo.need2[k] > need2[k])) { need2 = { L2: Math.max(need2.L2, geo.need2.L2 || 0), R2: Math.max(need2.R2, geo.need2.R2 || 0) }; return place(again, true); }
       const vb = [rel(cEl, cv)].concat(cols.map((k) => rel(colEl(k), cv)), cols.map((k) => rel(headEl(k), cv)));
       // the gutters the connectors run in are veiled too
       if (geo.conns.length) {
@@ -423,7 +426,7 @@
       }
       veil(cv, vb);
       // a vertical scrollbar that just appeared (or went) changed the width: lay out once more
-      if (!again && body.clientWidth !== bw) place(true);
+      if (!again && body.clientWidth !== bw) place(true, again2);
     }
 
     function veil(cv, boxes) {
@@ -492,6 +495,7 @@
         conns.push(...list);
       });
       // hop 2
+      const laneNeed = {};
       ['L2', 'R2'].forEach((col) => {
         const c = M[col];
         if (!c || !c.nodes.length) return;
@@ -507,22 +511,22 @@
         const P = parents.map((el) => rel(el, cv)), K = kids.map((el) => rel(el, cv));
         const spread = (box, items, keyFn) => {
           items.sort((a, b) => keyFn(a) - keyFn(b));
-          const lo = box.y + 9, hi = box.y + box.h - 9;
+          const inset = items.length > 3 ? 6 : 9, lo = box.y + inset, hi = box.y + box.h - inset;
           items.forEach((q, i) => { q._t = items.length === 1 ? box.y + box.h / 2 : lo + (hi - lo) * i / (items.length - 1); });
         };
         const byP = new Map(), byK = new Map();
         list.forEach((q) => { (byP.get(q.pi) || byP.set(q.pi, []).get(q.pi)).push(q); (byK.get(q.j) || byK.set(q.j, []).get(q.j)).push(q); });
         byP.forEach((items, pi) => { spread(P[pi], items, (q) => K[q.j].y + q.j * 0.01); items.forEach((q) => { q.yp = q._t; q.xp = side === 'L' ? P[pi].x : P[pi].x + P[pi].w; }); });
         byK.forEach((items, j) => { spread(K[j], items, (q) => P[q.pi].y + q.pi * 0.01); items.forEach((q) => { q.ye = q._t; q.xe = side === 'L' ? K[j].x + K[j].w : K[j].x; }); });
-        // a card end level (within 4 px) with another connector's port would run beside it in the gutter: move the
+        // a card end level (within 6 px) with another connector's port would run beside it in the gutter: move the
         // end a little up or down on its card (keeping clear of the card's other ends and its rounded corners)
         list.forEach((q) => {
-          const clash = (y) => list.some((o) => o !== q && Math.abs(o.yp - y) < 4 && Math.abs(o.yp - o.ye) >= 0.8);
+          const clash = (y) => list.some((o) => o !== q && Math.abs(o.yp - y) < 6.5 && Math.abs(o.yp - o.ye) >= 0.8);
           if (!clash(q.ye)) return;
           const box = K[q.j], sibs = byK.get(q.j).filter((o) => o !== q).map((o) => o.ye);
-          for (const d of [4.5, -4.5, 7, -7, 9.5, -9.5]) {
+          for (const d of [3, -3, 5, -5, 7, -7, 9.5, -9.5, 12, -12]) {
             const y = q.ye + d;
-            if (y < box.y + 6 || y > box.y + box.h - 6 || clash(y) || sibs.some((s) => Math.abs(s - y) < 4)) continue;
+            if (y < box.y + 6 || y > box.y + box.h - 6 || clash(y) || sibs.some((s) => Math.abs(s - y) < 6.5)) continue;
             q.ye = y;
             break;
           }
@@ -547,6 +551,7 @@
         const xIn = list.length ? list[0].xp : 0, xOut = list.length ? list[0].xe : 0;
         const room = Math.abs(xIn - xOut) - 24, n = Math.max(1, laneRuns.length);
         const ls = Math.min(8, room / n);
+        laneNeed[col] = laneRuns.length;
         list.forEach((q) => {
           q.y1 = Math.min(q.ye, q.yp); q.y2 = Math.max(q.ye, q.yp);
           if (q.lane == null) { q.pts = side === 'L' ? [[q.xe, q.ye], [q.xp, q.ye]] : [[q.xp, q.yp], [q.xe, q.yp]]; return; }
@@ -556,7 +561,7 @@
         });
         conns.push(...list);
       });
-      geo = { conns, boxes, stacked: false };
+      geo = { conns, boxes, stacked: false, need2: { L2: laneNeed.L2 || 0, R2: laneNeed.R2 || 0 } };
       // draw: every connector flows left → right (what is drawn on → what draws on it), arrowhead at the citing end
       const g = cv.querySelector('.lz-lines .lz-g');
       g.innerHTML = conns.map((q, i) => {
@@ -649,7 +654,7 @@
       hideTip();
       const i = trail.indexOf(path);
       if (i >= 0) trail = trail.slice(0, i + 1); else trail.push(path);
-      centre = path; expanded = {}; ungrouped = new Set();
+      centre = path; expanded = {}; ungrouped = new Set(); need2 = { L2: 0, R2: 0 };
       render({ anim: true, focus: 'title' });
       const body = root.querySelector('.lz-body'); if (body) body.scrollTop = 0;
       if (api.onChange) api.onChange(centre, trail.slice());
@@ -752,7 +757,7 @@
     const self = {
       open(path, opts = {}) {
         trail = Array.isArray(opts.trail) && opts.trail.length && opts.trail[opts.trail.length - 1] === path ? opts.trail.slice() : [path];
-        centre = path; expanded = {}; ungrouped = new Set();
+        centre = path; expanded = {}; ungrouped = new Set(); need2 = { L2: 0, R2: 0 };
         render({ anim: !opts.instant, focus: opts.focus === false ? null : 'title' });
       },
       // state.json changed: draw again where we are (keeps the trail, the focus, the scroll)
@@ -772,7 +777,7 @@
       // sharing a run, and how many perpendicular crossings there are
       check() {
         if (!geo || geo.stacked) return { stacked: !!(geo && geo.stacked) };
-        const B = geo.boxes, out = { overlaps: [], through: [], shared: [], crossings: 0, connectors: geo.conns.length, minLaneGap: null };
+        const B = geo.boxes, out = { overlaps: [], through: [], shared: [], crossings: 0, connectors: geo.conns.length, minLaneGap: null, minRunGap: null };
         for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
           const a = B[i], b = B[j];
           if (a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5) out.overlaps.push([a.key, b.key]);
@@ -792,9 +797,14 @@
           const rng = (p, q, k) => [Math.min(p[k], q[k]), Math.max(p[k], q[k])];
           if (sv === tv) {
             const k = sv ? 0 : 1, o = sv ? 1 : 0;
-            if (Math.abs(s.a[k] - t.a[k]) < 3) {
+            const dk = Math.abs(s.a[k] - t.a[k]);
+            if (dk < 8) {
               const [a0, a1] = rng(s.a, s.b, o), [b0, b1] = rng(t.a, t.b, o);
-              if (Math.min(a1, b1) - Math.max(a0, b0) > 1) out.shared.push([s.ci, t.ci]);
+              if (Math.min(a1, b1) - Math.max(a0, b0) > 1) {
+                if (dk < 3) out.shared.push([s.ci, t.ci]);
+                out.minRunGap = out.minRunGap == null ? dk : Math.min(out.minRunGap, dk);     // parallel runs of different connectors
+                if (dk < 6) (out.near = out.near || []).push([s.ci, t.ci, f1(dk), sv ? 'v' : 'h']);
+              }
             }
           } else {
             const v = sv ? s : t, h = sv ? t : s;
@@ -816,6 +826,7 @@
         Object.values(bySide).forEach((set) => { const v = [...set].sort((a, b) => a - b); for (let i = 1; i < v.length; i++) { const g = v[i] - v[i - 1]; out.minLaneGap = out.minLaneGap == null ? g : Math.min(out.minLaneGap, g); } });
         return out;
       },
+      get geo() { return geo; },
       get centre() { return centre; },
       get trail() { return trail.slice(); },
     };
