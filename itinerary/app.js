@@ -940,12 +940,13 @@
     const big = c.H > 40;
     const gid = 'spg-' + (box.dataset.span || 'bar');
     let bays = '', dim = '', glow = '';
+    box._ribs = [];                                            // where each step's rib stands (its tooltip)
     segs.forEach((el, i) => {
       const r = el.getBoundingClientRect();
       const L = r.left - br.left + c.inset, R = r.right - br.left - c.inset;
       const kind = RIBK[el.dataset.st] || 'later';
-      if (el.dataset.steps) {                                  // the bay's own steps, one small group of ribs each
-        const r = stepBay(el, i, L, R, kind, c, W, base, Fx, D, big, gid);
+      if (el.dataset.steps) {                                  // the bay's own steps, one rib each
+        const r = stepBay(el, i, L, R, kind, c, W, base, Fx, D, big, gid, box._ribs);
         bays += r.bay; glow += r.glow;
         if (c.dim && el.classList.contains('is-viewed')) {
           const y = base + 9;
@@ -995,89 +996,99 @@
     svg.setAttribute('width', f3(W)); svg.setAttribute('height', Hs); svg.setAttribute('viewBox', `0 0 ${f3(W)} ${Hs}`);
     svg.innerHTML = `<defs><filter id="${gid}" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="${big ? 2.6 : 1.6}"/></filter></defs>${bays}${glow}${dim}`;
   }
-  /* A bay drawn from its steps (data-steps): one small group of ribs per step, a slightly wider gap between the
-   * groups, so the bar reads step by step — the same states (and colours) as the map's circles:
-   *   done        solid ink ribs                          partly done  each rib solid ink up to the share done,
-   *   working     accent ribs, the last one carries the                 the rest of it a hairline (a fill level)
-   *               node with its soft organic glow          waiting      the same in the warm colour, node ringed
-   *   up next     dashed accent ribs                      skipped      dashed grey (looks skipped: dashed warning)
-   *   not started grey hairlines
-   * and the kind of step, quietly: a step where you decide something carries a small cap across its last rib's
-   * tip; a step where several helpers work side by side has doubled ribs. Steps are "kind:share:flags", flags g/p. */
-  const parseSteps = (t) => String(t).split('|').filter(Boolean).map((x) => { const [k, f, fl] = x.split(':'); return { k, f: +f || 0, g: (fl || '').includes('g'), p: (fl || '').includes('p') }; });
-  function stepBay(el, i, L, R, bayKind, c, W, base, Fx, D, big, gid) {
+  /* A bay drawn from its steps (data-steps): exactly ONE rib per step, evenly spaced across the bay (each step owns an
+   * equal slot, its rib in the middle of it) — no groups, no doubled ribs, no caps. The state is the rib's ink only,
+   * the same states (and colours) as the map's circles:
+   *   done          solid ink                          partly done   ink up to the share done, then light grey
+   *   working now   accent, carrying the node with      waiting       warm, its node ringed
+   *                 its soft organic glow               skipped       dashed grey (looks skipped: dashed warning)
+   *   up next       mid grey                            not started   light grey (both clearly visible, ≥ 3:1)
+   * Steps are "kind:share" (an old third field is ignored); data-names holds "Step · state" per rib (the tooltip). */
+  /* the dot at a rib's tip: the map's node vocabulary in miniature (the same colour tokens as graph.js — --accent is
+   * the map's living halo, --wait-node its waiting halo, --node-orbit its up-next orbit), so both read alike:
+   *   done        a small hard-baked black dot (crisp disc + fine concentric ring, no halo)
+   *   partly done a black dot (the rib shows the level)      up next      a grey dot in a thin orbit ring
+   *   not started a small grey dot                           skipped      a dashed outline (looks skipped: warning)
+   *   working now a blue dot in a small soft halo (breathes)  waiting      an amber dot with a ring
+   * z scales it (the header bar 1, the compact bar and the pieces track smaller). */
+  function nodeDot(kind, x, y, z = 1) {
+    const C = (cls, r) => `<circle class="nd ${cls}" cx="${f3(x)}" cy="${f3(y)}" r="${f3(r * z)}"/>`;
+    if (kind === 'done') return C('nd-bake', 3.3) + C('nd-done', 2);
+    if (kind === 'partial') return C('nd-partial', 2);
+    if (kind === 'next') return C('nd-orbit', 4) + C('nd-next', 1.8);
+    if (kind === 'skipped' || kind === 'missing') return C(`nd-skip nd-${kind}`, 2.2);
+    if (kind === 'current') return `<g class="nd-live">${C('nd-halo', 5.2)}</g>` + C('nd-now', 2.9);
+    if (kind === 'blocked') return C('nd-ring', 4.5) + C('nd-wait', 2.7);
+    return C('nd-later', 1.6);
+  }
+  const parseSteps = (t) => String(t).split('|').filter(Boolean).map((x) => { const [k, f] = x.split(':'); return { k, f: +f || 0 }; });
+  function stepBay(el, i, L, R, bayKind, c, W, base, Fx, D, big, gid, ribs) {
     const steps = parseSteps(el.dataset.steps);
+    const names = String(el.dataset.names || '').split('|');
     const m = steps.length;
-    const gap = c.gap == null ? 1 : c.gap;
-    const slots = Math.max(m, Math.floor((R - L) / c.pitch) + 1);
-    const k = Math.max(1, Math.floor((slots - gap * (m - 1)) / m));
-    const used = m * k + gap * (m - 1) - 1;
-    const pitch = used > 0 ? (R - L) / used : 0;
-    const x0 = used > 0 ? L : (L + R) / 2;
+    const slot = (R - L) / Math.max(1, m);
     const tipOf = (x) => { const h = c.H * archH(x / W, c), dx = x - Fx, len = Math.hypot(dx, D); return [x + (dx / len) * h, base - (D / len) * h]; };
     const ln = (x, tx, ty, cls, q = 1) => `<line class="${cls}" x1="${f3(x)}" y1="${base}" x2="${f3(x + (tx - x) * q)}" y2="${f3(base + (ty - base) * q)}"/>`;
     let g = '', glow = '';
-    const tips = [], inked = [];
+    const tips = [];
     let spineTo = null;
     steps.forEach((st, si) => {
       const kind = st.k;
-      for (let j = 0; j < k; j++) {
-        const x = x0 + (si * (k + gap) + j) * pitch;
-        const [tx, ty] = tipOf(x);
-        tips.push([tx, ty]);
-        const front = j === k - 1;
-        let r = '';
-        if (kind === 'partial') {
-          r = ln(x, tx, ty, 'rib s-later') + (st.f > 0 ? ln(x, tx, ty, 'rib s-fill', Math.max(0.12, st.f)) : '');
-        } else r = ln(x, tx, ty, `rib s-${kind}${(kind === 'current' || kind === 'blocked') && front ? ' front' : ''}`);
-        if (st.p) r += ln(x + 1.9, tx + 1.9, ty, `rib twin s-${kind === 'partial' ? (st.f >= 0.5 ? 'fill' : 'later') : kind}`);
-        g += r;
-        if (kind === 'done' || kind === 'skipped' || kind === 'missing' || kind === 'current' || kind === 'blocked') inked.push([tx, ty]);
-        if (kind !== 'later' && kind !== 'next') spineTo = x;
-        if (front && st.g) {                                   // you decide something here: a small cap across the tip
-          // the rib rises a little past the tension line and is capped there (a T), clear of the line through the tips
-          const dx = tx - x, dy = ty - base, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, e = big ? 5 : 3.5;
-          const cx = tx + ux * e, cy = ty + uy * e, px = -uy * 2.4, py = ux * 2.4;
-          g += `<line class="cap s-${kind}" x1="${f3(tx)}" y1="${f3(ty)}" x2="${f3(cx)}" y2="${f3(cy)}"/><line class="cap s-${kind}" x1="${f3(cx - px)}" y1="${f3(cy - py)}" x2="${f3(cx + px + (st.p ? 1.9 : 0))}" y2="${f3(cy + py)}"/>`;
-        }
-        if (front && (kind === 'current' || kind === 'blocked')) {
-          const rr = big ? 3.1 : 2.2;
-          glow += `<g class="glow rk-${kind}"><path d="${blob(tx, ty, big ? 9 : 5.5, i * 1.3 + si * 0.7)}" filter="url(#${gid})"/>`
-            + (kind === 'blocked' ? `<path class="echo" d="${blob(tx, ty, big ? 7.5 : 4.6, i + 2.1)}"/><path class="echo e2" d="${blob(tx, ty, big ? 11.5 : 7, i + 3.4)}"/>` : '')
-            + `<circle class="node" cx="${f3(tx)}" cy="${f3(ty)}" r="${rr}"/></g>`;
-        }
-      }
+      const x = L + slot * (si + 0.5);
+      const [tx, ty] = tipOf(x);
+      tips.push([tx, ty]);
+      if (kind === 'partial') g += ln(x, tx, ty, 'rib s-later') + (st.f > 0 ? ln(x, tx, ty, 'rib s-fill', Math.max(0.15, st.f)) : '');
+      else g += ln(x, tx, ty, `rib s-${kind}${kind === 'current' || kind === 'blocked' ? ' front' : ''}`);
+      if (kind !== 'later' && kind !== 'next') spineTo = x;
+      glow += nodeDot(kind, tx, ty, big ? 1 : c.H > 20 ? 0.8 : 0.66);
+      if (ribs) ribs.push({ x, tx, ty, w: slot, el, name: names[si] || '' });
     });
     const pts = (a) => a.map(([x, y]) => `${f3(x)},${f3(y)}`).join(' ');
     const bay = `<g class="bay rk-${bayKind} is-steps" data-i="${i}"><polyline class="cable" points="${pts(tips)}"/>`
-      + (inked.length > 1 ? `<polyline class="cable on" points="${pts(inked)}"/>` : '')
       + `<line class="spine" x1="${f3(L)}" y1="${base}" x2="${f3(R)}" y2="${base}"/>`
       + (spineTo != null ? `<line class="spine on" x1="${f3(L)}" y1="${base}" x2="${f3(spineTo)}" y2="${base}"/>` : '')
       + `<line class="abut" x1="${f3(L)}" y1="${base - 2}" x2="${f3(L)}" y2="${base + 3.5}"/><line class="abut" x1="${f3(R)}" y1="${base - 2}" x2="${f3(R)}" y2="${base + 3.5}"/>`
       + g + '</g>';
-    return { bay, glow };
+    return { bay, glow: `<g class="nds">${glow}</g>` };
   }
-  // the steps of a phase as the span draws them (see stepBay): the list's own states; in the per-piece loop each
-  // step's share is the share of pieces through it, and the piece being built gives the live states
+  // the steps of a phase as the span draws them (see stepBay): the list's own states. The per-piece loop (the build
+  // phase) gets one rib per loop step too, aggregated over the pieces: done when every piece is through it, partly
+  // done (ink up to the share of pieces through it) when some are, and the piece being built gives the live state
+  // (working now / waiting / up next) of the step it is at
   const SKIND = { done: 'done', current: 'current', blocked: 'blocked', next: 'next', later: 'later', skipped: 'skipped', notneeded: 'skipped', missing: 'missing' };
-  const stepFlags = (s) => ((s.gates || []).length ? 'g' : '') + ((s.agents || []).filter((a) => a !== 'report-writer').length >= 2 ? 'p' : '');
+  const RIB_SAY = { done: 'Done', current: 'Working now', blocked: 'Waiting for you', next: 'Up next', later: 'Not started', skipped: 'Skipped', missing: 'Looks skipped' };
   function phaseSteps(p) {
     const sl = slices();
     if (p.isLoop && sl.length) {
       const cur = p.items.find((it) => it.children && it.children.length);
       return p.stages.map((s) => {
         const rest = s.id === 'drift' ? sl.slice(1) : sl;
-        const f = p.status === 'done' ? 1 : rest.length ? rest.filter((x) => x.done || (x.steps && (s.id === 'drift' ? Object.values(x.steps).some(Boolean) : x.steps[s.id]))).length / rest.length : 1;
+        const through = rest.filter((x) => x.done || (x.steps && (s.id === 'drift' ? Object.values(x.steps).some(Boolean) : x.steps[s.id]))).length;
+        const f = p.status === 'done' ? 1 : rest.length ? through / rest.length : 1;
         const ch = cur && cur.children.find((c) => c.id === s.id);
         const k = ch && ['current', 'blocked', 'next'].includes(ch.status) ? ch.status : f >= 1 ? 'done' : f > 0 ? 'partial' : p.status === 'missing' ? 'missing' : 'later';
-        return { k, f, s };
+        const say = k === 'partial' || (k !== 'done' && through) ? `${RIB_SAY[k] || 'Partly done'}${rest.length ? ` · ${through} of ${rest.length} pieces through` : ''}` : RIB_SAY[k];
+        return { k, f, s, say };
       });
     }
-    return p.items.map((it) => ({ k: SKIND[it.status] || 'later', f: it.status === 'done' ? 1 : 0, s: it.stage }));
+    return p.items.map((it) => { const k = SKIND[it.status] || 'later'; return { k, f: it.status === 'done' ? 1 : 0, s: it.stage, say: RIB_SAY[k] }; });
   }
-  const stepsAttr = (list) => list.map((x) => `${x.k}:${f3(x.f)}:${stepFlags(x.s)}`).join('|');
+  const stepsAttr = (list) => list.map((x) => `${x.k}:${f3(x.f)}`).join('|');
+  const namesAttr = (list) => list.map((x) => `${(x.s && x.s.title) || ''} · ${x.say || RIB_SAY[x.k] || ''}`.replace(/\|/g, '/')).join('|');
   const stepsSay = (list) => { const d = list.filter((x) => x.k === 'done' || x.k === 'skipped').length; return `${d} of ${list.length} steps done`; };
-  // pointing at or focusing a bay's button lifts its hairlines (the drawing sits under the buttons)
+  // pointing at or focusing a bay's button lifts its hairlines (the drawing sits under the buttons); pointing at a rib
+  // (or focusing a phase) shows a tiny tooltip "Step name · state" over that rib
+  function ribTip(box, rib) {
+    let t = box.querySelector(':scope > .rib-tip');
+    if (!rib) { if (t) t.hidden = true; return; }
+    if (!t) { t = document.createElement('span'); t.className = 'rib-tip'; t.setAttribute('aria-hidden', 'true'); box.appendChild(t); }
+    const pre = rib.el.dataset.ribPre ? rib.el.dataset.ribPre + ' · ' : '';
+    t.textContent = pre + rib.name;
+    t.hidden = false;
+    const bw = box.getBoundingClientRect().width, w = t.offsetWidth;
+    t.style.left = `${Math.round(Math.max(-4, Math.min(bw - w + 4, rib.tx - w / 2)))}px`;
+    t.style.top = `${Math.round(rib.ty - t.offsetHeight - 7)}px`;
+  }
   function spanHover(e) {
     const el = e.target.closest && e.target.closest('[data-arc]');
     const box = el ? el.closest('.spanbox') : e.target.closest && e.target.closest('.spanbox');
@@ -1085,29 +1096,37 @@
     const i = el ? [...box.querySelectorAll('[data-arc]')].indexOf(el) : -1;
     const on = e.type === 'pointerover' || e.type === 'focusin';
     box.querySelectorAll('.span .bay').forEach((g) => g.classList.toggle('is-hover', on && +g.dataset.i === i));
+    if (!on) { ribTip(box, null); return; }
+    if (e.type === 'focusin' && el && box._ribs && box.classList.contains('progress')) {
+      // the keyboard: the phase's step that matters most (working / waiting, else the first one not done)
+      const own = box._ribs.filter((r) => r.el === el);
+      const pick = own.find((r) => /Working now|Waiting for you/.test(r.name)) || own.find((r) => !/· Done$/.test(r.name)) || own[own.length - 1];
+      if (pick && el.matches(':focus-visible')) ribTip(box, pick);
+    }
   }
   ['pointerover', 'pointerout', 'focusin', 'focusout'].forEach((t) => document.addEventListener(t, spanHover));
+  document.addEventListener('pointermove', (e) => {
+    const box = e.target.closest && e.target.closest('.spanbox');
+    if (!box || !box._ribs || !box._ribs.length || e.pointerType === 'touch') return;
+    const x = e.clientX - box.getBoundingClientRect().left;
+    let best = null;
+    box._ribs.forEach((r) => { const d = Math.abs(r.x - x); if (!best || d < best.d) best = { d, r }; });
+    ribTip(box, best && best.d <= Math.max(5, best.r.w / 2) ? best.r : null);
+  });
   const spanRO = window.ResizeObserver ? new ResizeObserver((es) => es.forEach((e) => drawSpan(e.target))) : null;
   function drawSpans() {
     if (spanRO) spanRO.disconnect();
     document.querySelectorAll('.spanbox').forEach((b) => { drawSpan(b); if (spanRO) spanRO.observe(b); });
   }
   // one rib for a step of the mini-stepper, from the same family: longer with every step, leaning out a little
-  // more; the current one carries the node
-  // (the same line types as the span's step ribs: up next dashed accent, skipped dashed, looks skipped dashed
-  // warning, a cap where you decide something, doubled where several helpers work side by side)
-  function stepRib(status, i, n, stage) {
+  // more; one plain rib per step, its state by ink only (as in the span); the current one carries the node
+  function stepRib(status, i, n) {
     const kind = SKIND[status] || 'later';
     const u = i / Math.max(1, n - 1);
     const h = 9 + 12 * Math.sin((Math.PI / 2) * u), lean = 0.8 + 3.2 * u;
     const tx = 12 + lean, ty = 23.5 - h;
-    const fl = stage ? stepFlags(stage) : '';
-    const dx = tx - 12, dy = ty - 23.5, l = Math.hypot(dx, dy) || 1, px = (-dy / l) * 3, py = (dx / l) * 3;
-    const cx = tx + (dx / l) * 2.6, cy = ty + (dy / l) * 2.6;
     return `<svg class="msrib rk-${kind}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line class="rib" x1="12" y1="23.5" x2="${f3(tx)}" y2="${f3(ty)}"/>`
-      + (fl.includes('p') ? `<line class="rib twin" x1="14.2" y1="23.5" x2="${f3(tx + 2.2)}" y2="${f3(ty)}"/>` : '')
-      + (fl.includes('g') ? `<line class="cap" x1="${f3(tx)}" y1="${f3(ty)}" x2="${f3(cx)}" y2="${f3(cy)}"/><line class="cap" x1="${f3(cx - px)}" y1="${f3(cy - py)}" x2="${f3(cx + px + (fl.includes('p') ? 2.2 : 0))}" y2="${f3(cy + py)}"/>` : '')
-      + `${kind === 'current' || kind === 'blocked' ? `<circle class="node" cx="${f3(tx)}" cy="${f3(ty)}" r="2.4"/>` : ''}</svg>`;
+      + nodeDot(kind, tx, ty, 1.05) + '</svg>';
   }
 
   // The phase bar is also the way between phases: every bay is a button that opens its phase.
@@ -1130,8 +1149,8 @@
       const cur = isViewed ? ' aria-current="page"' : live && live.index === i ? ' aria-current="step"' : '';
       const ps = phaseSteps(p);
       const say = p.isLoop && slices().length ? `${slices().filter((x) => x.done).length} of ${slices().length} pieces done` : stepsSay(ps);
-      return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg data-arc data-st="${esc(p.status)}" data-f="${f3(f)}" data-steps="${esc(stepsAttr(ps))}" tabindex="${i === tab ? 0 : -1}"
-          aria-label="${esc(`Phase ${i + 1} of ${n}: ${p.ph.title} (${st}; ${say})`)}" title="${esc(`Phase ${i + 1} · ${p.ph.title} · ${st} · ${say}`)}"${cur}>
+      return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg data-arc data-st="${esc(p.status)}" data-f="${f3(f)}" data-steps="${esc(stepsAttr(ps))}" data-names="${esc(namesAttr(ps))}" tabindex="${i === tab ? 0 : -1}"
+          aria-label="${esc(`Phase ${i + 1} of ${n}: ${p.ph.title} (${st}; ${say})`)}"${cur}>
           <span class="seg-label" aria-hidden="true"><span class="seg-n">${String(i + 1).padStart(2, '0')}</span>${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
     }).join('');
     return `<nav class="progress spanbox${ctx ? ' progress-compact' : ''}" data-span="${ctx ? 'compact' : 'bar'}" aria-label="Phase progress"><svg class="span" aria-hidden="true" focusable="false"></svg><ol class="segs">${segs}</ol></nav>`;
@@ -1203,7 +1222,7 @@
           : it.piece && it.piece.steps && (stg.id === 'drift' ? Object.values(it.piece.steps).some(Boolean) : it.piece.steps[stg.id]) ? 'done' : it.status === 'missing' ? 'missing' : 'later';
         return { k, f: k === 'done' ? 1 : 0, s: stg };
       });
-      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}" data-arc data-st="${esc(it.status)}" data-f="${f3(pf)}" data-n="${loop.length}" data-steps="${esc(stepsAttr(ps))}"></button>`;
+      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}" data-arc data-st="${esc(it.status)}" data-f="${f3(pf)}" data-n="${loop.length}" data-steps="${esc(stepsAttr(ps))}" data-names="${esc(namesAttr(ps))}" data-rib-pre="${esc(`Piece ${it.index + 1}`)}"></button>`;
     }).join('');
     return `<div class="focus-track"><span class="track spanbox" data-span="track" role="group" aria-label="Pieces"><svg class="span" aria-hidden="true" focusable="false"></svg>${segs}</span><span class="track-cap">${esc(caption)}</span></div>`;
   }
@@ -1220,7 +1239,7 @@
       target = `piece:${cs.id}`; sel = isSelected('piece', cs.id);
       head = `<span class="focus-kicker">Piece ${pieceIt.index + 1} of ${p.items.length} ·</span> ${esc(pieceTitle(cs))}`;
       body += `<ol class="ministep" aria-label="Steps for this piece">${pieceIt.children.map((ch, ci, all) =>
-        `<li class="ms ms-${esc(markKey(ch.status))}">${stepRib(ch.status, ci, all.length, ch.stage)}<span class="ms-label" aria-hidden="true">${esc(shortTitle(ch.stage))}</span><span class="sr-only">${esc(ch.stage.title)}: ${esc(STATUS[ch.status] || ch.status)}</span></li>`).join('')}</ol>`;
+        `<li class="ms ms-${esc(markKey(ch.status))}">${stepRib(ch.status, ci, all.length)}<span class="ms-label" aria-hidden="true">${esc(shortTitle(ch.stage))}</span><span class="sr-only">${esc(ch.stage.title)}: ${esc(STATUS[ch.status] || ch.status)}</span></li>`).join('')}</ol>`;
       body += whoLine(c.stage, cs.id) + waitLines(c.stage) + piecesTrack(p.items);
     } else {
       const s = stageById(c.stage) || { id: c.stage, title: c.stage };

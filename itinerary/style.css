@@ -698,7 +698,9 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 body:has(.app[data-mode="graph"]) { overflow: hidden; }
 .app[data-mode="graph"] { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; }
 .app[data-mode="graph"] .master { display: flex; flex-direction: column; flex: 1; min-height: 0; height: auto; overflow: hidden; padding-bottom: 0; border-right: 0; background: none; }
-.app[data-mode="graph"] .hero { max-width: 980px; margin-inline: 0; padding-bottom: var(--sp-3); }
+.app[data-mode="graph"] .hero { max-width: 980px; margin-inline: 0; padding-top: 14px; padding-bottom: 6px; }
+.app[data-mode="graph"] .hero .progress { margin-top: 10px; }
+.app[data-mode="graph"] .hero .status { margin-top: 4px; }
 .app[data-view="graph"] .detail { display: none; }
 .app[data-view="gdetail"] .detail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 6; width: min(620px, 100%); height: auto; overflow-y: auto; overscroll-behavior: contain;
   border-left: 1px solid var(--border); box-shadow: -18px 0 48px -24px rgba(16, 24, 40, .28); }
@@ -757,7 +759,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
    inside it (a fired ceramic stamp: settled and final) */
 .baked .bk-ring { fill: none; stroke: var(--g-ink); stroke-width: 1.3; vector-effect: non-scaling-stroke; }
 .gs .bk-in { fill: none; stroke: var(--g-bg); stroke-width: .95; vector-effect: non-scaling-stroke; }
-.halo .horb { fill: none; stroke: #8d929a; stroke-width: .85; stroke-opacity: .6; vector-effect: non-scaling-stroke; }        /* up next: a faint orbit */
+.halo .horb { fill: none; stroke: var(--node-orbit); stroke-width: .85; stroke-opacity: .6; vector-effect: non-scaling-stroke; }        /* up next: a faint orbit */
 .halo .hnow { fill: none; stroke: var(--h); stroke-width: .9; stroke-opacity: .55; vector-effect: non-scaling-stroke; }      /* now: a fine double orbit */
 .halo .hnow-2 { stroke-opacity: .28; stroke-dasharray: 1 3.2; stroke-linecap: round; }
 .halo .hrip { fill: none; stroke: var(--h); stroke-width: 1.15; vector-effect: non-scaling-stroke; }
@@ -770,7 +772,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .halo .spin { transform-origin: 0 0; animation: g-spin 48s linear infinite; }
 .halo .spin-slow { animation-duration: 90s; }
 @keyframes g-spin { to { transform: rotate(360deg); } }
-.halo .hsat { fill: #8d929a; }
+.halo .hsat { fill: var(--node-orbit); }
 /* tremble: needs attention — a serrated fringe at the halo's edge (its jitter is SMIL, only on the two most urgent;
    with reduced motion it is not drawn live and stays a still, jagged edge) */
 .trem { --tr: var(--g-warn); pointer-events: none; }
@@ -781,6 +783,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-tip .g-tip-alert.tk-wait { color: var(--wait); }
 @keyframes g-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
 .slabel { font-size: 12px; font-weight: 500; letter-spacing: .005em; fill: var(--g-ink-2); }
+.slabel, .alabel, .plabel { paint-order: stroke; stroke: var(--g-bg); stroke-width: 3px; stroke-linejoin: round; }
 .gs .sl { transform: scale(var(--ls, 1)); }
 .v-future .slabel, .v-skipped .slabel { fill: var(--g-muted); }
 .v-current .slabel { fill: var(--g-ink); font-weight: 700; }
@@ -813,21 +816,33 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .e-stroke path { stroke: #cfd2d7; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
 .e-stroke.is-trail path { stroke: var(--g-ink); stroke-width: 1.35; }
 .e-seg path { stroke: var(--g-ink); stroke-width: 2.1; stroke-linecap: round; opacity: 0; transition: opacity .15s ease; }
-/* relations, while a step (or a file) is pointed at: the rail — an offset copy of the stroke on its exterior side.
-   Lane 1, what it reads: solid ink; lane 2, who reads it: dotted grey; short perpendicular ticks join each step to
-   its lane, a small arrowhead at the reading end, a junction dot where a tick meets the rail */
+/* relations, while a step (or a file) is pointed at: each step involved lifts off the stroke by a short stub (its
+   outward normal) ending in a junction dot; one direct chord per relation joins two stub tips — straight, or one
+   gentle arc round an obstacle. Reads: solid ink, arrowhead at the pointed step; read by: dotted grey, arrowhead at
+   the reader; ways back: dashed. The related steps get a crisp ring (the pointed one the strongest). */
 .g-rails { pointer-events: none; }
-.rails path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
-.rails .rl-in { stroke: var(--g-ink-2); stroke-width: 1.05; }
-.rails .rl-out { stroke: #8d929a; stroke-width: 1.15; stroke-dasharray: .1 3.4; }
-.rails .rt-in, .rails .rt-src { stroke: var(--g-ink-2); stroke-width: 1.05; }
-.rails .rt-out { stroke: #8d929a; stroke-width: 1.15; stroke-dasharray: .1 3; }
-.rails .rj { stroke: var(--g-bg); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.rails .rj-in, .rails .rj-src { fill: var(--g-ink-2); }
-.rails .rj-out { fill: #8d929a; }
-.rails .rl-back, .rails .rt-back { stroke: var(--g-ink-2); stroke-width: .95; stroke-dasharray: 3.2 2.6; stroke-linecap: butt; }
-.rails .rj-back { fill: var(--g-ink-2); }
-.g-rails .rails { animation: g-rail-in .22s ease-out; }
+.rels path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.rels .rs { stroke: var(--g-ink-2); stroke-width: 1.05; }
+.rels .rs-src { stroke: var(--g-ink); stroke-width: 1.35; }
+.rels .rs-out { stroke: #8d929a; }
+.rels .rc-in, .rels .rc-both { stroke: var(--g-ink-2); stroke-width: 1.05; }
+.rels .rc-out { stroke: #8d929a; stroke-width: 1.3; stroke-dasharray: .1 3.3; }
+.rels .rc-back { stroke: var(--g-ink-2); stroke-width: .95; stroke-dasharray: 3.4 2.8; stroke-linecap: butt; }
+/* a near relation re-inks the stroke between the two steps, in the relation's style */
+.rels .rf { stroke-width: 2.2; }
+.rels .rf-in, .rels .rf-back, .rels .rf-both { stroke: var(--g-ink); }
+.rels .rf-out { stroke: #7a7f88; stroke-width: 2.4; stroke-dasharray: .1 4.2; }
+.rels .rf-back { stroke-dasharray: 4 3; stroke-linecap: butt; }
+.g-svg.is-hl:not(.is-cellmode) .e-seg.on { opacity: 0; }
+.rels .rh { stroke-width: 1.15; stroke-linejoin: round; }
+.rels .rh-in, .rels .rh-back, .rels .rh-both { stroke: var(--g-ink-2); }
+.rels .rh-out { stroke: #8d929a; stroke-width: 1.25; }
+.rels .rj { stroke: var(--g-bg); stroke-width: 1; vector-effect: non-scaling-stroke; fill: var(--g-ink-2); }
+.rels .rj-src { fill: var(--g-ink); }
+.rels .rj-out { fill: #8d929a; }
+.rels .rr { fill: none; stroke: var(--g-ink); stroke-width: 1.1; vector-effect: non-scaling-stroke; }
+.rels .rr-src { stroke-width: 2; }
+.g-rails .rels { animation: g-rail-in .22s ease-out; }
 @keyframes g-rail-in { from { opacity: 0; } to { opacity: 1; } }
 .e-sat path { stroke: #dfe1e5; }
 .e-sat.is-plan path { stroke-dasharray: 2 2.5; }
@@ -838,7 +853,14 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .ge.is-hover .elabel { opacity: 0; }
 
 /* hover / focus: the node's neighbourhood stays, the rest steps back */
-.g-svg.is-hl .gn:not(.on) { opacity: .3; }
+.gs > * { transition: opacity .2s ease; }
+.g-svg.is-hl .gs:not(.on) > :not(.sl) { opacity: .3; }
+.g-svg.is-hl .gs:not(.on) .slabel { fill: #c4c7cc; font-weight: 500; }
+.g-svg.is-hl .gs.rel:not(.v-waiting) .slabel { fill: var(--g-ink); }
+.g-svg.is-hl .gs.rel .slabel { font-weight: 600; }
+.g-svg.is-hl .gs.rel-src .slabel { fill: var(--g-ink); font-weight: 700; }
+.g-svg.is-hl .gs.rel-src.v-waiting .slabel { fill: var(--wait); }
+.g-svg.is-hl .ga.rel-src .alabel { fill: var(--g-ink); font-weight: 600; }
 .g-svg.is-hl .ge:not(.on) { opacity: .4; }
 .g-svg.is-hl .g-regions { opacity: .55; transition: opacity .2s ease; }
 .g-svg.is-hl .ge.on path { stroke: var(--g-line-2); }
@@ -855,7 +877,21 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-tip, .g-pop { position: absolute; left: 0; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 2px; max-width: min(300px, calc(100% - 16px));
   padding: 8px 11px; border-radius: 10px; border: 1px solid #e6e8eb; background: rgba(255, 255, 255, .97);
   box-shadow: 0 8px 28px -14px rgba(16, 24, 40, .3); font-size: 12.5px; line-height: 1.4; color: var(--g-ink); }
-.g-tip { pointer-events: none; }
+.g-tip { pointer-events: none; gap: 1px; padding: 5px 10px 5px; border-radius: 9px; max-width: min(420px, calc(100% - 20px)); font-size: 12px; line-height: 1.35; }
+.g-tip .tc-1 { display: flex; align-items: baseline; gap: 7px; min-width: 0; white-space: nowrap; }
+.g-tip .tc-1 strong { overflow: hidden; text-overflow: ellipsis; color: var(--g-ink); }
+.g-tip .tc-st { flex: none; font-size: 11.5px; color: var(--g-muted); }
+.g-tip .tc-st.st-current { color: var(--accent-strong); font-weight: 600; }
+.g-tip .tc-st.st-waiting { color: var(--wait); font-weight: 600; }
+.g-tip .tc-2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; font-size: 11.5px; color: var(--g-ink-2); }
+.g-tip .tc-sep { color: var(--g-faint); }
+.g-tip .tc-3 { font-size: 11px; color: var(--g-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-tip .tc-r { display: inline-flex; align-items: center; gap: 4px; }
+.g-tip .tc-r i { display: inline-block; width: 13px; height: 0; border-top: 1.2px solid var(--g-ink-2); }
+.g-tip .tc-out i { border-top: 1.6px dotted #8d929a; }
+.g-tip .tc-back i { border-top: 1.2px dashed var(--g-ink-2); }
+.g-tip .tc-alert { color: var(--warn); font-weight: 600; }
+.g-tip .tc-alert.tk-wait, .g-tip .tc-you.dm-waiting { color: var(--wait); font-weight: 600; }
 .g-tip strong { font-weight: 650; }
 .g-tip span { color: var(--g-ink-2); }
 .g-tip .g-tip-st { margin-top: 2px; font-size: 12px; color: var(--g-muted); }
@@ -876,8 +912,20 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-pop .act { padding: 4px 7px; font-size: 12.5px; }
 .g-pop .act .ic { width: 15px; height: 15px; }
 .g-pop .act-label { display: inline; }
-.g-legend { position: absolute; left: 10px; bottom: 6px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; max-width: calc(100% - 140px);
-  padding: 2px 10px; border-radius: 12px; background: rgba(255, 255, 255, .88); font-size: 11.5px; line-height: 22px; color: var(--g-muted); pointer-events: none; }
+.g-legend { position: absolute; left: 10px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 4px 10px; max-width: calc(100% - 156px);
+  padding: 1px 4px 1px 8px; border-radius: 12px; background: rgba(255, 255, 255, .88); font-size: 11.5px; line-height: 22px; color: var(--g-muted); pointer-events: none; }
+.g-legend .lg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
+@media (max-width: 860px) { .g-legend { font-size: 11px; gap: 4px 6px; } .g-legend .lg-row { gap: 0 6px; } .g-legend .lg-row svg { width: 18px; height: 18px; } }
+.g-legend .lg-more-b { flex: none; width: 20px; height: 20px; border-radius: var(--r-full); border: 1px solid #d6d9de; background: var(--g-bg); color: var(--g-muted);
+  font-size: 11px; font-weight: 650; line-height: 18px; text-align: center; pointer-events: auto; cursor: pointer; }
+.g-legend .lg-more-b:hover, .g-legend .lg-more-b[aria-expanded="true"] { color: var(--g-ink); border-color: var(--g-line-2); }
+.g-legend .lg-more { position: absolute; left: 0; bottom: calc(100% + 6px); display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; width: max-content; max-width: min(620px, calc(100vw - 40px));
+  padding: 6px 12px; border-radius: 12px; border: 1px solid #e6e8eb; background: var(--g-bg); box-shadow: 0 8px 28px -14px rgba(16, 24, 40, .3); pointer-events: auto; }
+.g-legend .lg-more[hidden] { display: none; }
+.g-legend { transition: opacity .2s ease; }
+.g-legend.is-aside { opacity: 0; }
+.g-legend.is-aside .lg-more-b { pointer-events: none; }
+.g-legend .lg-more i { font-style: normal; color: var(--g-faint); }
 .g-legend span { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .g-legend svg { width: 22px; height: 22px; overflow: visible; }
 .g-legend .lg-tree { fill: none; stroke: #c9ccd1; stroke-width: 1; }
@@ -891,17 +939,21 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-legend .lg-in { fill: none; stroke: #444952; stroke-width: 1; }
 .g-legend .lg-out { fill: none; stroke: #8d929a; stroke-width: 1.2; stroke-dasharray: .1 3; stroke-linecap: round; }
 .g-legend .lg-back { fill: none; stroke: #444952; stroke-width: 1; stroke-dasharray: 2.6 2; }
+.g-legend .lg-in, .g-legend .lg-out, .g-legend .lg-back { marker-end: url(#g-arr); }
 .g-legend .lg-base { fill: none; stroke: #c3c7cd; stroke-width: 1; }
 .g-legend .lg-c { fill: #14161a; }
-.g-legend .lg-rel svg { width: 28px; height: 15px; }
+.g-legend .lg-rel svg { width: 30px; height: 18px; }
+.g-legend .lg-stub { fill: none; stroke: #444952; stroke-width: 1; }
+.g-legend .lg-j { fill: #444952; }
+.g-legend .lg-ring { fill: none; stroke: #14161a; stroke-width: 1.1; }
 .g-tip .g-tip-rel { font-size: 12px; color: var(--g-ink-2); }
 .g-tip .g-tip-rel b { font-weight: 600; color: var(--g-ink); }
 .g-tip .g-tip-rel.g-tip-out b { color: var(--g-muted); }
 .g-tip .g-tip-rel.g-tip-back b { font-weight: 600; color: var(--g-ink-2); }
-@media (max-width: 1000px) { .g-legend .lg-files { display: none; } }
-.g-ctrl { position: absolute; right: 12px; bottom: 10px; z-index: 4; display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--r-full);
+
+.g-ctrl { position: absolute; right: 12px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--r-full);
   background: var(--g-bg); border: 1px solid #e6e8eb; box-shadow: 0 2px 10px -6px rgba(16, 24, 40, .25); }
-.g-ctrl button { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; height: 30px; padding: 0 6px; border-radius: var(--r-full); color: var(--g-ink-2); font-size: 12.5px; font-weight: 600; }
+.g-ctrl button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: var(--r-full); color: var(--g-ink-2); font-size: 12.5px; font-weight: 600; }
 .g-ctrl button:hover { background: #f1f2f4; color: var(--g-ink); }
 .g-ctrl button:focus-visible { outline-offset: -1px; border-radius: var(--r-full); }
 .g-ctrl svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
@@ -986,7 +1038,7 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
   --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05); --shadow-card: 0 1px 2px rgba(16, 24, 40, .04), 0 6px 16px -6px rgba(16, 24, 40, .08);
   --font-title: var(--font); --font-meta: var(--font); --stitch: transparent; --plate: transparent; --plate-2: transparent;
   --twill: transparent; --thread: transparent; --slot: #dcdfe4; --tex-page: none;
-  --rib-ink: #14161a; --rib-off: #7c828c; --rib-line: #d6d9de; --rib-later: #bfc3c9; }
+  --rib-ink: #14161a; --rib-off: #7c828c; --rib-line: #d6d9de; --rib-later: #8a8f97; --rib-next: #5f646c; }
 .app[data-mode="graph"] .detail { background: #ffffff; }
 .app[data-view="gdetail"] .detail { border-left: 1px solid #e6e8eb; box-shadow: -24px 0 60px -36px rgba(16, 24, 40, .3); }
 .app[data-mode="graph"] .detail-bar { background: #ffffff; border-bottom-color: #eef0f2; }
@@ -1006,7 +1058,9 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
   --rib-ink: var(--text);
   --rib-off: light-dark(#7c828c, #6a717d);     /* ribs still ahead: hairlines, ≥ 3:1 on every ground (a state mark) */
   --rib-line: light-dark(#cfd3d9, #3a3f48);    /* spine, joints and tension line */
-  --rib-later: light-dark(#bcc0c7, #4d535d);   /* bays ahead: faint grey hairlines, like the map's not-started circles */
+  --rib-later: light-dark(#7e838b, #6e747e);   /* not started: light grey, ≥ 3:1 on every theme's ground (never looks missing) */
+  --rib-next: light-dark(#5d626a, #9097a1);    /* up next: a little darker than not started */
+  --node-orbit: #8d929a;                       /* the up-next orbit (the map's .horb and the header's dots) */
 }
 .hero h1, .detail-title, .gc-title { letter-spacing: -.025em; font-weight: 640; }
 .meta, .status, .track-cap, .run-dur, .run-meta, .file-meta, .prow-meta, .dnav-pos, .mini-st, .gc-runs .muted, .live { font-variant-numeric: tabular-nums; }
@@ -1046,29 +1100,45 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
    carries the node) · waiting warm · up next dashed accent · skipped dashed grey · looks skipped dashed warning ·
    not started grey hairline; a cap across the tip where you decide something, doubled ribs where helpers work side
    by side */
-.span .bay.is-steps .rib { stroke-width: .8; }
-.span .bay.is-steps .rib.s-later { stroke: var(--rib-later); stroke-width: .8; }
-.span .bay.is-steps .rib.s-done, .span .bay.is-steps .rib.s-fill { stroke: var(--rib-ink); stroke-width: 1.35; }
-.span .bay.is-steps .rib.s-current { stroke: var(--accent); stroke-width: 1.5; }
-.span .bay.is-steps .rib.s-blocked { stroke: var(--wait-node); stroke-width: 1.5; }
-.span .bay.is-steps .rib.front { stroke-width: 2.6; }
-.span .bay.is-steps .rib.s-next { stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2.2 2; }
-.span .bay.is-steps .rib.s-skipped { stroke: var(--rib-off); stroke-width: .9; stroke-dasharray: 1.5 2; }
-.span .bay.is-steps .rib.s-missing { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 2.5 2.5; }
-.span .bay.is-steps .rib.twin { stroke-width: .75; }
-.span .bay.is-steps .rib.twin.s-done, .span .bay.is-steps .rib.twin.s-fill { stroke-width: 1; }
-.span .bay.is-steps .cap { stroke: var(--rib-later); stroke-width: 1.1; stroke-linecap: butt; }
-.span .bay.is-steps .cap:is(.s-done, .s-partial, .s-skipped) { stroke: var(--rib-ink); }
-.span .bay.is-steps .cap.s-current, .span .bay.is-steps .cap.s-next { stroke: var(--accent); }
-.span .bay.is-steps .cap.s-blocked { stroke: var(--wait-node); }
-.span .bay.is-steps .cap.s-missing { stroke: var(--warn); }
+/* one rib per step (app.js stepBay), its state by ink only: done solid ink · partly done ink up to the share, then
+   light grey · working now accent · waiting warm · up next mid grey · not started light grey (both ≥ 3:1, clearly
+   there) · skipped dashed grey · looks skipped dashed warning */
+.span .bay.is-steps .rib { stroke-width: 1.1; }
+.span .bay.is-steps .rib.s-later { stroke: var(--rib-later); stroke-width: 1.1; }
+.span .bay.is-steps .rib.s-next { stroke: var(--rib-next); stroke-width: 1.25; }
+.span .bay.is-steps .rib.s-done, .span .bay.is-steps .rib.s-fill { stroke: var(--rib-ink); stroke-width: 1.6; }
+.span .bay.is-steps .rib.s-current { stroke: var(--accent); stroke-width: 2.2; }
+.span .bay.is-steps .rib.s-blocked { stroke: var(--wait-node); stroke-width: 2.2; }
+.span .bay.is-steps .rib.s-skipped { stroke: var(--rib-off); stroke-width: 1.25; stroke-dasharray: 2.4 2; }
+.span .bay.is-steps .rib.s-missing { stroke: var(--warn); stroke-width: 1.25; stroke-dasharray: 2.4 2; }
 .span .bay.is-steps .abut, .span .bay.is-steps .spine { stroke: var(--rib-line); }
 .span .bay.is-steps .spine.on { stroke: var(--rib-ink); }
 .span .rk-current.is-steps .spine.on, .span .rk-current.is-steps .abut { stroke: var(--accent); }
 .span .rk-blocked.is-steps .spine.on, .span .rk-blocked.is-steps .abut { stroke: var(--wait-node); }
 .span .rk-done.is-steps .abut { stroke: var(--rib-ink); }
-.span .bay.is-steps .cable.on { stroke: var(--rib-ink); stroke-width: .9; }
 .span .bay.is-steps.is-hover .rib.s-later { stroke: var(--text-2); }
+/* the dot at each rib's tip: the map's node vocabulary in miniature (app.js nodeDot), in the map's own colour tokens
+   (--accent = the living halo, --wait-node = the waiting halo, --node-orbit = the up-next orbit) */
+.nd { stroke: none; }
+.nd-done, .nd-partial { fill: var(--rib-ink); }
+.nd-bake { fill: none; stroke: var(--rib-ink); stroke-width: .75; }
+.nd-next { fill: var(--rib-next); }
+.nd-orbit { fill: none; stroke: var(--node-orbit); stroke-width: .75; }
+.nd-later { fill: var(--rib-later); }
+.nd-skip { fill: var(--bg); stroke: var(--rib-off); stroke-width: .9; stroke-dasharray: 1.4 1.1; }
+.nd-missing { stroke: var(--warn); }
+.nd-now { fill: var(--accent); }
+.nd-halo { fill: var(--accent); opacity: .3; filter: blur(1.6px); }
+.nd-wait { fill: var(--wait-node); }
+.nd-ring { fill: none; stroke: var(--wait-node); stroke-width: .9; }
+.nd-live { transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: no-preference) { .nd-live { animation: nd-breathe 4.8s ease-in-out infinite; } }
+@keyframes nd-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.18); opacity: .75; } }
+/* pointing at a rib (or focusing a phase): a tiny tooltip "Step name · state" over it */
+.rib-tip { position: absolute; z-index: 5; padding: 1px 7px; border-radius: 6px; background: var(--surface, #fff); border: 1px solid var(--border);
+  box-shadow: 0 4px 14px -8px rgba(16, 24, 40, .35); font-size: 11.5px; line-height: 17px; font-weight: 500; color: var(--text); white-space: nowrap; pointer-events: none; }
+.rib-tip[hidden] { display: none; }
+.focus-track:has(.rib-tip:not([hidden])) .tseg:hover::after { display: none; }
 
 /* the phase bar: the drawing on top (43 px), the bays' names set below it */
 .progress { margin: var(--sp-4) 0 0; container-type: inline-size; }
@@ -1109,21 +1179,13 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
 .ministep .ms::before { top: 23px !important; height: 1px !important; border-radius: 0 !important; background: var(--rib-line) !important; }
 .ministep :is(.ms-done, .ms-current, .ms-blocked, .ms-skipped)::before { background: var(--rib-ink) !important; }
 .msrib { position: relative; z-index: 1; display: block; width: 24px; height: 24px; overflow: visible; }
-.msrib .rib { stroke: var(--rib-off); stroke-width: .9; stroke-linecap: butt; }
+.msrib .rib { stroke: var(--rib-later); stroke-width: 1.1; stroke-linecap: butt; }
+.msrib.rk-next .rib { stroke: var(--rib-next); stroke-width: 1.25; }
 .msrib.rk-done .rib { stroke: var(--rib-ink); stroke-width: 1.6; }
 .msrib.rk-current .rib { stroke: var(--accent); stroke-width: 2.2; }
 .msrib.rk-blocked .rib { stroke: var(--wait-node); stroke-width: 2.2; }
-.msrib.rk-skipped .rib { stroke-dasharray: 1.5 2; }
-.msrib.rk-next .rib { stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 2.4 2; }
-.msrib.rk-missing .rib { stroke: var(--warn); stroke-width: 1.2; stroke-dasharray: 2.5 2.5; }
-.msrib .rib.twin { stroke-width: .8; }
-.msrib.rk-done .rib.twin { stroke-width: 1.1; }
-.msrib .cap { stroke: var(--rib-off); stroke-width: 1.2; }
-.msrib.rk-done .cap { stroke: var(--rib-ink); }
-.msrib.rk-current .cap, .msrib.rk-next .cap { stroke: var(--accent); }
-.msrib.rk-blocked .cap { stroke: var(--wait-node); }
-.msrib .node { fill: var(--accent); }
-.msrib.rk-blocked .node { fill: var(--wait-node); }
+.msrib.rk-skipped .rib { stroke: var(--rib-off); stroke-width: 1.25; stroke-dasharray: 2.4 2; }
+.msrib.rk-missing .rib { stroke: var(--warn); stroke-width: 1.25; stroke-dasharray: 2.4 2; }
 .ministep .ms-label { font-size: 12px; }
 
 /* chrome: precise, flat, hairline */

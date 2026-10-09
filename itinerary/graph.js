@@ -6,7 +6,8 @@
  * more). A finished step is "hard baked" (a crisp disc and ring, nothing soft); a step still relevant carries an
  * organic halo — grown in proportion to the work done (e.g. 1 of 3 pieces), slowly alive where the project is
  * now, warm when it waits for you, an orbit when it is up next; a step not started is a small grey circle.
- * Relations run on a rail (an offset copy of the stroke) while a step is pointed at. Files and folders are small
+ * Pointing at a step lights up what it is related to (rings), with short lift-off stubs and direct chords (never a
+ * copy of the stroke; a neighbour's relation re-inks that stretch of the stroke). Files and folders are small
  * dots in a tree beside their step, shown only when zoomed in or while their step is pointed at / focused.
  *
  * Layout is computed, never stored, and never moves (no physics): the stroke laid on its side, read left → right.
@@ -40,8 +41,8 @@
    * the descent, the loop in the belly, the phases after it from the belly's top into the curl */
   const RANGE = { pre: [0.022, 0.455], loop: [0.505, 0.795], post: [0.84, 0.985] };
   const PGAP = 0.45;        // where one phase ends and the next begins: this much more space (× a step)
-  /* the relation rail: an offset copy of the stroke on its exterior side (right of travel — outside the belly
-   * loop all the way, so it never crosses the stroke): lane 1 carries what a step reads, lane 2 who reads it */
+  /* the band kept free of names on the stroke's exterior side (right of travel — outside the belly loop all the way):
+   * the relation stubs lift off into it (create → relSvg); these offsets keep the names out of it */
   const LANE = [18, 26, 34];
 
   // the stroke: Béziers through the points, densely sampled with arc length (for placing along it)
@@ -104,17 +105,7 @@
       return [-ty / l, tx / l];
     };
     const off = (s, dd) => { const p = at(s), q = right(s); return { x: p.x + q[0] * dd, y: p.y + q[1] * dd }; };
-    // the offset copy of the stroke between two arc lengths at distance dd: a parallel track, as a smooth path
-    const rail = (s0, s1, dd) => {
-      const a = Math.max(0, Math.min(s0, s1)), b = Math.min(L, Math.max(s0, s1));
-      const n = Math.max(2, Math.ceil((b - a) / 7));
-      const p = [];
-      for (let i = 0; i <= n; i++) p.push(off(a + (b - a) * i / n, dd));
-      let o = `M${r1(p[0].x)} ${r1(p[0].y)}`;
-      for (let i = 1; i < p.length - 1; i++) o += ` Q${r1(p[i].x)} ${r1(p[i].y)} ${r1((p[i].x + p[i + 1].x) / 2)} ${r1((p[i].y + p[i + 1].y) / 2)}`;
-      return o + ` L${r1(p[p.length - 1].x)} ${r1(p[p.length - 1].y)}`;
-    };
-    return { L, at, d, outward, right, off, rail, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
+    return { L, at, d, outward, right, off, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
   }
   let STROKE = null;
   const stroke = () => STROKE || (STROKE = ownerStroke());
@@ -545,17 +536,17 @@
     stages.filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
       .forEach((n, i) => { n.alert = Object.assign({}, n.alert, { live: i < 2 }); });
 
-    /* ── names and file trees: each beside its circle, never on the stroke. The relation rail runs on the stroke's
+    /* ── names and file trees: each beside its circle, never on the stroke. The relation stubs lift off on the stroke's
      * exterior side (right of travel), so the names prefer the other side: above the hill (its outer side), above
      * the descent, inside the belly loop, outside the curl. A small collision pass: for every step, candidate places
      * around that normal (turned a little, a little further out, and — dearer — across the stroke, beyond the
-     * rail's band) are scored against the stroke, the rail's band, the circles and the living
+     * stub band) are scored against the stroke, the stub band, the circles and the living
      * halos, the names placed so far and (lightly) the file trees; the cheapest wins. Boxes are measured as drawn
      * at the fitted view (names grow up to LS_MAX when zoomed out). ── */
     const PF = `600 10px ${font}`, EF = `500 10px ${font}`;
     const strokePts = K.samples(5);
     const SB = strokePts.reduce((o, p) => ({ x0: Math.min(o.x0, p.x), y0: Math.min(o.y0, p.y), x1: Math.max(o.x1, p.x), y1: Math.max(o.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
-    // obstacles: points with a weight (the stroke 22 · the rail's band 9)
+    // obstacles: points with a weight (the stroke 22 · the stub band 9)
     const obst = strokePts.map((p) => ({ x: p.x, y: p.y, w: 22 }));
     for (let s0 = 0; s0 <= K.L; s0 += 9) [12, LANE[0] + 2, LANE[1] + 2, LANE[2] + 1].forEach((dd) => { const q = K.off(s0, dd); obst.push({ x: q.x, y: q.y, w: 9 }); });
     const circles = stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: coreR(n.vis, n.R) + 3, h: ['current', 'waiting'].includes(n.vis) ? n.R * reach(n) * 1.05 : ['partial', 'next'].includes(n.vis) ? n.R * reach(n) * 0.8 : 0 }));
@@ -609,8 +600,8 @@
       const w = Math.max(...n.lines.map((l) => measure(l, SF)), 20), h = n.lines.length * LH + 2;
       const cr = coreR(n.vis, n.R);
       let best = null;
-      // in the belly the names go outside the loop, beyond the rail's lanes (inside, the loop is too narrow); elsewhere
-      // on the side away from the rail
+      // in the belly the names go outside the loop, beyond the stub band (inside, the loop is too narrow); elsewhere
+      // on the side away from the stub band
       const outer = n.part === 'loop';
       [[1, outer ? 12 : 0, [0, 12, 26]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
         const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
@@ -623,7 +614,7 @@
           const opts = [];
           const cy = (lab.y0 + lab.y1) / 2;
           const vys = cy > n.y + 6 ? [1] : cy < n.y - 6 ? [-1] : [n.out[1] >= 0 ? 1 : -1, n.out[1] >= 0 ? -1 : 1];
-          // a name beyond the rail: its tree may hang there too, joined to the circle by a short level lead
+          // a name beyond the stub band: its tree may hang there too, joined to the circle by a short level lead
           const leads = sgn < 0 ? [0, LANE[2] - n.R] : [0];
           vys.forEach((vy, k) => [false, true].forEach((side) => leads.forEach((ld) => {
             if (ld && !side) return;
@@ -669,7 +660,7 @@
     });
 
     // phases: a small name in spaced capitals beside its own stretch of the stroke — on the exterior side, beyond the
-    // rail's lanes, when it fits there (the names of the steps take the other side); it must sit nearer its own steps
+    // stub band, when it fits there (the names of the steps take the other side); it must sit nearer its own steps
     // than any other phase's, so it never reads as the name of its neighbour
     stages.filter((n, i) => !i || stages[i - 1].phase !== n.phase).forEach((f) => {
       const ph = f.phase, index = CAT.phases.indexOf(ph);
@@ -755,8 +746,8 @@
     const nb = note(cxl, cyl, '↺ then the next change', [[1, 0], [0, -1], [-1, 0], [0, 1]], 0, 40);
     edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', label: '↺ then the next change', lx: nb.tx, ly: nb.ty + 9, anchor: nb.anchor, ox: nb.ox, oy: nb.oy, always: true });
     grow(nb);
-    // the ways back (shown while you point at one of the two ends): on the rail too — its third, outermost lane,
-    // dashed, from the step that may send the work back to the step it returns to (see rails)
+    // the ways back (shown while you point at one of the two ends): dashed lines, from the step that may send the
+    // work back to the step it returns to (see create → relSvg)
     stages.forEach((n) => { n.backs = []; });
     stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
       const b = stageNode.get(r.to);
@@ -768,7 +759,7 @@
 
     /* ── relations: what a step reads, and who reads what it makes (stages.json `uses`: the output globs each step
      * reads, from the pipeline docs' "Reads" lines). Not lines of their own: while you point at a step (or a file)
-     * they run along the rail — an offset copy of the stroke on its exterior side (drawn in create → rails). ── */
+     * the related steps light up, joined by stubs and chords (drawn in create → relSvg). ── */
     const makers = new Map();
     CAT.stages.forEach((s) => (s.outputs || []).forEach((o) => { if (!makers.has(o.glob)) makers.set(o.glob, []); makers.get(o.glob).push({ sid: s.id, label: o.label }); }));
     stages.forEach((n) => { n.ins = []; n.outs = []; n.reads = []; });
@@ -815,11 +806,26 @@
       n.box = { x0: Math.min(n.x - n.R * 3.6, n.lab.x0), y0: Math.min(n.y - n.R * 3.6, n.lab.y0), x1: Math.max(n.x + n.R * 3.6, n.lab.x1), y1: Math.max(n.y + n.R * 3.6, n.lab.y1) };
     });
     hard.forEach(fgrow);
-    const M = 22;                        // (the rail, shown only while pointing, lies within this margin)
-    const bounds = { x: fit.x0 - M, y: fit.y0 - M, w: fit.x1 - fit.x0 + 2 * M, h: fit.y1 - fit.y0 + 2 * M };
+    // a little air sideways, very little above and below (the map is fitted by its height on a landscape pane; the
+    // relation stubs stay inside the names' band, the chords are routed inside these bounds)
+    const M = 22, MY = 8;
+    const bounds = { x: fit.x0 - M, y: fit.y0 - MY, w: fit.x1 - fit.x0 + 2 * M, h: fit.y1 - fit.y0 + 2 * MY };
     grow(fit);
     const extent = { x: ext.x0 - M, y: ext.y0 - M, w: ext.x1 - ext.x0 + 2 * M, h: ext.y1 - ext.y0 + 2 * M };
-    return { nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages };
+    // what the relation chords route around: every name / note box (as drawn at its largest), the circles, the stroke
+    // (a step's name is a little wider when it lights up in semibold / bold: its box is widened on its free side)
+    const labOf = new Map(stages.map((n) => [n.lab, n]));
+    const labs = hard.map((b) => {
+      if (!labOf.has(b)) return { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
+      const g = (b.x1 - b.x0) * 0.1;
+      return { x0: b.anchor === 'start' ? b.x0 : b.x0 - g, y0: b.y0, x1: b.anchor === 'end' ? b.x1 : b.x1 + g, y1: b.y1 };
+    });
+    // the names in the file trees (shown while their step is pointed at)
+    const tlabs = nodes.filter((m) => m.kind !== 'stage').map((m) => {
+      const w = measure(m.label, AF) + 8;
+      return { owner: m.owner, x0: m.hx < 0 ? m.x - w : m.x - 4, x1: m.hx < 0 ? m.x + 4 : m.x + w, y0: m.y - 7, y1: m.y + 7 };
+    });
+    return { nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
   }
 
   // ───────── drawing ─────────
@@ -923,25 +929,32 @@
         <div class="g-cellcard" role="dialog" aria-modal="false" aria-labelledby="g-cell-title"></div></div>
       <div class="g-tip" role="tooltip" id="g-tip" hidden></div>
       <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
-      <div class="g-legend" aria-hidden="true">
-        <span class="lg-future">${lgState('future')}Not started</span>
-        <span class="lg-next">${lgState('next')}Up next</span>
-        <span class="lg-partial">${lgState('partial', 1 / 3)}Partly done</span>
-        <span class="lg-done">${lgState('done')}Done</span>
-        <span class="lg-now">${lgState('current')}Working now</span>
-        <span class="lg-wait">${lgState('waiting')}Waiting for you</span>
-        <span class="lg-skip">${lgState('skipped')}Skipped</span>
-        <span class="lg-br"></span>
-        <span class="lg-mo lg-mo-k">Motion</span>
-        <span class="lg-mo">${lgState('current', null, { R: 3 })}breathes · working</span>
-        <span class="lg-mo">${lgState('partial', 0.5, { alert: { kind: 'block', level: 0.75, live: true } })}trembles · needs attention</span>
-        <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
-        <span class="lg-mo">still · the rest</span>
-        <span class="lg-mo lg-mo-k">Point at a step</span>
-        <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 7 H13"/><circle class="lg-c" cx="-9" cy="7" r="2.2"/><circle class="lg-c" cx="9" cy="7" r="2.2"/><path class="lg-in" d="M-9 -1 H9"/><path class="lg-in" d="M-9 -1 V4"/><path class="lg-in" d="M9 -1 V4.2" marker-end="url(#g-arr)"/>', '-14 -5 28 15')}what it reads</span>
-        <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 7 H13"/><circle class="lg-c" cx="-9" cy="7" r="2.2"/><circle class="lg-c" cx="9" cy="7" r="2.2"/><path class="lg-out" d="M-9 -3 H9"/><path class="lg-in" d="M-9 -3 V4"/><path class="lg-out" d="M9 -3 V4.2" marker-end="url(#g-arr)"/>', '-14 -5 28 15')}who reads it</span>
-        <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 7 H13"/><circle class="lg-c" cx="-9" cy="7" r="2.2"/><circle class="lg-c" cx="9" cy="7" r="2.2"/><path class="lg-back" d="M9 -3 H-9"/><path class="lg-back" d="M9 -3 V4"/><path class="lg-back" d="M-9 -3 V4.2" marker-end="url(#g-arr)"/>', '-14 -5 28 15')}way back</span>
-        <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files (zoom in)</span>
+      <div class="g-legend">
+        <div class="lg-row" aria-hidden="true">
+          <span class="lg-future">${lgState('future')}Not started</span>
+          <span class="lg-next">${lgState('next')}Up next</span>
+          <span class="lg-partial">${lgState('partial', 1 / 3)}Partly done</span>
+          <span class="lg-done">${lgState('done')}Done</span>
+          <span class="lg-now">${lgState('current')}Working now</span>
+          <span class="lg-wait">${lgState('waiting')}Waiting for you</span>
+          <span class="lg-skip">${lgState('skipped')}Skipped</span>
+        </div>
+        <button type="button" class="lg-more-b" aria-expanded="false" aria-controls="g-lg-more" aria-label="More of the key: motion, relations, files" title="More of the key: motion, relations, files">?</button>
+        <div class="lg-more" id="g-lg-more" hidden>
+          <span class="lg-mo lg-mo-k">Motion</span>
+          <span class="lg-mo">${lgState('current', null, { R: 3 })}breathes · working</span>
+          <span class="lg-mo">${lgState('partial', 0.5, { alert: { kind: 'block', level: 0.75, live: true } })}trembles · needs attention</span>
+          <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
+          <span class="lg-mo">still · the rest</span>
+          <span class="lg-br"></span>
+          <span class="lg-mo lg-mo-k">Point at a step</span>
+          <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-in" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}what it reads <i>(arrow at the step)</i></span>
+          <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-out" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}who reads it <i>(arrow at the reader)</i></span>
+          <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-back" d="M6 -2 H-5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}way back</span>
+          <span class="lg-mo">${LEG('<circle class="lg-c" cx="0" cy="0" r="3"/><circle class="lg-ring" cx="0" cy="0" r="6.5"/>')}lit · related</span>
+          <span class="lg-br"></span>
+          <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files and folders (zoom in, or point at a step)</span>
+        </div>
       </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
         <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
@@ -975,6 +988,8 @@
       svg.style.setProperty('--ls', Math.min(LS_MAX, Math.max(1, 0.8 / view.k)).toFixed(3));
       svg.style.setProperty('--ps', Math.min(PS_MAX, Math.max(1, 0.85 / view.k)).toFixed(3));
       svg.style.setProperty('--hw', Math.min(0.75, Math.max(0.4, 0.62 * view.k)).toFixed(2));   // halo strands: finer when far away
+      if (relFor && zoomStep() !== relStep && G.byId.get(relFor)) highlight(relFor);
+      if (G && warmStep !== null && zoomStep() !== warmStep) warm();
       if (tipFor) placeTip(tipFor);
       if (popId) placePop();
       if (cellId) placeCell();
@@ -999,16 +1014,24 @@
       const t = { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
       if (animate) animateTo(t, 260); else { if (anim) { cancelAnimationFrame(anim); anim = null; } view = t; apply(); }
     }
-    const PADB = 62;           // the legend (states, then motions) and the zoom buttons sit at the bottom
+    const PADB = 62;           // the cell and the phase card keep clear of the bottom band (the legend, the zoom buttons)
+    // the fitted map keeps clear of the bottom band as it is drawn: the one-row key (its "?" opens over the map) and
+    // the zoom buttons — measured, so a key that wraps on a narrow pane is respected too
+    const LEGB = 6, CTLB = 6;  // their distances from the bottom edge (style.css)
+    function bandB() {
+      const l = host.querySelector('.g-legend'), c = host.querySelector('.g-ctrl');
+      return Math.max(l ? l.offsetHeight + LEGB : 0, c ? c.offsetHeight + CTLB : 0) + 4;
+    }
+    const PADT = 10, PADX = 18;  // the fit's air above the map and at its sides
     function fitK() {
       if (!G || !W || !H) return 1;
-      const b = G.bounds, pad = 18;
-      return Math.min(K_MAX, Math.min((visW() - pad * 2) / b.w, (H - pad * 2 - PADB) / b.h));
+      const b = G.bounds;
+      return Math.min(K_MAX, Math.min((visW() - PADX * 2) / b.w, (H - PADT - bandB()) / b.h));
     }
     function fitView() {
       if (!G) return view;
-      const b = G.bounds, k = fitK();
-      return { k, x: (visW() - b.w * k) / 2 - b.x * k, y: (H - PADB - b.h * k) / 2 - b.y * k };
+      const b = G.bounds, k = fitK(), hb = H - PADT - bandB();
+      return { k, x: (visW() - b.w * k) / 2 - b.x * k, y: PADT + (hb - b.h * k) / 2 - b.y * k };
     }
     function centreOn(n, k, dx = 30, dy = 30) {
       return { k, x: visW() / 2 - (n.x + dx) * k, y: (H - PADB) / 2 - (n.y + dy) * k };
@@ -1044,6 +1067,7 @@
     // ── render ──
     function render() {
       G = buildGraph(api.data());
+      relMemo = new Map(); strokeGrid = null; warmStep = null;
       gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
         return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.lines[0])}</tspan>${r.lines[1] ? `<tspan x="${r1(r.anchor === 'end' ? r.lx : r.lx + r.numW)}" dy="13">${esc(r.lines[1])}</tspan>` : ''}</text></g>`;
@@ -1068,6 +1092,7 @@
       } else if (hoverId) highlight(hoverId);
       if (popId) { if (!G.byId.get(popId)) closePop(); else gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('is-popped', el.dataset.id === popId)); }
       apply();
+      warm();
     }
     let selSid = null, hlOwner = null;
     function select(sid) {
@@ -1081,74 +1106,453 @@
     function showTrees() {
       const own = new Set([selSid, hlOwner].filter(Boolean));
       [...gN.querySelectorAll('.ga'), ...gE.querySelectorAll('.e-sat')].forEach((el) => el.classList.toggle('show', own.has(el.dataset.owner)));
+      // a file tree shown under the key: the key steps aside while it shows
+      const lg = host.querySelector('.g-legend');
+      if (lg) {
+        const lr = lg.getBoundingClientRect();
+        const under = own.size > 0 && [...gN.querySelectorAll('.ga.show')].some((el) => { const b = el.getBoundingClientRect(); return b.right > lr.left && b.left < lr.right && b.bottom > lr.top && b.top < lr.bottom; });
+        lg.classList.toggle('is-aside', under);
+      }
     }
 
     // ── neighbourhood highlight + tooltip ──
+    // pointing at a step: it, what it reads, who reads it and the ways back (a file: its step and the steps that read it)
+    function related(n) {
+      const r = new Map([[n.id, 'src']]);
+      const put = (q, role) => { if (q && !r.has(q.id)) r.set(q.id, role); };
+      if (n.kind === 'stage') {
+        n.ins.forEach((q) => put(q, 'in'));
+        n.outs.forEach((q) => put(q, 'out'));
+        n.backs.forEach((w) => { put(w.from, 'back'); put(w.to, 'back'); });
+      } else {
+        put(G.stageNode.get(n.owner), 'writer');
+        (n.readers || []).forEach((q) => put(q, 'out'));
+      }
+      return r;
+    }
     function highlight(id) {
       const nb0 = id && G && G.adj.get(id);
       const n = nb0 && G.byId.get(id);
       hlOwner = n ? (n.kind === 'stage' ? n.sid : n.owner) : null;
-      // the neighbourhood, plus the whole file tree of the step it belongs to
-      const nb = nb0 && new Set(nb0);
+      // pointing: the node, what it is related to and its own file tree (the rest dims); a cell: its neighbourhood
+      const rel = n && !svg.classList.contains('is-cellmode') ? related(n) : null;
+      const nb = n ? new Set(rel ? rel.keys() : nb0) : null;
       if (nb && hlOwner) { nb.add('s:' + hlOwner); G.nodes.forEach((m) => { if (m.owner === hlOwner) nb.add(m.id); }); }
       svg.classList.toggle('is-hl', !!nb);
-      gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', !!nb && nb.has(el.dataset.id)));
+      gN.querySelectorAll('.gn').forEach((el) => {
+        const k = el.dataset.id;
+        el.classList.toggle('on', !!nb && nb.has(k));
+        el.classList.toggle('rel', !!rel && k !== id && rel.has(k));
+        el.classList.toggle('rel-src', !!rel && k === id);
+      });
       gE.querySelectorAll('.ge').forEach((el) => {
         const a = el.dataset.a === id, b = el.dataset.b === id;
         el.classList.toggle('on', !!nb && (a || b || (!!hlOwner && el.dataset.owner === hlOwner)));
       });
-      gL.innerHTML = n && !svg.classList.contains('is-cellmode') ? railsSvg(n) : '';
+      gL.innerHTML = rel ? relSvg(n, rel) : '';
+      relFor = rel ? id : null; relStep = zoomStep();
       showTrees();
     }
-    /* The relation rail: what a step reads and who reads it, routed along an offset copy of the flow stroke on its
-     * exterior side — a parallel track, like an extrusion of the line — never a chord across the map. Lane 1
-     * (LANE[0] from the stroke) carries the inputs: solid ink, from each step it reads to the step pointed at, where
-     * a small arrowhead points into it. Lane 2 (LANE[1]) carries the consumers: dotted grey, from it to each step
-     * that reads it, an arrowhead into each reader. Lane 3 (LANE[2]) carries the ways back, dashed. Every step involved joins its lane by a short perpendicular
-     * tick (a small junction dot where it meets the rail). A file or folder: the same, from its step to its readers. */
-    function railsSvg(m) {
-      const K = G.K;
-      const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
-      if (!src) return '';
-      const ins = m.kind === 'stage' ? m.ins : [], outs = m.kind === 'stage' ? m.outs : (m.readers || []);
-      const backs = m.kind === 'stage' ? m.backs : [];
-      if (!ins.length && !outs.length && !backs.length) return '';
-      const edge = (q) => coreR(q.vis, q.R) + 2.5;
-      const P = (q) => `${r1(q.x)} ${r1(q.y)}`;
-      const tick = (q, d, cls, arrow) => `<path class="${cls}" d="M${P(K.off(q.s, d))} L${P(K.off(q.s, edge(q)))}"${arrow ? ' marker-end="url(#g-arr)"' : ''}/>`;
-      const dot = (q, d, cls) => { const p = K.off(q.s, d); return `<circle class="${cls}" cx="${r1(p.x)}" cy="${r1(p.y)}" r="1.7"/>`; };
-      const lane = (list, d, cls) => {
-        if (!list.length) return '';
-        const ss = list.map((q) => q.s).concat(src.s);
-        return `<path class="${cls}" d="${K.rail(Math.min(...ss), Math.max(...ss), d)}"/>`;
-      };
-      let o = lane(ins, LANE[0], 'rl rl-in') + lane(outs, LANE[1], 'rl rl-out');
-      ins.forEach((q) => { o += tick(q, LANE[0], 'rt rt-in') + dot(q, LANE[0], 'rj rj-in'); });
-      outs.forEach((q) => { o += tick(q, LANE[1], 'rt rt-out', true) + dot(q, LANE[1], 'rj rj-out'); });
-      // the ways back: lane 3, dashed, from the step that sends the work back to the step it returns to
-      backs.forEach((w) => {
-        o += `<path class="rl rl-back" d="${K.rail(w.to.s, w.from.s, LANE[2])}"/>`;
-        if (w.from !== src) o += tick(w.from, LANE[2], 'rt rt-back');
-        if (w.to !== src) o += tick(w.to, LANE[2], 'rt rt-back', true);
-        o += dot(w.from, LANE[2], 'rj rj-back') + dot(w.to, LANE[2], 'rj rj-back');
+    /* Relations, while a step (or a file) is pointed at — lift-off stubs and direct chords, never a copy of the
+     * stroke: every step involved lifts off the stroke by a short stub along its outward normal (the exterior side,
+     * the names' free band; turned to the other side only where a name sits there), ending in a small junction dot.
+     * One chord per relation joins two stub tips: straight, unless a straight line would pass within ~16 px of the
+     * stroke, a circle or a name — then one gentle quadratic arc, bulging away (outward when it is a toss-up); it is
+     * never routed along the stroke. Reads: solid ink, arrowhead at the pointed step's stub; read by: dotted grey,
+     * arrowhead at the reader's stub; ways back: dashed, arrowhead at the step it returns to. The related steps get
+     * a crisp ring (the pointed one the strongest) — the rings carry the meaning, the lines confirm it. */
+    /* scale-aware sizes (world px), by zoom step: the stub reaches about 29 px on screen (at least 30 world px, so
+     * it always clears the circle; never into a name — it is shortened, or turned, where one sits), the arrowheads
+     * and junction dots keep a readable size on screen too */
+    const zoomStep = () => Math.round(Math.log(view.k) * 8);
+    function relSizes() {
+      const k = Math.exp(zoomStep() / 8), cl = (v, a, b) => Math.max(a, Math.min(b, v));
+      return { stub: cl(26 / k, 30, 70), head: cl(5.2 / k, 4.5, 13), dot: cl(2 / k, 1.9, 4.6) };
+    }
+    let relMemo = new Map(), strokeGrid = null, relFor = null, relStep = null, OBS = [];
+    // the nearest stroke sample within r of (x, y) (its distance and the stroke's direction there), or null
+    function nearStroke(x, y, r) {
+      if (!strokeGrid) {
+        strokeGrid = new Map();
+        G.strokePts.forEach((p) => { const k = `${Math.floor(p.x / 24)},${Math.floor(p.y / 24)}`; if (!strokeGrid.has(k)) strokeGrid.set(k, []); strokeGrid.get(k).push(p); });
+      }
+      const gx = Math.floor(x / 24), gy = Math.floor(y / 24);
+      let best = null;
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+        const list = strokeGrid.get(`${gx + i},${gy + j}`);
+        if (list) for (const p of list) { const d2 = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); if (d2 < r * r && (!best || d2 < best.d2)) best = { d2, p }; }
+      }
+      return best ? { d: Math.sqrt(best.d2), th: best.p.th } : null;
+    }
+    const inBox = (x, y, b, m) => x > b.x0 - m && x < b.x1 + m && y > b.y0 - m && y < b.y1 + m;
+    const segDist = (x, y, a, b) => {
+      const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+      return Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
+    };
+    /* Stubs: every far relation lifts off each of its two steps by a stub. Its side: the exterior, unless the other
+     * step lies clearly behind the stroke (more than ~110° off the exterior normal) — then the side facing it, so a
+     * stub never points back across its own stroke. Its angle blends between straight out (perpendicular to the
+     * stroke) and towards the other step: straight out when the stretch of stroke between the two is inked (travelled)
+     * or long, or a straight path would pass close to the stroke; aimed at the other step only when that stretch is
+     * grey and short. The chord then leaves the stub in its own direction (no kink). Several stubs at one step fan
+     * out, in the order of where they lead, far enough apart that their tips stay ≥ 7 px apart on screen; when two lead
+     * the same way, the nearer relation takes the stub nearer the stroke (the inner arc), the farther one the stub
+     * nearer the normal (the outer arc), like an arc diagram. A stub's tip keeps the clearance from the stroke, and it
+     * never runs into a name or another circle (shortened first, then turned towards the normal). */
+    const MAXA = 1.2;
+    function fanOf(q, ends, Z, clr, memo) {
+      const key = q.id + ':' + ends.map((x) => x.other.id + (x.ch.side > 0 ? '+' : '-')).join(',');
+      if (memo && memo.has(key)) { memo.get(key).forEach((t, i) => { ends[i].tip = t; }); return; }
+      const ext = G.K.right(q.s), e = coreR(q.vis, q.R) + 2.5;
+      const SEP = Math.max(0.32, (10 / view.k) / Z.stub);
+      ends.forEach((x) => {
+        const p = x.other, dx = p.x - q.x, dy = p.y - q.y;
+        x.dist = Math.hypot(dx, dy);
+        const ang = (o) => Math.atan2(o[0] * dy - o[1] * dx, o[0] * dx + o[1] * dy);
+        x.side = x.ch.side;
+        // a step that lies clearly behind this side (more than ~120° off its normal) is reached from the other side:
+        // the line would otherwise loop back over its own circle
+        if (Math.abs(ang([ext[0] * x.side, ext[1] * x.side])) > 2.1) x.side = -x.side;
+        x.o = [ext[0] * x.side, ext[1] * x.side];
+        const aim = Math.max(-MAXA, Math.min(MAXA, ang(x.o)));
+        // how much it may aim at the other step
+        const s0 = Math.min(q.s, p.s), s1 = Math.max(q.s, p.s), span = s1 - s0 || 1;
+        x.span = span;
+        const inked = Math.max(0, Math.min(s1, G.trailEnd) - s0) / span;
+        let close = 0;
+        for (let i = 2; i <= 8; i++) { const f = i / 10; if (nearStroke(q.x + dx * f, q.y + dy * f, clr * 1.3)) { close = 1; break; } }
+        const w = Math.max(Math.min(1, inked / 0.3), Math.max(0, Math.min(1, (span - 140) / 220)), close);
+        const lim = Math.acos(Math.min(0.95, (clr + Z.dot) / Z.stub));
+        x.a = Math.max(-lim, Math.min(lim, aim * (1 - w)));
       });
-      // the step pointed at (or the file's own step): one tick out to the outermost lane it uses
-      const top = backs.length ? LANE[2] : outs.length ? LANE[1] : LANE[0];
-      o += tick(src, top, 'rt rt-src', ins.length > 0 || backs.some((w) => w.to === src));
-      if (ins.length) o += dot(src, LANE[0], 'rj rj-in');
-      if (outs.length) o += dot(src, LANE[1], 'rj rj-src');
-      return `<g class="rails${m.kind === 'stage' ? '' : ' is-file'}">${o}</g>`;
+      [1, -1].forEach((sd) => {
+        const raw = (x) => { const dx = x.other.x - q.x, dy = x.other.y - q.y; return Math.atan2(x.o[0] * dy - x.o[1] * dx, x.o[0] * dx + x.o[1] * dy); };
+        // in the order of where they lead; ties (straight out): the side they lead to, then nested — on each side the
+        // nearer relation (along the stroke) nearer that side, the farther one nearer the middle (the outer arc)
+        const L = ends.filter((x) => x.side === sd).sort((p, r) => {
+          const da = p.a - r.a;
+          if (Math.abs(da) > 0.02) return da;
+          const sp = Math.sign(raw(p)) || 1, sr = Math.sign(raw(r)) || 1;
+          if (sp !== sr) return sp - sr;
+          return sp > 0 ? r.span - p.span : p.span - r.span;
+        });
+        if (L.length > 1) {
+          // spread round their mean, keeping the order
+          const mean = L.reduce((t, x) => t + x.a, 0) / L.length;
+          const need = SEP * (L.length - 1);
+          const span = L[L.length - 1].a - L[0].a;
+          if (span < need) L.forEach((x, i) => { x.a = mean - need / 2 + SEP * i; });
+          else for (let i = 1; i < L.length; i++) L[i].a = Math.max(L[i].a, L[i - 1].a + SEP);
+          // a stub fanned far round runs close along the stroke: its tip keeps the clearance (L·cos a ≥ clr)
+          const UB = Math.min(MAXA + 0.3, Math.acos(Math.min(0.95, (clr + Z.dot) / Z.stub))), LB = -UB;
+          if (L[L.length - 1].a > UB) { const d = L[L.length - 1].a - UB; L.forEach((x) => { x.a -= d; }); }
+          if (L[0].a < LB) { const d = LB - L[0].a; L.forEach((x) => { x.a += d; }); }
+        }
+      });
+      // a stub (and its dot) never touches a name or another circle; its tip keeps the clearance from the stroke if it can
+      const reach = Z.stub + 20;
+      const obs = OBS.filter((Lb) => Lb.x0 < q.x + reach && Lb.x1 > q.x - reach && Lb.y0 < q.y + reach && Lb.y1 > q.y - reach);
+      const circ = G.stages.filter((w) => w !== q && Math.abs(w.x - q.x) < reach + 20 && Math.abs(w.y - q.y) < reach + 20);
+      const clear = (a, b, strict) => {
+        const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4);
+        for (let i = 1; i <= n; i++) {
+          const x = a.x + (b.x - a.x) * i / n, y = a.y + (b.y - a.y) * i / n;
+          if (obs.some((Lb) => inBox(x, y, Lb, 3 + (i === n ? Z.dot + 2 : 1)))) return false;
+        }
+        if (strict && nearStroke(b.x, b.y, Math.min(clr, Z.stub * 0.85))) return false;
+        return !circ.some((w) => Math.hypot(w.x - b.x, w.y - b.y) < coreR(w.vis, w.R) + 8);
+      };
+      const taken = [];
+      ends.forEach((x) => {
+        let S = null;
+        const rot = (a) => [x.o[0] * Math.cos(a) - x.o[1] * Math.sin(a), x.o[0] * Math.sin(a) + x.o[1] * Math.cos(a)];
+        const turns = [0, 0.12, -0.12, 0.24, -0.24, 0.38, -0.38, 0.55, -0.55, 0.75, -0.75].map((d) => x.a - Math.sign(x.a || 1) * d);
+        const free = (b) => taken.every((t) => Math.hypot(t.x - b.x, t.y - b.y) > 9 / view.k);
+        // the stub's own side first (keeping the clearance, then without it), the other side as a last resort
+        [[true, 1], [false, 1], [true, -1], [false, -1]].forEach(([strict, sg]) => turns.forEach((a) => {
+          if (S || Math.abs(a) > MAXA + 0.45) return;
+          const u0 = rot(a), u = [u0[0] * sg, u0[1] * sg], A = { x: q.x + u[0] * e, y: q.y + u[1] * e };
+          for (let l = Z.stub; l >= 26 && !S; l -= 5) { const b = { x: q.x + u[0] * l, y: q.y + u[1] * l }; if (free(b) && clear(A, b, strict)) S = { a: A, b, u }; }
+        }));
+        if (!S) { const u = rot(x.a); S = { a: { x: q.x + u[0] * e, y: q.y + u[1] * e }, b: { x: q.x + u[0] * 26, y: q.y + u[1] * 26 }, u, bad: 2 }; }
+        else if (nearStroke(S.b.x, S.b.y, Math.min(clr, Z.stub * 0.85))) S.bad = 1;
+        taken.push(S.b);
+        x.tip = S;
+      });
+      if (memo) memo.set(key, ends.map((x) => x.tip));
+    }
+    // the relations a hover shows: what it reads and the ways back, then who reads it (nearest first). A relation with
+    // the step right next to it along the stroke is not a line of its own: that stretch of the stroke is re-inked in
+    // the relation's style. At most REL_MAX other lines; the rest stay lit (rings) and are named in the tooltip.
+    const REL_MAX = 5;
+    function relLines(m) {
+      const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
+      const ins = m.kind === 'stage' ? m.ins : [], backs = m.kind === 'stage' ? m.backs : [];
+      const outs = (m.kind === 'stage' ? m.outs : (m.readers || [])).slice().sort((p, q) => Math.abs(p.s - src.s) - Math.abs(q.s - src.s));
+      const all = [...ins.map((q) => ({ a: q, b: src, cls: 'in' })), ...backs.map((w) => ({ a: w.from, b: w.to, cls: 'back' })), ...outs.map((q) => ({ a: src, b: q, cls: 'out' }))];
+      // a step that both reads from and feeds the same step: one line, an arrowhead at each end ("both ways")
+      const pair = (r) => [r.a.id, r.b.id].sort().join('|');
+      const merged = [];
+      all.forEach((r) => {
+        if (r.cls === 'in' || r.cls === 'out') {
+          const twin = merged.find((x) => (x.cls === 'in' || x.cls === 'out') && x.cls !== r.cls && pair(x) === pair(r));
+          if (twin) { twin.cls = 'both'; return; }
+        }
+        merged.push(Object.assign({}, r));
+      });
+      const near = [], far = [], used = new Set();
+      merged.forEach((r) => {
+        const key = [r.a.id, r.b.id].sort().join('|');
+        if (Math.abs(r.a.idx - r.b.idx) === 1 && !used.has(key)) { used.add(key); near.push(r); } else far.push(r);
+      });
+      const more = far.slice(REL_MAX).filter((r) => r.cls === 'out').map((r) => r.b);
+      return { src, near, far: far.slice(0, REL_MAX), more };
+    }
+    // segment intersection (proper): the sine of its angle, or 0
+    const segX = (p1, p2, p3, p4) => {
+      const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x);
+      if (!d) return 0;
+      const ua = ((p3.x - p1.x) * (p4.y - p3.y) - (p3.y - p1.y) * (p4.x - p3.x)) / d, ub = ((p3.x - p1.x) * (p2.y - p1.y) - (p3.y - p1.y) * (p2.x - p1.x)) / d;
+      if (ua <= 0 || ua >= 1 || ub <= 0 || ub >= 1) return 0;
+      return Math.abs(d) / ((Math.hypot(p2.x - p1.x, p2.y - p1.y) * Math.hypot(p4.x - p3.x, p4.y - p3.y)) || 1);
+    };
+    /* The chords of one hover, routed together: each is a cubic that leaves its stub tip in the stub's direction and
+     * arrives along the other stub (tangent-continuous at both ends). Its reach — how far the two controls go out along
+     * the stubs, i.e. how far it bows out — is chosen per chord, the shortest spans first and the longer ones around
+     * them, so they nest and bow to the same side, with more offset for a longer span. A reach is refused (very dear)
+     * when the chord comes closer than the clearance to the stroke (≈ 12 px on screen) anywhere along it, and dear when
+     * it runs closer than ≈ 6 px alongside another chord, crosses one (crossings that cannot be avoided are kept few and
+     * steep), passes a circle or a name, or leaves the map; two more passes let every chord re-choose. */
+    const REACH = [0.12, 0.26, 0.42, 0.62, 0.9];
+    function routeAll(chs, Z, clr, memo) {
+      const bb = G.bounds, segs = chs.flatMap((c) => [c.SA, c.SB]);
+      const sep = 8 / view.k;
+      chs.forEach((ch) => {
+        const A = ch.SA.b, B = ch.SB.b, ua = ch.SA.u, ub = ch.SB.u;
+        const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+        ch.len = len;
+        ch.span = Math.abs(ch.a.s - ch.b.s);
+        // how far a control may go out along its stub: far when the stub points at the other end, short when it points
+        // aside (the chord then turns towards the other end right after the stub — a bridge, never a balloon)
+        const dx = (B.x - A.x) / len, dy = (B.y - A.y) / len;
+        const g = (d) => (d >= 0 ? 0.6 + 0.4 * d : Math.max(0.12, 0.6 + 0.95 * d));
+        const al = g(ua[0] * dx + ua[1] * dy), bl = g(-(ub[0] * dx + ub[1] * dy));
+        const ck = `${r1(A.x)},${r1(A.y)},${r1(B.x)},${r1(B.y)},${r1(ua[0] * 100)},${r1(ua[1] * 100)},${r1(ub[0] * 100)},${r1(ub[1] * 100)}`;
+        if (memo && memo.has(ck)) { ch.cands = memo.get(ck); return; }
+        ch.cands = REACH.flatMap((fa) => REACH.map((fb) => [fa, fb])).map(([fa, fb]) => {
+          const f = (fa + fb) / 2, la = fa * len * al + 4, lb = fb * len * bl + 4;
+          const c1 = { x: A.x + ua[0] * la, y: A.y + ua[1] * la }, c2 = { x: B.x + ub[0] * lb, y: B.y + ub[1] * lb };
+          const n = Math.max(12, Math.ceil(len * (1 + f) / 8)), seg = len * (1 + f * 0.8) / n;
+          const pts = [];
+          const hx0 = Math.min(A.x, B.x, c1.x, c2.x) - 30, hx1 = Math.max(A.x, B.x, c1.x, c2.x) + 30, hy0 = Math.min(A.y, B.y, c1.y, c2.y) - 30, hy1 = Math.max(A.y, B.y, c1.y, c2.y) + 30;
+          const stg = G.stages.filter((q) => q.x > hx0 && q.x < hx1 && q.y > hy0 && q.y < hy1);
+          const obs = OBS.filter((Lb) => Lb.x0 < hx1 && Lb.x1 > hx0 && Lb.y0 < hy1 && Lb.y1 > hy0);
+          const sg = segs.filter((S) => S !== ch.SA && S !== ch.SB && Math.min(S.a.x, S.b.x) < hx1 && Math.max(S.a.x, S.b.x) > hx0 && Math.min(S.a.y, S.b.y) < hy1 && Math.max(S.a.y, S.b.y) > hy0);
+          let c = f * len * 0.02 + Math.abs(fa - fb) * len * 0.01, tight = 0;
+          for (let i = 0; i <= n; i++) {
+            const t = i / n, v = 1 - t;
+            const x = v * v * v * A.x + 3 * v * v * t * c1.x + 3 * v * t * t * c2.x + t * t * t * B.x;
+            const y = v * v * v * A.y + 3 * v * v * t * c1.y + 3 * v * t * t * c2.y + t * t * t * B.y;
+            pts.push({ x, y });
+            const ns = nearStroke(x, y, clr);
+            if (ns) {
+              const tx = 3 * v * v * (c1.x - A.x) + 6 * v * t * (c2.x - c1.x) + 3 * t * t * (B.x - c2.x), ty = 3 * v * v * (c1.y - A.y) + 6 * v * t * (c2.y - c1.y) + 3 * t * t * (B.y - c2.y);
+              const cos = Math.abs(tx * Math.cos(ns.th) + ty * Math.sin(ns.th)) / (Math.hypot(tx, ty) || 1);
+              c += seg * (5 + 40 * cos * cos);
+              if (ns.d < seg * 0.6 + 1 && cos > 0.78) c += 500;   // crossing it, but at a shallow angle
+              tight = Math.max(tight, cos);
+            }
+            if (!i || i === n) continue;
+            for (const q of stg) { const r = coreR(q.vis, q.R) + 9; if (Math.abs(q.x - x) < r && Math.abs(q.y - y) < r && Math.hypot(q.x - x, q.y - y) < r) c += 400; }
+            for (const Lb of obs) if (inBox(x, y, Lb, 6)) { c += seg * 0.7; break; }
+            if (x < bb.x || x > bb.x + bb.w || y < bb.y || y > bb.y + bb.h) c += seg * 3;
+            for (const S of sg) if (segDist(x, y, S.a, S.b) < sep * 0.8) { c += seg * 1.5; break; }
+          }
+          if (tight > 0.5) c += 400 * tight;   // somewhere it runs along the stroke
+          const box = pts.reduce((o, p) => ({ x0: Math.min(o.x0, p.x), y0: Math.min(o.y0, p.y), x1: Math.max(o.x1, p.x), y1: Math.max(o.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+          const step = Math.max(1, Math.round(15 / seg));
+          const co = pts.filter((p, i) => i % step === 0 || i === pts.length - 1);
+          return { c1, c2, pts: co, c, box, seg: seg * step, vs: new Map() };
+        });
+        if (memo) memo.set(ck, ch.cands);
+      });
+      const against0 = (p, q) => {
+        if (p.box.x0 > q.box.x1 + sep || q.box.x0 > p.box.x1 + sep || p.box.y0 > q.box.y1 + sep || q.box.y0 > p.box.y1 + sep) return 0;
+        let c = 0;
+        const X = [];
+        for (let i = 1; i < p.pts.length; i++) {
+          const a0 = p.pts[i - 1], a1 = p.pts[i];
+          if (Math.max(a0.x, a1.x) < q.box.x0 || Math.min(a0.x, a1.x) > q.box.x1 || Math.max(a0.y, a1.y) < q.box.y0 || Math.min(a0.y, a1.y) > q.box.y1) continue;
+          for (let j = 1; j < q.pts.length; j++) {
+          const sn = segX(a0, a1, q.pts[j - 1], q.pts[j]);
+          if (sn) { c += 300 + 300 * (1 - sn); X.push(p.pts[i]); }
+          }
+        }
+        // running alongside: closer than sep, away from their ends and from a crossing
+        const P = p.pts, Q = q.pts, ends = [P[0], P[P.length - 1], Q[0], Q[Q.length - 1]];
+        const qb = q.box;
+        for (let i = 1; i < P.length - 1; i++) {
+          const a = P[i];
+          if (a.x < qb.x0 - sep || a.x > qb.x1 + sep || a.y < qb.y0 - sep || a.y > qb.y1 + sep) continue;
+          if (ends.some((e) => Math.hypot(a.x - e.x, a.y - e.y) < sep * 1.6) || X.some((e) => Math.hypot(a.x - e.x, a.y - e.y) < sep * 2)) continue;
+          for (let j = 1; j < Q.length; j++) if (segDist(a.x, a.y, Q[j - 1], Q[j]) < sep) { c += 260 + p.seg * 12; break; }
+        }
+        return c;
+      };
+      const against = (p, q) => { if (!p.vs.has(q)) p.vs.set(q, against0(p, q)); return p.vs.get(q); };
+      const order = chs.slice().sort((p, q) => p.span - q.span || p.len - q.len);
+      const pick = (ch, others) => {
+        let best = null;
+        ch.cands.forEach((cd) => { let c = cd.c; others.forEach((o) => { if (o !== ch && o.pick) c += against(cd, o.pick); }); if (!best || c < best.c) best = { c, cd }; });
+        ch.pick = best.cd;
+      };
+      order.forEach((ch, i) => pick(ch, order.slice(0, i)));
+      for (let pass = 0; pass < 2; pass++) order.forEach((ch) => pick(ch, order));
+      let total = 0;
+      order.forEach((ch, i) => { total += ch.pick.c; for (let j = i + 1; j < order.length; j++) total += against(ch.pick, order[j].pick); });
+      return total;
+    }
+    const headSvg = (s1, ux, uy, h, cls) => {
+      const ca = Math.cos(0.49), sa = Math.sin(0.49);
+      const w1 = { x: s1.x - h * (ux * ca - uy * sa), y: s1.y - h * (uy * ca + ux * sa) }, w2 = { x: s1.x - h * (ux * ca + uy * sa), y: s1.y - h * (uy * ca - ux * sa) };
+      return `<path class="rh rh-${cls}" d="M${r1(w1.x)} ${r1(w1.y)} L${r1(s1.x)} ${r1(s1.y)} L${r1(w2.x)} ${r1(w2.y)}"/>`;
+    };
+    // one chord: starts just past the junction dot, ends a little short of the other one (the arrowhead lands on it)
+    function chordSvg(ch, Z) {
+      const A = ch.SA.b, B = ch.SB.b, { c1, c2 } = ch.pick, ua = ch.SA.u, ub = ch.SB.u;
+      const s0 = { x: A.x + ua[0] * (Z.dot + 0.4), y: A.y + ua[1] * (Z.dot + 0.4) };
+      const s1 = { x: B.x + ub[0] * (Z.dot + 0.8), y: B.y + ub[1] * (Z.dot + 0.8) };
+      const d = `M${r1(s0.x)} ${r1(s0.y)} C${r1(c1.x)} ${r1(c1.y)} ${r1(c2.x)} ${r1(c2.y)} ${r1(s1.x)} ${r1(s1.y)}`;
+      return `<path class="rc rc-${ch.cls}" d="${d}"/>` + headSvg(s1, -ub[0], -ub[1], Z.head, ch.cls) + (ch.cls === 'both' ? headSvg(s0, -ua[0], -ua[1], Z.head, ch.cls) : '');
+    }
+    // a near relation: the stretch of the stroke between the two steps, re-inked in the relation's style, with its arrowhead
+    function stretchSvg(r, Z) {
+      const K = G.K, fwd = r.b.s > r.a.s;
+      const ta = coreR(r.a.vis, r.a.R) + 3, tb = coreR(r.b.vis, r.b.R) + 3;
+      const s0 = fwd ? r.a.s + ta : r.a.s - ta, s1 = fwd ? r.b.s - tb : r.b.s + tb;
+      if (fwd ? s1 <= s0 : s1 >= s0) return '';
+      const p = K.at(s1), th = p.th + (fwd ? 0 : Math.PI), p0 = K.at(s0), th0 = p0.th + (fwd ? Math.PI : 0);
+      return `<path class="rf rf-${r.cls}" d="${K.d(Math.min(s0, s1), Math.max(s0, s1))}"/>` + headSvg(p, Math.cos(th), Math.sin(th), Z.head, r.cls)
+        + (r.cls === 'both' ? headSvg(p0, Math.cos(th0), Math.sin(th0), Z.head, r.cls) : '');
+    }
+    // routing is done ahead, a little at a time while the page is idle, so pointing feels instant
+    let warmTimer = null, warmStep = null;
+    function warm() {
+      clearTimeout(warmTimer);
+      if (!G) return;
+      warmStep = zoomStep();
+      const list = G.nodes.filter((n) => n.kind === 'stage' || (n.readers && n.readers.length));
+      let i = 0;
+      const step = () => {
+        if (zoomStep() !== warmStep) return;
+        const t0 = performance.now();
+        while (i < list.length && performance.now() - t0 < 10) { const n = list[i++]; relSvg(n, related(n)); }
+        if (i < list.length) warmTimer = setTimeout(step, 40);
+      };
+      warmTimer = setTimeout(step, 600);
+    }
+    function relSvg(m, rel) {
+      const memo = m.id + '@' + zoomStep(), Z = relSizes();
+      if (relMemo.has(memo)) return relMemo.get(memo);
+      const P = (p) => `${r1(p.x)} ${r1(p.y)}`;
+      // the rings: every related step (the pointed one the strongest; a file: a ring round its dot)
+      let o = '';
+      rel.forEach((role, id) => {
+        const q = G.byId.get(id);
+        if (!q) return;
+        const r = q.kind === 'stage' ? coreR(q.vis, q.R) + (role === 'src' ? 6 : 5.2) : (q.pk === 'piece' ? 8.6 : 6.4);
+        o += `<circle class="rr${role === 'src' ? ' rr-src' : ''}" cx="${r1(q.x)}" cy="${r1(q.y)}" r="${r1(r)}"/>`;
+      });
+      const { src, near, far } = relLines(m);
+      let relSides = `along the stroke ${near.length}`;
+      const clr = 13.5 / view.k;        // a chord keeps ≥ 12 px from the stroke on screen (with a little margin)
+      const own = m.kind === 'stage' ? m.sid : m.owner;
+      OBS = G.labs.concat(G.tlabs.filter((b) => b.owner === own));
+      if (src) {
+        o += near.map((r) => stretchSvg(r, Z)).join('');
+        if (far.length) {
+          // a line keeps to one side of the stroke at both its ends (a bridge, never an S across it): first the
+          // exterior, unless the other side faces the two steps clearly better; then each line in turn tries the other
+          // side, and keeps it when the whole picture gets cheaper (fewer crossings, more clearance)
+          const pref = far.map((r) => {
+            const face = (sg) => [[r.a, r.b], [r.b, r.a]].reduce((t, [q, p]) => {
+              const oo = G.K.right(q.s), dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1;
+              return t + sg * (oo[0] * dx + oo[1] * dy) / l;
+            }, 0);
+            return face(-1) > face(1) + 0.5 ? -1 : 1;
+          });
+          const fanMemo = new Map(), candMemo = new Map();
+          const run = (sides) => {
+            const chs = far.map((r, i) => ({ cls: r.cls, a: r.a, b: r.b, side: sides[i] }));
+            const ends = new Map();
+            const end = (q, other, ch, k) => { if (!ends.has(q)) ends.set(q, []); ends.get(q).push({ ch, k, other }); };
+            chs.forEach((ch) => { end(ch.a, ch.b, ch, 'SA'); end(ch.b, ch.a, ch, 'SB'); });
+            let bad = 0;
+            ends.forEach((list, q) => { fanOf(q, list, Z, clr, fanMemo); list.forEach((x) => { x.ch[x.k] = x.tip; bad += x.tip.bad || 0; }); });
+            // more than three curves on one side crowd it: the others are better off across
+            const nExt = sides.filter((sd) => sd > 0).length, nInt = sides.length - nExt;
+            const crowd = (Math.max(0, nExt - 3) + Math.max(0, nInt - 3)) * 90;
+            const cost = routeAll(chs, Z, clr, candMemo) + bad * 250 + crowd + sides.reduce((t, sd, i) => t + (sd !== pref[i] ? 30 : 0), 0);
+            return { chs, ends, cost };
+          };
+          // the starting layouts: each line on its preferred side; or one relation type per side (what it reads on one,
+          // who reads it on the other) — the cheapest is then improved line by line
+          const typed = (sIn) => far.map((r) => (r.cls === 'out' ? -sIn : sIn));
+          let sides = pref.slice(), best = run(sides);
+          if (far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
+          for (let i = 0; i < far.length; i++) {
+            const t = sides.slice(); t[i] = -t[i];
+            const r = run(t);
+            if (r.cost < best.cost) { best = r; sides = t; }
+          }
+          const { chs } = best;
+          relSides = `exterior ${sides.filter((sd) => sd > 0).length} · interior ${sides.filter((sd) => sd < 0).length} · along the stroke ${near.length}`;
+          let st = '', dots = '';
+          best.ends.forEach((list, q) => {
+            const role = q === src ? 'src' : rel.get(q.id) || 'out';
+            list.forEach((x) => {
+              st += `<path class="rs rs-${role}" d="M${P(x.tip.a)} L${P(x.tip.b)}"/>`;
+              dots += `<circle class="rj rj-${role}" cx="${r1(x.tip.b.x)}" cy="${r1(x.tip.b.y)}" r="${r1(Z.dot)}"/>`;
+            });
+          });
+          o += st + chs.map((ch) => chordSvg(ch, Z)).join('') + dots;
+        }
+      }
+      const out = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="${relSides}">${o}</g>`;
+      relMemo.set(memo, out);
+      return out;
     }
     let tipFor = null, tipTimer = null;
+    /* The tooltip is a slim chip — name · state on one line, the relations as counts on a second ("Reads 3 · Feeds 5",
+     * each with a tiny sample of its line) — in a corner of the map (top left first), never over what the pointing
+     * lights up; the details are a click away (the cell). */
+    function chipHtml(n) {
+      const t = document.createElement('div');
+      t.innerHTML = api.tipHtml(n);
+      const name = n.kind === 'stage' ? n.stage.title : ((t.querySelector('strong') || {}).textContent || n.label || '');
+      const state = n.kind === 'stage' ? api.statusText(n) : ((t.querySelector('.g-tip-st') || {}).textContent || '');
+      const rel = [];
+      // a step with many relations draws the nearest few as lines (relLines); the others are named here
+      const more = n.kind === 'stage' || (n.readers && n.readers.length) ? relLines(n).more : [];
+      if (n.kind === 'stage') {
+        if (n.ins.length) rel.push(['in', `Reads ${n.ins.length}`]);
+        if (n.outs.length) rel.push(['out', `Feeds ${n.outs.length}`]);
+        if (n.backs.length) rel.push(['back', n.backs.length > 1 ? `${n.backs.length} ways back` : 'Way back']);
+      } else if (n.readers && n.readers.length) rel.push(['out', `Read by ${n.readers.length}`]);
+      const extra = [n.alert ? [`tc-alert tk-${n.alert.kind}`, n.alert.text] : null, n.gate ? [`tc-you dm-${n.gate}`, `You decide here · ${GATE_TXT[n.gate] || n.gate}`] : null,
+        n.parallel ? ['', 'Helpers in parallel'] : null].filter(Boolean);
+      const two = [...rel.map(([k, v]) => `<span class="tc-r tc-${k}"><i aria-hidden="true"></i>${esc(v)}</span>`), ...extra.map(([k, v]) => `<span class="tc-x ${esc(k)}">${esc(v)}</span>`)];
+      return `<span class="tc-1"><strong>${esc(name)}</strong>${state ? `<span class="tc-st st-${esc(n.vis || '')}">${esc(state)}</span>` : ''}</span>`
+        + (two.length ? `<span class="tc-2">${two.join('<span class="tc-sep" aria-hidden="true">·</span>')}</span>` : '')
+        + (more.length ? `<span class="tc-3">Not drawn, lit: ${esc(names(more.map((q) => q.stage.title), 3))}</span>` : '');
+    }
     function showTip(id, delay = 90) {
       clearTimeout(tipTimer);
       tipTimer = setTimeout(() => {
         const n = G && G.byId.get(id);
         if (!n || popId === id) return;
-        tip.innerHTML = api.tipHtml(n) + (n.gate ? `<span class='g-tip-st g-tip-you dm-${esc(n.gate)}'>You decide here · ${esc(GATE_TXT[n.gate] || n.gate)}</span>` : '')
-          + (n.alert ? `<span class='g-tip-st g-tip-alert tk-${esc(n.alert.kind)}'>${esc(n.alert.text)}</span>` : '')
-          + (n.parallel ? `<span class='g-tip-st'>Helpers working here in parallel</span>` : '')
-          + relParts(n).map(([k, v]) => `<span class='g-tip-rel g-tip-${k === 'Reads' ? 'in' : /^Back/.test(k) ? 'back' : 'out'}'><b>${esc(k)}</b> ${esc(v)}</span>`).join('');
+        tip.innerHTML = chipHtml(n);
         tip.hidden = false;
         tipFor = id;
         placeTip(id);
@@ -1166,22 +1570,38 @@
       x = Math.max(8, Math.min(x, visW() - w - 8));
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     }
-    // the tooltip goes where it hides least of what the pointing shows: of the candidate places round the node, the one
-    // covering the fewest highlighted steps and rail junctions (never the node itself)
+    // what the chip must never cover (host px): the lit rings and names, and points along every stub and chord
+    function litShapes() {
+      const hr = host.getBoundingClientRect();
+      const rect = (b) => ({ x0: b.left - hr.left, y0: b.top - hr.top, x1: b.right - hr.left, y1: b.bottom - hr.top });
+      const boxes = [...gL.querySelectorAll('.rr'), ...gN.querySelectorAll('.gs.rel .sl, .gs.rel-src .sl, .gs.rel .core, .gs.rel-src .core, .ga.rel-src .dot, .ga.rel-src .alabel')]
+        .map((el) => rect(el.getBoundingClientRect()));
+      const pts = [];
+      gL.querySelectorAll('.rs, .rc').forEach((el) => {
+        const m = el.getScreenCTM(), L = el.getTotalLength();
+        if (!m) return;
+        for (let s = 0; s <= L; s += Math.max(2, L / 40)) { const q = el.getPointAtLength(s); pts.push({ x: m.a * q.x + m.c * q.y + m.e - hr.left, y: m.b * q.x + m.d * q.y + m.f - hr.top }); }
+      });
+      return { boxes, pts };
+    }
     function placeTip(id) {
       const n = G.byId.get(id);
       if (!n || tip.hidden) return;
-      const p = screenOf(n), w = tip.offsetWidth, h = tip.offsetHeight, r = (n.R || 8) * view.k;
-      const hr = host.getBoundingClientRect();
-      const keep = [...gN.querySelectorAll('.gn.on .core, .gn.on .dot'), ...gL.querySelectorAll('.rj')].map((el) => { const b = el.getBoundingClientRect(); return { x: (b.left + b.right) / 2 - hr.left, y: (b.top + b.bottom) / 2 - hr.top }; });
-      const cands = [[p.x - 18, p.y - r - h - 12], [p.x - 18, p.y + r + 14], [p.x + r + 16, p.y - h / 2], [p.x - r - 16 - w, p.y - h / 2],
-        [p.x - w + 18, p.y - r - h - 12], [p.x - w + 18, p.y + r + 14]];
+      const p = screenOf(n), w = tip.offsetWidth, h = tip.offsetHeight, r = (n.R || 6) * view.k;
+      const { boxes, pts } = litShapes();
+      const lg = host.querySelector('.g-legend').getBoundingClientRect(), hr = host.getBoundingClientRect();
+      const floor = Math.min(H, lg.top - hr.top) - 6;
+      // the corners first (top left, bottom left above the key, top right), then beside the node
+      const cands = [[10, 8], [10, floor - h], [visW() - w - 10, 8], [visW() - w - 10, floor - h - 44],
+        [p.x - 18, p.y - r - h - 14], [p.x - 18, p.y + r + 16], [p.x + r + 18, p.y - h / 2], [p.x - r - 18 - w, p.y - h / 2]];
       let best = null;
       cands.forEach(([x, y], i) => {
-        x = Math.max(8, Math.min(x, visW() - w - 8)); y = Math.max(6, Math.min(y, H - h - 6));
+        x = Math.max(8, Math.min(x, visW() - w - 8)); y = Math.max(6, Math.min(y, floor - h));
+        const b = { x0: x - 4, y0: y - 4, x1: x + w + 4, y1: y + h + 4 };
         let c = i * 0.5;
-        if (p.x > x - r - 4 && p.x < x + w + r + 4 && p.y > y - r - 4 && p.y < y + h + r + 4) c += 1000;
-        keep.forEach((q) => { if (q.x > x - 4 && q.x < x + w + 4 && q.y > y - 4 && q.y < y + h + 4) c += 10; });
+        if (p.x > b.x0 - r && p.x < b.x1 + r && p.y > b.y0 - r && p.y < b.y1 + r) c += 1000;
+        boxes.forEach((q) => { if (q.x1 > b.x0 && q.x0 < b.x1 && q.y1 > b.y0 && q.y0 < b.y1) c += 40; });
+        pts.forEach((q) => { if (q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1) c += 4; });
         if (!best || c < best.c) best = { c, x, y };
       });
       tip.style.transform = `translate(${Math.round(best.x)}px, ${Math.round(best.y)}px)`;
@@ -1367,6 +1787,12 @@
       else if (b.dataset.z === 'fit') animateTo(fitView());
       else if (b.dataset.z === 'now') { const n = nowNode(); if (n) animateTo(contain(centreOn(n, Math.max(view.k, 1)))); }
     });
+    // the key: one row of states; "?" opens the rest of it (motion, relations, files) over the map
+    const lgB = host.querySelector('.lg-more-b'), lgM = host.querySelector('.lg-more');
+    const lgOpen = (open) => { lgM.hidden = !open; lgB.setAttribute('aria-expanded', String(open)); };
+    lgB.addEventListener('click', () => lgOpen(lgM.hidden));
+    document.addEventListener('pointerdown', (e) => { if (!lgM.hidden && !(e.target.closest && e.target.closest('.g-legend'))) lgOpen(false); });
+    host.querySelector('.g-legend').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lgM.hidden) { e.stopPropagation(); lgOpen(false); lgB.focus(); } });
     pop.addEventListener('click', (e) => {
       const b = e.target.closest('[data-pa]');
       if (!b) return;

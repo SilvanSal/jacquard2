@@ -48,9 +48,10 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   done" sits inside it), the last phase from the top of the belly into the curl, the iteration loop at the curl's end
   ("↺ then the next change"). The stroke is light grey ahead and ink where the project has been.
 - **Steps are circles on the stroke** (a little larger when the step weighs more: outputs, helpers, decisions), each
-  name beside its circle. The relation rail (below) runs on the stroke's exterior side, so the names take the other
-  side: above the hill, above the descent, outside the curl — and, in the belly, which is too narrow inside, outside
-  the loop beyond the rail's lanes. Phase names (spaced capitals, one or two lines) sit beside their own stretch,
+  name beside its circle. The names keep a free band on the stroke's exterior side (where the relation stubs lift
+  off, below), so they take the other side: above the hill, above the descent, outside the curl — and, in the belly,
+  which is too narrow inside, outside the loop beyond that band. Every name (step, phase, file, note) has a thin white
+  halo (`paint-order: stroke`), so a line that crosses it never cuts a word. Phase names (spaced capitals, one or two lines) sit beside their own stretch,
   always nearer their own steps than any other phase's.
 - **The halo says where a step stands — every state its own form**, so they read apart at a glance at the fitted
   view and zoomed in, by several channels at once (size, colour, shape, density, motion). Only "working now" (the
@@ -90,30 +91,59 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   filters per frame. The map is redrawn at most every 10 minutes while nothing changes, so a long wait trembles
   harder as it goes on. With "reduce motion" nothing moves: "now" keeps its accent halo and still double orbit,
   "waiting" its warm halo and three still rings, a trembling step a still jagged edge, the orbit a still ring.
-- **The legend** teaches every state with a tiny live example of the same drawing, in plain words (Not started · Up
-  next · Partly done · Done · Working now · Waiting for you · Skipped), below it the motions, and what pointing at a
-  step shows (what it reads · who reads it · way back), each as a tiny rail with its ticks.
+- **The legend** is one compact row: every state with a tiny live example of the same drawing, in plain words (Not
+  started · Up next · Partly done · Done · Working now · Waiting for you · Skipped), and a small **?** that opens the
+  rest of the key over the map: the motions, what pointing at a step shows (what it reads · who reads it · way back ·
+  lit = related, each as a tiny pair of stubs and a chord) and the file trees. Esc or a click elsewhere closes it.
+  When a file tree shown on hover would sit under the key, the key steps aside while it shows.
 - **Your decisions** are a tiny dot at a circle's upper right (filled = answered, warm = waiting, open = coming up);
   the tooltip says so and the step's panel has the details.
-- **Relations run on a rail — an offset copy of the stroke, like an extrusion of it.** Pointing at (or focusing) a
-  step draws what it reads and who reads it (`uses` in `stages.json`) along parallel tracks on the stroke's exterior
-  side (right of travel: outside the belly loop all the way, so a track never crosses the stroke), never as chords
-  across the map. The track is the stroke sampled every 7 px and offset along its normal (the tangent smoothed over
-  ±12 px, so it is calm), drawn as a smooth path between the two arc lengths. Three lanes: **lane 1** (18 px out) —
-  what it reads, solid ink, from each input to the step, a small arrowhead pointing into it; **lane 2** (26 px) — who
-  reads it, dotted grey, an arrowhead into each reader; **lane 3** (34 px) — the ways back ("if a reviewer blocks"),
-  dashed, from the step that may send the work back to the step it returns to. Every step involved joins its lane by
-  a short perpendicular tick, with a small junction dot where the tick meets the rail. Pointing at a file or folder
-  does the same from its step to the steps that read it. Everything else steps back slightly; the tooltip says it in
-  words ("Reads … · Feeds … · Back to … if …") and places itself where it hides the fewest highlighted steps and rail
-  junctions.
+- **Relations: lit steps, lift-off stubs and direct chords — never a copy of the stroke.** Pointing at (or
+  focusing) a step lights up what it is related to (`uses` in `stages.json`): what it reads, who reads what it makes,
+  and the ways back ("if a reviewer blocks"). **The lit steps carry most of the meaning**: each gets a crisp ink ring
+  (the pointed one the strongest) and its name turns semibold full ink; every other step and name steps back (≈ 0.3;
+  names by colour, so their white halo stays whole). The lines only confirm it:
+  - **A neighbour along the stroke** (the step right before or after) gets no line of its own: that stretch of the
+    stroke is re-inked in the relation's style, with its arrowhead.
+  - **Every other relation** lifts off both its steps by a short **stub** (≈ 26 px on screen, longer world length
+    when zoomed out, never into a name or another circle) ending in a small junction dot, and one **chord** joins the
+    two stub tips. A stub leaves **perpendicular** to the stroke where the stretch of stroke between the two steps is
+    inked (travelled) or long, or where a straight path would pass close to the stroke; only where that stretch is grey
+    and short does it aim at the other step (blended in between). Several stubs at one step **fan out** (tips ≥ 10 px
+    apart), in the order of where they lead; the chord leaves its stub in the stub's own direction and arrives along
+    the other stub (a cubic, tangent-continuous — no kink). A line keeps to **one side** of the stroke at both ends
+    (a bridge, never an S across it): the exterior first; when one side gets crowded (more than three curves), or the
+    other side faces the two steps better, lines move across — the layout tries each line on either side, and one
+    relation type per side (what it reads on one, who reads it on the other), and keeps the cheapest by measurement.
+    The chords are routed together like an arc diagram: the shortest spans first, longer ones bowing further out
+    around them (nested, same-direction bulge per side); a layout is dear when a chord comes within ≈ 12 px of the
+    stroke anywhere, runs within ≈ 6 px of another chord, crosses one (unavoidable crossings are kept few and steep),
+    passes a circle or a name, or leaves the map.
+  - **Styles**: reads — solid ink, arrowhead at the pointed step's stub; read by — dotted grey, arrowhead at the
+    reader's stub; both ways (it reads from and feeds the same step) — one solid line with an arrowhead at each end;
+    way back — dashed, arrowhead at the step it returns to. Thin and calm (non-scaling hairlines; arrowheads and dots
+    keep their size on screen at any zoom).
+  - **At most five lines** per hover (what it reads and the ways back first, then its readers, nearest first); the
+    rest stay lit (rings) and the tooltip names them ("Not drawn, lit: …").
+  - Pointing at a **file or folder** does the same from its step (the writer) to the steps that read it.
+
+  The routes are computed ahead, a little at a time while the page is idle (per zoom step), so pointing is instant;
+  a cold route takes ≈ 0.1–0.35 s. **The tooltip is a slim chip** in a fixed corner of the map (top left first; else
+  bottom left above the key, top right, or beside the node): the name · state on one line, the relations as counts on
+  a second ("— Reads 2 · ···· Feeds 7 · - - 2 ways back · You decide here · answered", each with a tiny sample of its
+  line), and "Not drawn, lit: …" when lines were capped. It is placed by a bounding-box check so it never covers a lit
+  step, its name, a stub or a chord; the details are a click away (the cell). The screen-reader label still says it in
+  full ("Reads … · Feeds … · Back to … if …").
 - **Files and folders** (level of detail) are small dots in a straight-lined tree under their step — solid = exists,
   dashed ring = not made yet; a piece folder has a thin progress ring. They show when zoomed in, or while their step
   is pointed at, focused or open in the panel; otherwise the map is only circles, halos, lines and names.
 - **Moving around** — wheel / pinch zooms at the pointer, drag pans, double-click zooms in; buttons − + (now) Fit;
   keys `+` `−` `0` and the arrows; Tab walks the steps in reading order (a focused step opens its files to Tab into),
-  Enter opens. Hovering or focusing a node keeps its neighbourhood and dims the rest, with a short tooltip. The first
-  view is the whole map, fitted again if it changes size before you touch it (the face loading); only on small panes (narrower than about 620 px) does it then drift towards where the project is now.
+  Enter opens. Hovering or focusing a node lights up what it is related to and dims the rest, with the slim tooltip chip.
+  The fitted view frames the stroke with its names and notes with little air above and below (8 world px), and keeps
+  clear of a measured bottom band (the one-row key and the slimmer zoom buttons share it); in graph mode the header is
+  a little tighter too — so the map fills noticeably more of a wide pane (1400 × 860: fit scale 0.62 → 0.73; 800 × 600:
+  0.31 → 0.41), and the whole map still shows at 800 px. The first view is the whole map, fitted again if it changes size before you touch it (the face loading); only on small panes (narrower than about 620 px) does it then drift towards where the project is now.
 - **Clicks** — a step grows into a **cell**: the map zooms so the step sits left of centre, the circle is redrawn
   large with its own seeded halo (alive if it is the current step), growing from its size on screen. Its files and
   folders orbit it as satellite dots (wide: two arcs on the left, clear of the flow line; narrow, < 720 px: an arc
@@ -163,26 +193,31 @@ structural drawing: one type family, hairlines, exact pixels, one accent.
   focal point far below the bar, so the run fans very slightly; rib lengths follow one asymmetric arch across the
   whole width (rising to a crest at about 62 %, falling back more gently). Each phase is a **bay**, articulated: a
   clear gap between bays, each on its own length of spine with small abutments at both ends and its own tension line
-  through its tips. The states use the map's palette: **done** bays are solid ink (like the black circles); the bay
-  where the work is **now** is the loudest — accent ribs up to the progress front, a node at the front with a small
-  soft organic glow (the living halo, small), the rest of the bay in accent hairlines; **waiting for you** is the
-  same in the warm colour, its node ringed by two still echoes; bays **ahead** are faint grey hairlines (like the
-  not-started circles; the labels carry the state in words too); a bay that **looks skipped** is dashed in the
-  warning colour. The phase on screen gets a dimension line. The geometry is measured from the real button boxes on
-  every render and resize, so it is crisp at any width; the drawing is `aria-hidden`, the buttons on top carry the
-  labels (Left / Right move along them). The same span, smaller, draws the narrow detail bar and the pieces bar.
-- **The ribs are the steps.** Each bay is drawn from its phase's actual steps (`data-steps` on the button): one small
-  group of ribs per step (as many as fit the width; a slightly wider gap between groups), each group in its step's own
-  line type, in the map's palette — **done** solid ink · **partly done** (a build step 1 of 3 pieces through) every rib
-  solid ink up to that share and a hairline above, a fill level · **working** accent ribs, the last one carrying the
-  node with its soft organic glow · **waiting for you** the same in the warm colour, the node ringed · **up next**
-  dashed accent · **skipped** dashed grey (looks skipped: dashed warning) · **not started** grey hairlines. The kind of
-  step shows quietly too: where **you decide** something the group's last rib rises a little past the tension line and
-  is capped (a small T); where **several helpers** work side by side the ribs are doubled. In the per-piece phase the
-  share is the share of pieces through that step, and the piece being built gives the live states. The button's
-  label adds "2 of 3 steps done" (the build phase: "1 of 3 pieces done"). The pieces bar uses the same encoding — one
-  rib per step of each piece — and the focus card's mini-stepper has the same line types (dashed accent up next,
-  the decision cap, doubled ribs).
+  through its tips. The states use the map's palette, step by step (below): done ribs solid ink (like the black
+  circles), the step working now in the accent with the living node, waiting for you in the warm colour, ahead in light
+  grey that stays clearly visible, a step that looks skipped dashed in the warning colour. The phase on screen gets a
+  dimension line. The geometry is measured from the real button boxes on every render and resize, so it is crisp at
+  any width; the drawing is `aria-hidden`, the buttons on top carry the labels (Left / Right move along them). The same span, smaller, draws the narrow detail bar and the pieces bar.
+- **The ribs are the steps — one rule.** Each bay is drawn from its phase's actual steps (`data-steps` on the
+  button): exactly **one rib per step**, evenly spaced across the bay (each step owns an equal slot, its rib in the
+  middle of it) — no groups, no doubled ribs, no caps. The state is the rib's ink only, in the map's palette:
+  **done** solid ink · **partly done** ink up to the share done, then light grey · **working now** accent · **waiting
+  for you** warm · **skipped** a clearly visible dashed grey rib (looks skipped: dashed warning colour) · **up next**
+  mid grey · **not started** light grey — both "ahead" greys are ≥ 3:1 on every theme's ground (`--rib-later`,
+  `--rib-next`), so a rib never looks missing. **The build phase** has one rib per loop step too, aggregated over the
+  pieces: done when every piece is through it, partly done (ink up to the share of pieces through it) when some are,
+  and the piece being built gives the live state (working / waiting / up next) of the step it is at.
+- **A dot on every rib's tip — the map's node vocabulary in miniature** (`nodeDot` in `app.js`, in the map's own
+  colour tokens: `--accent` is the living halo, `--wait-node` the waiting halo, `--node-orbit` the up-next orbit, which
+  the map's `.horb` uses too): done — a small hard-baked dot (crisp disc and a fine concentric ring, no halo); partly
+  done — a black dot (the rib shows the level); working now — a blue dot in a small soft halo that breathes gently
+  (still under reduced motion); waiting for you — an amber dot with a ring; up next — a grey dot in a thin orbit ring;
+  not started — a small grey dot; skipped — a dashed outline. Tiny and calm (≈ 4–7 px; working now ≈ 8 px with its
+  halo), so the bar stays an overview. **Pointing at a rib** shows a tiny tooltip "Step name · state" over it (the
+  build phase adds "· 1 of 3 pieces through"); focusing a phase with the keyboard shows it for the step that matters
+  most there. The phase buttons stay what they were (click, Left / Right / Home / End). The pieces bar uses the same
+  rule — one rib per step of each piece, with its dot (its tooltip "Piece 2 · Step · state") — and the focus card's
+  mini-stepper the same plain ribs and dots.
 - **Chrome**: List | Graph is a hairline segmented control (the chosen view inked); chips, cards and the zoom buttons
   have small, square-ish radii.
 
