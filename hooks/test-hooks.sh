@@ -446,7 +446,9 @@ if [[ -f "$HOOKS_DIR/itinerary-inbox.sh" ]] && [[ -z "${TEST_FILTER:-}" || "itin
     W="$(mktemp -d)"; S="$W/specs/.pipeline-state"; mkdir -p "$S"; INB="$S/inbox.jsonl"
     # python helper: write inbox lines (entry N has created = minute N), and judge a hook output
     cat > "$W/h.py" <<'PY'
-import json, sys
+import json, shlex, sys
+from pathlib import Path
+import re
 mode = sys.argv[1]
 if mode == "write":                       # h.py write INBOX COUNT [CONTEXT_CHARS]
     n = int(sys.argv[3]); size = int(sys.argv[4]) if len(sys.argv) > 4 else 0
@@ -457,11 +459,17 @@ if mode == "write":                       # h.py write INBOX COUNT [CONTEXT_CHAR
                                 "elements": ["a", "b"], "text": "t", "proposal": "", "context_md": ctx,
                                 "delivered": False}, separators=(",", ":")) + "\n")
 elif mode == "check":                     # h.py check OUTFILE marker... : valid hook JSON containing the markers
-    d = json.loads(open(sys.argv[2], encoding="utf-8").read())
+    packets = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8") if line.strip()]
+    d = packets[0]
     h = d["hookSpecificOutput"]
     ok = h["hookEventName"] == "UserPromptSubmit" and isinstance(d.get("systemMessage"), str) and d["systemMessage"]
-    ctx = h["additionalContext"]
-    ok = ok and len(ctx) < 10000 and "Got your" in ctx and all(m in ctx for m in sys.argv[3:])
+    ctx = "\n".join(packet["hookSpecificOutput"]["additionalContext"] for packet in packets)
+    ok = ok and all(len(packet["hookSpecificOutput"]["additionalContext"]) <= 9000 for packet in packets)
+    # The packet can contain complete inline context or an explicit full-context attachment.
+    complete = ctx
+    for ref in re.findall(r"REQUIRED READ: `([^`]+)`", ctx):
+        complete += "\n" + Path(shlex.split(ref)[0]).read_text(encoding="utf-8")
+    ok = ok and "Got your" in ctx and all(m in complete for m in sys.argv[3:])
     sys.exit(0 if ok else 1)
 elif mode == "count":                     # h.py count INBOX -> delivered:true / false counts
     t = f = 0
@@ -489,7 +497,7 @@ PY
           $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/out" marker-4 marker-5 && [[ "$(rpy "$W/h.py" count "$INB")" == "5 0" ]] && echo 0 || echo 1)
     rpy "$W/h.py" write "$INB" 2 30000
     rc="$(runhook)"
-    check "inbox hook: huge context stays under Claude Code's 10,000-char cap (rest waits for the next prompt)" \
+    check "inbox hook: huge context stays complete in explicit attachments under the packet cap" \
           $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/out" marker-1 && echo 0 || echo 1)
     printf 'not json at all\n{{{\n{"delivered":false}\n' > "$INB"; cp "$INB" "$W/garbage"
     rc="$(runhook)"
@@ -542,11 +550,11 @@ res("actions.py: a neighbour one relation away is found (the test file that impo
 res("actions.py: a stale file is flagged (test_expiry.py written before expiry.py changed)", "stale" in ids.get("file:tests/test_expiry.py", {}).get("rules", []))
 res("actions.py: an ask has no likely-missing section", comp("ask")["likely_missing"] == [] and "Likely missing" not in comp("ask")["context_md"])
 fake = {"model": {"elements": [
-    {"id": "decision:A-09@a.md", "kind": "decision", "label": "x", "defined_at": {"path": "a.md", "line": 1}},
-    {"id": "decision:A-09@b.md", "kind": "decision", "label": "x", "defined_at": {"path": "b.md", "line": 4}}],
+    {"id": "decision:A-09@specs/f/a.md", "kind": "decision", "label": "x", "defined_at": {"path": "specs/f/a.md", "line": 1}},
+    {"id": "decision:A-09@specs/f/b.md", "kind": "decision", "label": "x", "defined_at": {"path": "specs/f/b.md", "line": 4}}],
     "relations": [], "index": {"by_path": {}, "by_ref": {}}}}
-cm = A.compose(fake, WORK, "brief", ["decision:A-09@a.md"], "t", "")["likely_missing"]
-res("actions.py: two definitions of one ID are reported as a contradiction", len(cm) == 1 and cm[0]["rules"] == ["contradiction"] and "b.md:4" in cm[0]["reason"])
+cm = A.compose(fake, WORK, "brief", ["decision:A-09@specs/f/a.md"], "t", "")["likely_missing"]
+res("actions.py: same-feature duplicate IDs are multiple definitions, not assessed conflicts", len(cm) == 1 and cm[0]["rules"] == ["contradiction"] and "b.md:4" in cm[0]["reason"] and "no conflict has been assessed" in cm[0]["reason"])
 fit = A.fit_context(md + "\n#### z\n\n" + "y" * 20000, 3000)
 res("actions.py: fit_context cuts to the limit, drops excerpts first, keeps the head", len(fit) <= 3000 and "### Selected elements" in fit and "size cap" in fit)
 secret = WORK / ".env"; secret.write_text("TOKEN=1", encoding="utf-8")
@@ -612,7 +620,7 @@ try:
     res("/__action: unknown state file -> 400", code == 400)
     code, d = call("POST", "/__action", dict(ok, preview=True), T)
     res("/__action: preview returns the composed context and queues nothing",
-        code == 200 and d.get("context_md") == md and d["summary"].startswith("Brief queued") and not lines())
+        code == 200 and d.get("context_md") == md and d["summary"].startswith("Brief ·") and not lines())
     code, d = call("POST", "/__action", dict(ok, verb="ask", elements=["decision:A-02"], text="Why a separate list?", proposal=""), T)
     res("/__action: ask -> ok, id, one-line summary", code == 200 and d["ok"] and d["id"].startswith("act-") and d["summary"].startswith("Ask queued"))
     code, d = call("POST", "/__action", ok, T)
@@ -641,11 +649,14 @@ PY
       if ! grep -q '^INBOX ' "$W/t.out"; then echo "  FAIL  itinerary actions test script did not finish: $(tail -n 3 "$W/t.err" | tr '\n' ' ')"; FAIL=$((FAIL+1))
       else
         P="$W/proj"
-        out="$(CLAUDE_PROJECT_DIR="$P" bash "$II" < /dev/null 2>/dev/null)"; rc=$?
-        printf '%s' "$out" > "$W/e2e"
+        out="$(CLAUDE_PROJECT_DIR="$P" ITINERARY_INBOX="$W/srv-inbox.jsonl" bash "$II" < /dev/null 2>/dev/null)"; rc=$?
+        printf '%s\n' "$out" > "$W/e2e"
+        # Whole packets may need a second chat message; the first is never shortened to fit.
+        rest="$(CLAUDE_PROJECT_DIR="$P" ITINERARY_INBOX="$W/srv-inbox.jsonl" bash "$II" < /dev/null 2>/dev/null)"
+        [[ -z "$rest" ]] || printf '%s\n' "$rest" >> "$W/e2e"
         check "end to end: the hook attaches the Ask and the Brief the server queued (valid JSON, both elements' ids)" \
               $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/e2e" "Why a separate list?" "Expired items should be removable" "Likely missing" && echo 0 || echo 1)
-        check "end to end: both are now delivered" $([[ "$(rpy "$W/h.py" count "$P/specs/.pipeline-state/inbox.jsonl")" == "2 0" ]] && echo 0 || echo 1)
+        check "end to end: both handoffs attempted, receipt still unconfirmed" $([[ "$(rpy "$W/h.py" count "$W/srv-inbox.jsonl")" == "2 0" ]] && echo 0 || echo 1)
       fi
     else
       echo "  SKIP  composer/server tests need itinerary/demo (pipeline repo only) — 33 checks skipped"; SKIP=$((SKIP+33))

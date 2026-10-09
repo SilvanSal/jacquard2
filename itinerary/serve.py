@@ -8,17 +8,21 @@ Serves the project folder (the parent of itinerary/) on 127.0.0.1 only, so the p
 project's own files. Compared with plain `python -m http.server` it:
   * regenerates state.json on demand when the page polls it (at most every ~2 s), so the page is
     live even between hook events (new files, an updated resume note, recorded answers);
-  * refuses hidden paths (.env, .git/, .claude/ …) except specs/.pipeline-state/ — the page never
+  * refuses hidden paths (.env, .git/, .claude/ …) except public specs/.pipeline-state/ data; action inboxes
+    and frozen attachments remain private — the page never
     needs secrets, and nothing should hand them to a browser tab;
   * sends no-cache headers and redirects / to /itinerary/;
   * lets the page open a project file or folder on this computer: POST /__open {path, action: "reveal" | "open"}
     shows a file selected in the file manager (reveal) or opens it with its default app (open); a folder
     (the graph view's folder nodes) is opened in the file manager for either action.
   * queues an action from the map for Claude: POST /__action {verb: "ask" | "brief", elements: [element ids],
-    text, proposal?, state?, preview?} composes a context block from the model (actions.py) and appends it to
+    text, proposal?, state?, preview?, preview_hash?, source_fingerprint?} composes a context block and frozen
+    handoff body from the model (actions.py) and appends it to
     <project>/specs/.pipeline-state/inbox.jsonl, from where the UserPromptSubmit hook (hooks/itinerary-inbox.sh)
-    attaches it to the person's next chat message. With preview: true nothing is queued - the composed context is
-    returned for the "what Claude will see" panel.
+    attaches it to the person's next chat message. With preview: true nothing is queued or written; the exact
+    body, complete context and hashes are returned. Reviewed sends revalidate full source fingerprints.
+  * provides guarded message history/detail/retry through POST /__actions and persistent annotations through
+    POST /__comments. Pinning a note never queues an action or alters the deterministic model.
 The bundled demo is at /itinerary/?state=demo/state.json.
 
 /__open is guarded: 127.0.0.1 only; Host (and Origin, when sent) must be localhost / 127.0.0.1 on this
@@ -34,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import hmac
 import importlib.util
 import json
@@ -51,6 +56,8 @@ from urllib.parse import unquote, urlsplit
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.dont_write_bytecode = True     # no __pycache__/ inside itinerary/
+
+import comments
 
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
@@ -74,6 +81,7 @@ TOKEN = secrets.token_urlsafe(32)          # per process: a page from an older s
 MAX_BODY = 4096
 MAX_ACTION_BODY = 32 * 1024
 INBOX_OVERRIDE: Path | None = None         # --inbox FILE (tests): where /__action writes instead of the project's inbox
+COMMENTS_ROOT_OVERRIDE: Path | None = None # --comments-root DIR (tests): isolated annotation project root
 
 
 def platform_name() -> str:
@@ -123,6 +131,50 @@ def regenerate(rel: str):
             bs.build(repo, ROOT / rel)
         except Exception as e:  # never break serving; the old state.json stays
             sys.stderr.write(f"itinerary: state rebuild failed: {e!r}\n")
+            return False
+        return True
+
+
+def source_fingerprint(state: dict, project: Path, ids: list[str]) -> str:
+    """Hash relevant declarations and complete source files, including material beyond excerpts."""
+    model = actions.Model(state)
+    relevant = set(ids)
+    relations = []
+    for relation in model.rels:
+        if relation["from"] in ids or relation["to"] in ids:
+            relations.append(relation)
+            relevant.update((relation["from"], relation["to"]))
+    relevant.update(item["id"] for item in actions.likely_missing(model, ids))
+    current_piece = model.current_piece()
+    if current_piece:
+        relevant.add(current_piece)
+    elements = [model.by_id[eid] for eid in sorted(relevant) if eid in model.by_id]
+    declaration = {"elements": elements, "relations": sorted(relations, key=lambda r: json.dumps(r, sort_keys=True)),
+                   "feature": model.feature, "current_piece": current_piece}
+    digest = hashlib.sha256(json.dumps(declaration, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    paths = set()
+    for element in elements:
+        for path in (element.get("path"), (element.get("defined_at") or {}).get("path")):
+            if path:
+                paths.add(path)
+    for relation in relations:
+        paths.update(ev["path"] for ev in relation.get("evidence", []) if ev.get("path"))
+    for rel in sorted(paths):
+        digest.update(rel.encode("utf-8") + b"\0")
+        target = actions.confine(project, rel)
+        if target is None:
+            digest.update(b"unavailable\0")
+            continue
+        file_hash = hashlib.sha256()
+        try:
+            with target.open("rb") as source:
+                for block in iter(lambda: source.read(65536), b""):
+                    file_hash.update(block)
+        except OSError:
+            digest.update(b"unreadable\0")
+        else:
+            digest.update(file_hash.digest())
+    return digest.hexdigest()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -132,6 +184,10 @@ class Handler(SimpleHTTPRequestHandler):
     def _hidden(self, rel: str) -> bool:
         parts = [p for p in rel.replace("\\", "/").split("/") if p]
         for i, p in enumerate(parts):
+            if p == ".pipeline-state" and i > 0 and parts[i - 1] == "specs":
+                rest = parts[i + 1:]
+                if rest and (rest[0] == "actions" or rest[0].startswith("inbox.jsonl")):
+                    return True
             if p.startswith(".") and not (p == ".pipeline-state" and i > 0 and parts[i - 1] == "specs"):
                 return True
         return False
@@ -169,7 +225,10 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass  # A cancelled preview has no client waiting for its response.
 
     def _config(self):
         if not self._local_host():
@@ -232,6 +291,12 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "__action":
             self._action()
             return
+        if route == "__actions":
+            self._actions()
+            return
+        if route == "__comments":
+            self._comments()
+            return
         if route != "__open":
             self.send_error(405)
             return
@@ -270,7 +335,9 @@ class Handler(SimpleHTTPRequestHandler):
     def _load_model_state(self, rel: str, force: bool = False) -> dict | None:
         if force:
             _last.pop(rel, None)
-        regenerate(rel)
+        rebuilt = regenerate(rel)
+        if force and rebuilt is False:
+            return None  # A send must not quietly use cached declarations after a failed rebuild.
         for _ in range(3):                      # state.json is replaced atomically, but a Windows reader can still collide
             try:
                 st = json.loads((ROOT / rel).read_text(encoding="utf-8"))
@@ -314,7 +381,13 @@ class Handler(SimpleHTTPRequestHandler):
         if key is None:
             self._json(400, {"ok": False, "error": "unknown state file"})
             return
-        state = self._load_model_state(key)
+        reviewed = req.get("preview_hash"), req.get("source_fingerprint")
+        if any(value is not None for value in reviewed) and not all(
+                isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+                for value in reviewed):
+            self._json(400, {"ok": False, "error": "preview hash and source fingerprint must both be supplied"})
+            return
+        state = self._load_model_state(key, force=not preview)
         if state is None:
             self._json(503, {"ok": False, "error": "the model is not available yet - try again in a moment"})
             return
@@ -326,23 +399,126 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "unknown element ids", "unknown": [u[:80] for u in unknown[:5]]})
             return
         project = TARGETS[key]
-        composed = actions.compose(state, project, verb, els, text, proposal)
-        summary = actions.summary_line(verb, len(composed["elements"]), len(composed["likely_missing"]))
-        if preview:
-            self._json(200, {"ok": True, "preview": True, "summary": summary.replace(" queued", "", 1), "context_md": composed["context_md"],
-                             "likely_missing": composed["likely_missing"], "chars": len(composed["context_md"])})
-            return
         inbox = INBOX_OVERRIDE or actions.inbox_path(project)
+        # Detect changes during composition as well as changes since the person's preview.
+        fingerprint = source_fingerprint(state, project, els)
+        composed = actions.compose(state, project, verb, els, text, proposal)
+        if fingerprint != source_fingerprint(state, project, els):
+            self._json(409, {"ok": False, "error": "Project files changed while preparing the message. Review the preview and try again."})
+            return
+        plan = actions.prepare_delivery(composed, project, inbox)
+        summary = actions.summary_line(verb, len(composed["elements"]), len(composed["likely_missing"]))
+        prepared = {"ok": True, "preview": True, "summary": summary.replace(" queued", "", 1),
+                    **plan, "source_fingerprint": fingerprint,
+                    "likely_missing": composed["likely_missing"], "chars": len(composed["context_md"])}
+        if preview:
+            self._json(200, prepared)
+            return
+        if reviewed[0] is not None and reviewed != (plan["delivery_hash"], fingerprint):
+            self._json(409, {**prepared, "ok": False,
+                             "error": "Project files or context changed. Review the refreshed preview and Send again."})
+            return
         try:
-            if actions.pending_count(inbox) >= actions.MAX_PENDING:
-                self._json(429, {"ok": False, "error": "too many actions waiting - send a message in the chat first"})
-                return
-            entry = actions.new_entry(verb, composed["elements"], text, proposal, composed, key)
+            entry = actions.new_entry(verb, composed["elements"], text, proposal, composed, key, plan=plan)
+            entry["source_fingerprint"] = fingerprint
+            entry["preview_verified"] = reviewed[0] is not None
             actions.append_inbox(inbox, entry)
+        except ValueError as e:
+            self._json(429 if "limit" in str(e) else 409, {"ok": False, "error": str(e)})
+            return
         except (OSError, TimeoutError) as e:
             self._json(500, {"ok": False, "error": f"could not write the inbox ({e.__class__.__name__})"})
             return
-        self._json(200, {"ok": True, "id": entry["id"], "summary": summary, "likely_missing": len(composed["likely_missing"])})
+        self._json(200, {"ok": True, "id": entry["id"], "summary": summary,
+                         "delivery_status": "queued", "delivery_hash": entry["delivery_hash"],
+                         "likely_missing": len(composed["likely_missing"])})
+
+    def _actions(self):
+        """Read receipts and retry through the same local-page boundary as queueing."""
+        req = self._guarded_json(MAX_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict) or req.get("operation") not in ("history", "detail", "retry"):
+            self._json(400, {"ok": False, "error": "unknown message operation"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        inbox = INBOX_OVERRIDE or actions.inbox_path(TARGETS[key])
+        rows = [o for _, o in actions._read_entries(inbox) if o and o.get("state", "") in ("", key)]
+        allowed = {o.get("id") for o in rows}
+        operation = req["operation"]
+        if operation == "history":
+            self._json(200, {"ok": True, "entries": [o for o in actions.action_history(inbox)
+                                                     if o.get("id") in allowed][-100:][::-1]})
+            return
+        action_id = req.get("id")
+        if not isinstance(action_id, str) or len(action_id) > 120 or action_id not in allowed:
+            self._json(404, {"ok": False, "error": "message not found"})
+            return
+        if operation == "detail":
+            entry = next(o for o in rows if o.get("id") == action_id)
+            entry.setdefault("delivery_status", "uncertain" if entry.get("delivered") else "queued")
+            self._json(200, {"ok": True, "entry": entry})
+            return
+        entry = next(o for o in rows if o.get("id") == action_id)
+        if entry.get("delivery_status") not in ("uncertain", "failed", "handed_over"):
+            self._json(409, {"ok": False, "error": "only an unconfirmed or failed handoff can be retried"})
+            return
+        try:
+            result = actions.retry(inbox, action_id)
+        except ValueError as e:
+            self._json(429 if "limit" in str(e) else 409, {"ok": False, "error": str(e)})
+            return
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not save retry ({e.__class__.__name__})"})
+            return
+        self._json(200, {"ok": True, **result})
+
+    def _comments(self):
+        req = self._guarded_json(MAX_ACTION_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict) or req.get("operation") not in ("list", "create", "resolve", "reopen"):
+            self._json(400, {"ok": False, "error": "unknown note operation"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        project = COMMENTS_ROOT_OVERRIDE or TARGETS[key]
+        operation = req["operation"]
+        try:
+            if operation == "list":
+                notes = comments.list_comments(project, req.get("elements"))
+                self._json(200, {"ok": True, "comments": notes})
+                return
+            if operation == "create":
+                elements = comments._validate_elements(req.get("elements"))
+                state = self._load_model_state(key, force=True)
+                if state is None:
+                    self._json(503, {"ok": False, "error": "the model is not available yet"})
+                    return
+                model = actions.Model(state)
+                unknown = [eid for eid in elements if eid not in model.by_id]
+                if unknown:
+                    self._json(400, {"ok": False, "error": "unknown note anchors", "unknown": unknown})
+                    return
+                note = comments.create_comment(project, elements, req.get("text"))
+            else:
+                change = comments.resolve_comment if operation == "resolve" else comments.reopen_comment
+                note = change(project, req.get("id"), req.get("revision"))
+        except comments.CommentConflict as e:
+            self._json(409, {"ok": False, "error": str(e)})
+            return
+        except comments.CommentError as e:
+            self._json(400, {"ok": False, "error": str(e)})
+            return
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not access notes ({e.__class__.__name__})"})
+            return
+        self._json(200, {"ok": True, "comment": note})
 
     def do_HEAD(self):
         if self._hidden(self._rel()):
@@ -374,10 +550,13 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--inbox", default=None, help="write /__action entries to this file instead of the project's "
                                                   "specs/.pipeline-state/inbox.jsonl (tests)")
+    ap.add_argument("--comments-root", default=None, help="save notes under this isolated project directory (tests)")
     args = ap.parse_args()
-    global INBOX_OVERRIDE
+    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE
     if args.inbox:
         INBOX_OVERRIDE = Path(args.inbox).resolve()
+    if args.comments_root:
+        COMMENTS_ROOT_OVERRIDE = Path(args.comments_root).resolve()
     handler = functools.partial(Handler, directory=str(ROOT))
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", args.port), handler)

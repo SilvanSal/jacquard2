@@ -55,7 +55,30 @@ compatibility until the views have moved over). Engine code may rely only on wha
 An action posted to the inbox carries element **ids** plus the verb and the person's text. The composed context
 is derived from the model: each selected element's file excerpt(s), its relations with evidence, its state/time —
 and for **Brief**, the "likely missing" set = elements one relation away from the basket that are not in it,
-plus stale (`time` older than what references it) or contradicting elements.
+plus date-based review suggestions and repeated-ID definitions. Neither dates nor repeated IDs establish
+invalidity or a semantic conflict. The legacy backend rule keys `stale` / `contradiction` describe these
+heuristics; user-facing text names the actual observation. An empty result is limited to these checks, not
+proof that no requirements or domain knowledge are missing.
+
+Repeated local IDs are compared only within an identifiable `specs/<feature>/...` namespace; ambiguous scopes
+are not treated as conflicts. Within each warning class, suggestions favour an explicitly selected piece,
+then the current piece (`state.current.slice`, or a unique current piece), feature, and evidenced relation
+meaning before weight and lexical tie-breaks. Broad stage `reads`/`writes` declarations remain optional context,
+with their declaration location shown. Earlier-piece dependencies remain available; no recommendation changes
+the basket or the person's text.
+
+The server freezes the composed context and its handoff body with SHA-256 hashes. Small bodies travel inline;
+larger contexts are preserved in a complete local required-read artifact. The preview discloses that boundary.
+Whole handoff packets, including headers and receipt instructions, must fit the shared hook budget; otherwise
+they wait. Source fingerprints cover relevant model declarations and complete source files, not just excerpts.
+Each attempt also retains the complete routing packet and its hash, including headers and receipt instructions.
+Queueing and an attempted handoff do not establish receipt. Read acknowledgements are consumer-reported and
+address the stable action ID and hashes; attempt history survives explicit retries.
+
+Pinned comments are user annotations in a separate project-local store. Their anchors do not become model
+elements, inferred dependencies or assessments. The annotation store and its coordination files are excluded
+from both reference scanning and unlisted-artifact discovery. Resolving a note changes only its annotation
+status; content revisions include a monotonic version so an old view cannot overwrite a reopened note.
 
 ## 4. Migration
 

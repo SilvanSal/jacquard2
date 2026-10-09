@@ -319,13 +319,22 @@
     if (btn) btn.focus({ preventScroll: true });
   }
   let toastTimer = null;
-  function toast(text) {
+  function toast(text, { duration = 4000 } = {}) {
     const t = $('toast');
     if (!t) return;
+    t.inert = false;
     t.textContent = text;
     t.classList.add('is-on');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.classList.remove('is-on'); }, 4000);
+    const expire = () => {
+      if (t.contains(document.activeElement) || t.matches(':hover')) {
+        toastTimer = setTimeout(expire, 1000);
+        return;
+      }
+      t.classList.remove('is-on');
+      t.inert = true;
+    };
+    toastTimer = setTimeout(expire, duration);
   }
 
   async function poll() {

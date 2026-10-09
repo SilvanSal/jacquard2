@@ -55,7 +55,7 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 | Cell (enlarged node + organic veil) | What is this step, what happened in it? |
 | Document lens (ego network) | What does this file draw on, and what builds on it? |
 
-### 3.3 The action primitive (next to build)
+### 3.3 The action primitive (Ask / Brief and pinned Comment implemented)
 **Select element(s) → choose a verb → context is composed automatically → routed to Claude.**
 
 - Verbs, in order of introduction: **Ask** ("explain this", "why is it like this?") → **Brief** (see below) →
@@ -65,9 +65,11 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   the context Claude would miss, and hand it over with a solution proposal. The UI supports exactly that:
   1. *Context basket* — select the elements that matter (stages, files, decisions, relations) on the map or in
      the lens.
-  2. *What Claude will see* — a preview of exactly what gets attached (excerpts, relations, states, size) and
-     **what it is likely missing**: related elements not in the basket, stale artifacts, contradicting decisions
-     (derived from the relation graph, not guessed).
+  2. *What Claude will see* — inspect the composed context (excerpts, relations, states, size) and
+     **what it may be missing**: related elements not in the basket, date-based review suggestions and multiple
+     definitions. These are candidates from recorded relations and dates, not assessed requirements or conflicts.
+     The handoff body is frozen and hashed. Large contexts are complete local attachments, disclosed in the
+     preview with an explicit instruction for Claude to read them. A file change requires refreshed review.
   3. *Your knowledge + proposal* — constraints, gotchas, history, "I think we should do X because Y".
   4. *Route* — the composed brief goes through the inbox like any action.
 - Routing: the page posts the action (selected element IDs, verb, the person's text, composed context: the
@@ -75,11 +77,21 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   (`specs/.pipeline-state/inbox.jsonl`). A Claude Code `UserPromptSubmit` hook attaches pending actions to the
   person's next message in the chat beside the map. The chat stays the conversation; the map is the steering wheel.
 - No action executes on its own; Claude acts in the normal session, with the normal gates and permissions.
+- **Comment:** open Notes under More options to pin feedback to selected element IDs. Notes persist separately
+  in `specs/itinerary-comments.jsonl`, can be resolved/reopened with revision checks, and survive missing anchors.
+  All project notes remain inspectable on demand. **Send as feedback** prepares a Brief while preserving the
+  current draft, proposal and selection; the normal explicit Send queues it. Notes cannot become model relations
+  or approve a gate. The full Change intent / impact preview design is in [CHANGE.md](CHANGE.md).
 - **Implemented (backend):** `POST /__action {verb, elements, text, proposal?, state?, preview?}` in `serve.py` (same
   guards as `/__open`, body <= 32 KB); `actions.py` composes the Markdown from the model (deterministic) and computes
-  *likely missing* (contradiction > stale > neighbour); `hooks/itinerary-inbox.sh` delivers via `UserPromptSubmit`
-  `additionalContext` (<= 3 actions / ~9,000 chars per prompt - the hook cap is 10,000 - each once). `preview: true`
-  returns the composed context without queuing, for the "what Claude will see" panel.
+  *likely missing* (multiple definitions > date-based review > related context, with selected/current-piece
+  relevance ahead of weight within each class). `hooks/itinerary-inbox.sh` attempts delivery via
+  `UserPromptSubmit` `additionalContext` (<= 3 whole actions / ~9,000 chars per prompt, headers and receipt
+  instructions included). It defers packets that do not fit. `preview: true` prepares the exact frozen body
+  without queuing or writing an attachment. Send supplies its hash and a complete-source fingerprint.
+  `POST /__actions` provides guarded receipt history, original payloads and deliberate retries with stable IDs.
+  An attempted handoff is **uncertain** until a hash-addressed consumer-reported read acknowledgement; even
+  that acknowledgement is not independent proof of reading or execution.
 - **Shell decision (cost: zero):** Claude Code on the person's existing subscription is the engine — no API keys,
   no SDK that needs one. Default shell = the Claude desktop app's Code tab with the itinerary in its browser pane,
   side by side (one window, no jumping); the page → Claude bridge is the inbox + `UserPromptSubmit` hook, and each
@@ -115,8 +127,13 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
     questions → entry points → one notation per question → evidenced view spec → self-check → brief basket +
     likely missing), the question→notation table, UML 2.5.1 / C4 notation rules, size limits, and the JSON view
     specification the UI renders. It outputs specs, never drawings, and never edits code.
-- **D. Knowledge layer** (idea only, not planned yet): verified findings and their applicability conditions as one
-  more relation type in the lens.
+- **D. Domain-claim assessment, when needed.** Inspect whether the external/domain assertions behind a
+  requirement, calculation or rule are sound and applicable to the selected task. **Caramel is the candidate
+  optional local provider for this role only**; ordinary repository evidence and dependency tracking stay in
+  Itinerary. See [CARAMEL.md](CARAMEL.md) for the conditional boundary and observed prerequisites. Build an
+  integration only when a concrete domain task demonstrates the need, never just because the projects fit
+  together. Reveal it from the relevant selection, with no new permanent chrome. Assessment and applicability
+  remain separate from lifecycle state.
 
 ## 5. Visual language
 
@@ -151,12 +168,19 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 
 ## 8. Roadmap
 
-1. Finish current work: lens step 2 (Code + Sources), polar routing in the organic map.
-2. Core: formalise the model contract (`state.json` schema doc), then the action primitive + inbox + hook; first
-   verb **Ask**, then **Brief** (context basket + "what Claude will see / is missing" + proposal).
-3. Layer A: **Comment** → feedback into the iteration loop.
-4. Layer B: **Change intent** with impact preview (own design round first).
+1. Core model, lens Code/Sources and Ask/Brief are implemented. The saved UI was completed and verified on
+   2026-10-09 under **simple surface, depth on demand** (collapsed basket chips, proposal, context and missing
+   suggestions). [CONTINUE.md](CONTINUE.md) records the verification and next work; [CLUTTER-REVIEW.md](CLUTTER-REVIEW.md)
+   records proposals for the surrounding controls, without applying them wholesale.
+2. Handoff and task-relevance requirements (§10 / REVIEW.md) are implemented: frozen-body review, whole-content
+   delivery, honest receipts, complete-source change detection and piece-aware suggestions. Maintain these
+   contracts while adding verbs; continue measuring human legibility separately from functional checks.
+3. Layer A: **Comment** implemented as pinned notes with explicit feedback submission through the normal bridge.
+4. Layer B: **Change intent** with impact preview. The required design round is recorded in [CHANGE.md](CHANGE.md);
+   implement its first target parser and side-effect-free patch/impact preview before adding an apply path.
 5. Layer C: software views of the product (C4 / UML 2.5.1), one view type at a time.
+6. Layer D is demand-driven: a concrete underlying domain-claim problem can pull Caramel forward. There is no
+   unconditional Caramel implementation milestone.
 
 ## 9. Open questions
 
@@ -164,3 +188,27 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   announcement; embedded-terminal shell later.)
 - Which element types may be changed in layer B, and which stay read-only?
 - How far can product views (layer C) be derived from code facts alone before LLM labelling is needed?
+
+## 10. Accepted quality requirements and integration assessment
+
+[REVIEW.md](REVIEW.md) records the accepted 2026-10-09 feedback and concrete acceptance examples. These are
+quality requirements for subsequent work, not a statement that the current code already satisfies them:
+
+- **Evidence semantics:** distinguish observed declarations, heuristic warnings, proposed inferences and confirmed
+  assessments. Duplicate IDs and file dates alone do not establish contradictions or invalidity. Keep inferred
+  interpretations outside the deterministic base graph.
+- **Task relevance:** recommendations respect feature/piece identity, applicability and relation meaning. Preserve
+  the person's manual selection and explain suggested additions and required supporting context.
+- **Reliable handoff:** distinguish candidate context from the final payload, preserve complete claims and their
+  qualifications, make final previews reproducible, and expose queued / handed over / acknowledged / uncertain
+  receipt states. A local inbox marker does not prove agent receipt.
+- **Human legibility:** evaluate reading, state recognition, evidence inspection and Brief composition in the
+  intended viewport sizes alongside geometric layout checks.
+
+Manual selection remains a first-class workflow, and the full software-understanding and intent-steering scope
+in layers A–D is retained. The review did not authorize replacing selection with automatic context gathering or
+reducing that scope.
+
+[CARAMEL.md](CARAMEL.md) reserves an optional provider for underlying domain-claim assessment only. Its technical
+boundary is conditional on a demonstrated need; it is not the next task by default. Read the observed contract
+gaps before treating a stored `verified` label or existing packet as assessed context.

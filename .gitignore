@@ -53,3 +53,15 @@ specs/.pipeline-state/inbox.jsonl
 specs/.pipeline-state/inbox.jsonl.lock
 itinerary/demo/specs/.pipeline-state/inbox.jsonl
 itinerary/demo/specs/.pipeline-state/inbox.jsonl.lock
+
+# Frozen action attachments contain local prompt context, like the inbox above.
+specs/.pipeline-state/actions/
+itinerary/demo/specs/.pipeline-state/actions/
+specs/.pipeline-state/inbox.jsonl.*.tmp
+itinerary/demo/specs/.pipeline-state/inbox.jsonl.*.tmp
+
+# Annotation store coordination files; the notes themselves remain tracked.
+specs/itinerary-comments.jsonl.lock
+specs/itinerary-comments.jsonl.*.tmp
+itinerary/demo/specs/itinerary-comments.jsonl.lock
+itinerary/demo/specs/itinerary-comments.jsonl.*.tmp

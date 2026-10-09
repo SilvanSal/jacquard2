@@ -457,7 +457,8 @@ copy the `itinerary` entry of `launch.example.json` into `.claude/launch.json` a
 (name `itinerary`), then navigate to `/itinerary/`. Or just ask Claude: "open the itinerary".
 
 `serve.py` is plain standard-library Python: it serves the project folder on **127.0.0.1 only**, refuses
-hidden paths (`.env`, `.git/`, `.claude/` …; only `specs/.pipeline-state/` is allowed), and rebuilds
+hidden paths (`.env`, `.git/`, `.claude/` …; public pipeline state is allowed, action inboxes and attachments are
+private), and rebuilds
 `state.json` whenever the page polls it (every 3 s, throttled to once per 2 s) — so the page is live.
 `python -m http.server 8765` from the project root also works (then run `build-state.py` to refresh), but
 it would also serve `.env` to the local browser — prefer `serve.py`.
@@ -475,6 +476,38 @@ under "Other project files" at the bottom of the overview.
 
 **Demo:** `python itinerary/serve.py`, then <http://localhost:8765/itinerary/?state=demo/state.json> — a
 made-up project ("Pantry Pal") frozen mid-build (see `demo/README.md`).
+
+## Ask and Brief
+
+Select context from the map, a file or the lens using the **+** on hover/focus, **Shift+click**, or **B** on a
+focused element. With nothing selected there is no basket tray. With a selection, a slim line offers the count,
+**Ask**, **Brief**, and Clear; click the count to inspect or remove individual selections.
+
+Ask starts with a question field and Send. Brief starts with what Claude should do and Send; open **Your context and proposal**
+to add constraints or personal knowledge. The context preview and suggested additions open on demand. Suggestions
+describe recorded neighbours, multiple definitions or date-based review signals, not established conflicts or
+missing requirements. They never change the selection without your action.
+
+Sending **queues** the action locally for the Claude Code `UserPromptSubmit` hook, which attempts handoff with
+your next chat message. It does not start a Claude run or prove the action was received. The preview shows the
+frozen handoff body: a complete inline message, or an instruction to read a complete local attachment. Open
+the attachment preview to inspect its contents. The hook sends whole packets or defers them; it never silently
+cuts your request to fit. If relevant files change, Send opens a refreshed preview for review before resubmission.
+**Copy full context**, **Keep the basket**, and **Messages** are available under More options. A queued message
+also offers **View receipt**. Messages distinguishes queued, unconfirmed handoff, reported read acknowledgement
+and failure; an explicit retry preserves the ID and payload and may repeat work. Read acknowledgements are
+consumer-reported, not independent proof of reading or successful execution.
+
+**Pinned comments.** Open **Notes** under More options to save a note about the selection. Notes survive page
+reloads and live in `specs/itinerary-comments.jsonl`; they can be resolved or reopened without changing an item's
+lifecycle. **Show all project notes** also reveals notes whose original items no longer exist. **Send as feedback**
+adds the note to a Brief, preserving the current draft, proposal and selections. Review it and Send through the
+same normal chat and iteration gates. Saving or resolving a note alone does not queue a message.
+
+For development, `serve.py --inbox <temporary-file> --comments-root <temporary-directory>` keeps test actions
+and notes out of the real project. From `itinerary/`, run `python -B -m unittest discover` for delivery, HTTP,
+annotation and real hook checks; run `python build-state.py --check` for model checks. The real hook test needs
+the parent pipeline hooks and Bash and reports a skip when either is absent.
 
 ## Where the data comes from (nothing is narrated)
 
@@ -509,12 +542,13 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 ## Files
 
-`index.html` · `app.js` · `graph.js` · `lens.js` (the Document lens) · `style.css` · `theme.js` (the page) ·
+`index.html` · `app.js` · `graph.js` · `lens.js` (the Document lens) · `actions-ui.js` (selection and composer) ·
+`actions.py` (context and inbox) · `style.css` · `theme.js` (the page) ·
 `connections.json` (connection types) · `fonts/` (Geist + Geist Mono, OFL) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two
-`settings.json` entries (`SubagentStart`, second `SubagentStop` group), see
-`bootstrap/generate-claude-scaffolding.md`.
+`settings.json` entries (`SubagentStart`, second `SubagentStop` group), plus `hooks/itinerary-inbox.sh` attached to
+`UserPromptSubmit`; see `bootstrap/generate-claude-scaffolding.md`.
 
 ## Remove the feature
 

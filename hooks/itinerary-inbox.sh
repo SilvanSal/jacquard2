@@ -4,11 +4,12 @@
 #
 # The itinerary page (itinerary/serve.py, POST /__action) appends Ask/Brief actions to
 #   specs/.pipeline-state/inbox.jsonl      {id, created, verb, elements, text, proposal, context_md, delivered, …}
-# This hook takes the OLDEST undelivered ones (at most 3, at most ~9,000 characters — Claude Code caps an injected
-# string at 10,000), marks them delivered (the inbox is rewritten atomically BEFORE anything is printed, so an action
-# is delivered at most once) and prints the documented UserPromptSubmit JSON on stdout:
-#   {"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"<context for Claude>"},
-#    "systemMessage":"Itinerary: sent 1 action from the map with your message (Brief · 4 elements)."}
+# This hook takes the oldest pending actions (at most 3 whole packets / ~9,000 characters, including
+# headers and receipt instructions). Large context is preserved in an explicit required-read local artifact.
+# The inbox is rewritten BEFORE output: its compatibility `delivered` flag only removes a row from the pending
+# queue; delivery_status is uncertain until a consumer-reported, hash-addressed read receipt. An interrupted
+# handoff can be retried explicitly with the same ID and payload, so it may repeat work.
+# It prints UserPromptSubmit JSON with additionalContext and a systemMessage announcing the attempted handoff.
 # (https://code.claude.com/docs/en/hooks — UserPromptSubmit: additionalContext reaches Claude, systemMessage is shown to
 # the person). The injected text asks Claude to open its reply with one short line ("Got your Brief from the map: …").
 #

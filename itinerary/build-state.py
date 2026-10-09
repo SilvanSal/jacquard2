@@ -200,7 +200,8 @@ class Project:
                 return []
             pattern = pattern.replace("{slice}", slice_id)
         try:
-            return sorted(p for p in self.root.glob(pattern) if p.is_file())
+            return sorted(p for p in self.root.glob(pattern) if p.is_file()
+                          and not p.relative_to(self.root).as_posix().startswith("specs/itinerary-comments.jsonl"))
         except (OSError, ValueError):
             return []
 
@@ -621,7 +622,9 @@ class RefIndex:
         self._defs: dict[str, dict] = {}
 
     def rel_ok(self, rel: str) -> bool:
-        return bool(rel) and not any(part.startswith(".") or part == ".." for part in rel.split("/"))
+        # User annotations are a separate layer; their anchors do not become inferred dependencies.
+        return (bool(rel) and not rel.startswith("specs/itinerary-comments.jsonl")
+                and not any(part.startswith(".") or part == ".." for part in rel.split("/")))
 
     def scan_set(self) -> list[str]:
         scan = self.cfg.get("scan") or {}
@@ -1199,7 +1202,7 @@ class Builder:
         cand_times = []
         for f in cand_files:
             r = p.rel(f)
-            if r.startswith("specs/.pipeline-state/"):
+            if r.startswith(("specs/.pipeline-state/", "specs/itinerary-comments.jsonl")):
                 continue
             mt = p.mtime(f)
             if mt is not None:
@@ -1419,6 +1422,8 @@ class Builder:
                     if fn.startswith(".") or fn.endswith((".tmp", "~")):
                         continue
                     h = Path(dirpath) / fn
+                    if p.rel(h).startswith("specs/itinerary-comments.jsonl"):
+                        continue
                     if p.rel(h) not in claimed:
                         found.append(h)
                     if len(found) >= self.MAX_UNLISTED:

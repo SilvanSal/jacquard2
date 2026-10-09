@@ -15,9 +15,9 @@
   'use strict';
 
   const KEY = 'itinerary.basket.v1';
-  const MAX_ELEMENTS = 40, MAX_TEXT = 4000, HOOK_BUDGET = 9000;   // actions.py: MAX_ELEMENTS, MAX_TEXT, HOOK_BUDGET
+  const MAX_ELEMENTS = 40, MAX_TEXT = 4000;   // actions.py: MAX_ELEMENTS, MAX_TEXT
   const KIND = { stage: 'Step', phase: 'Phase', piece: 'Piece', file: 'File', decision: 'Decision', criterion: 'Criterion', source: 'Source', run: 'Run' };
-  const RULE = { contradiction: 'contradicts', stale: 'out of date', neighbour: 'related' };
+  const RULE = { contradiction: 'multiple definitions', stale: 'may need review', neighbour: 'related' };
   const G = (b) => `<svg class="ab-gl" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${b}</svg>`;
   const GLYPH = {
     stage: G('<circle cx="8" cy="8" r="4.2" class="f"/>'),
@@ -40,8 +40,12 @@
   let keep = false;           // keep the basket after sending
   let scope = null;           // { state, project } the basket belongs to
   let verb = 'brief';
+  const drafts = { ask: '', brief: '' };
   let open = false;
+  let chipsOpen = false;
   let pv = { key: null, data: null, err: null, busy: false, seq: 0, ctl: null };
+  let review = null, reviewKey = null;
+  let historyReturnFocus = null, historyActionId = null, notesReturnFocus = null, notesBusy = false;
   let sending = false;
   let pvTimer = null;
   let returnFocus = null, lastElFocus = null;
@@ -108,27 +112,45 @@
   // ───────── the basket ─────────
   const has = (id) => ids.includes(id);
   function add(id, opts = {}) {
-    if (!id || has(id)) return false;
+    if (sending || !id || has(id)) return false;
     ids.push(id);
     changed();
     if (!opts.quiet) say(`Added “${labelOf(id)}” to the basket — ${countText()}.`);
     return true;
   }
   function remove(id, opts = {}) {
-    if (!has(id)) return false;
+    if (sending || !has(id)) return false;
     ids = ids.filter((x) => x !== id);
     changed();
     if (!opts.quiet) say(`Removed “${labelOf(id)}” from the basket — ${countText()}.`);
     return true;
   }
   function toggle(id) { return has(id) ? (remove(id), false) : (add(id), true); }
-  function clear() { if (!ids.length) return; ids = []; changed(); say('The basket is empty.'); }
+  function clear() { if (sending || !ids.length) return; ids = []; changed(); say('The basket is empty.'); }
   const countText = () => (ids.length === 1 ? '1 thing' : `${ids.length} things`);
   function changed() {
+    invalidatePreview();
     save();
     renderTray();
     paint();
-    if (open) { renderComposerState(); schedulePreview(); }
+    if (open) { renderSee(); renderComposerState(); schedulePreview(); }
+  }
+  function invalidatePreview() {
+    clearTimeout(pvTimer);
+    if (pv.ctl) pv.ctl.abort();
+    pv.seq++;
+    pv = { key: null, data: null, err: null, busy: false, seq: pv.seq, ctl: null };
+    review = null;
+    reviewKey = null;
+  }
+  function pausePreview() {
+    clearTimeout(pvTimer);
+    if (!pv.ctl) return;
+    pv.ctl.abort();
+    pv.seq++;
+    pv.busy = false; pv.ctl = null;
+    if (review && reviewKey === pvKey()) { pv.key = reviewKey; pv.data = review; }
+    else { pv.key = null; pv.data = null; }
   }
   function say(text) {
     if (!el.live) return;
@@ -193,7 +215,10 @@
   }
   const stopTimer = () => { clearTimeout(plusTimer); plusTimer = null; };
   function showPlus(t) { stopTimer(); setPlus(t); }
-  function hidePlusSoon(ms = 260) { stopTimer(); plusTimer = setTimeout(hidePlus, ms); }
+  function hidePlusSoon(ms = 260) {
+    stopTimer();
+    plusTimer = setTimeout(() => { if (document.activeElement === el.plus) stopTimer(); else hidePlus(); }, ms);
+  }
   function hidePlus() { stopTimer(); if (el.plus) el.plus.hidden = true; plusFor = null; }
 
   function onOver(e) {
@@ -210,6 +235,7 @@
     if (!moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; if (moveEv) onOver(moveEv); });
   }
   function onFocusIn(e) {
+    if (e.target === el.plus) { stopTimer(); return; }
     const t = target(e.target);
     if (t) {
       lastElFocus = t;
@@ -217,12 +243,20 @@
     }
   }
   function onFocusOut(e) {
-    if (plusFor && !(e.relatedTarget && plusFor.contains(e.relatedTarget))) hidePlusSoon(120);
+    if (plusFor && e.relatedTarget !== el.plus && !(e.relatedTarget && plusFor.contains(e.relatedTarget))) hidePlusSoon(120);
   }
   // Shift+click adds (or removes) instead of opening; the map must not start a pan or a text selection for it
   function shiftTarget(e) {
     if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.button > 0) return null;
     if (el.tray.contains(e.target) || el.comp.contains(e.target)) return null;
+    if (el.plus.contains(e.target)) {
+      // A floating plus can overlap a neighbouring element; Shift-click addresses what is underneath it.
+      for (const hit of document.elementsFromPoint(e.clientX, e.clientY)) {
+        const underlying = target(hit);
+        if (underlying) return underlying;
+      }
+      return plusFor;
+    }
     return target(e.target);
   }
   function onPointerDownCapture(e) {
@@ -257,10 +291,12 @@
       return;
     }
     const focusId = document.activeElement && document.activeElement.closest && document.activeElement.closest('.ab-chip') ? document.activeElement.closest('.ab-chip').dataset.id : null;
-    el.count.textContent = String(n);
-    el.countWord.textContent = n === 1 ? 'thing' : 'things';
+    el.count.querySelector('.ab-tray-n').textContent = `${n} selected`;
+    el.count.setAttribute('aria-expanded', String(chipsOpen));
+    el.count.setAttribute('aria-label', `${n} selected. ${chipsOpen ? 'Hide' : 'Show'} basket items.`);
+    el.chips.hidden = !chipsOpen;
     el.chips.innerHTML = ids.map((id) => {
-      const l = labelOf(id), k = kindName(id);
+      const l = elementOf(id) ? labelOf(id) : `Unavailable · ${labelOf(id)}`, k = kindName(id);
       return `<li class="ab-chip k-${esc(kindOf(id))}" data-id="${esc(id)}" title="${esc(`${k}: ${l} (${id})`)}">${glyph(kindOf(id))}<span class="ab-chip-t">${esc(l)}</span><button type="button" class="ab-chip-x" data-ab-remove="${esc(id)}" aria-label="${esc(`Remove ${k.toLowerCase()} “${l}” from the basket`)}">×</button></li>`;
     }).join('');
     if (focusId) { const b = el.chips.querySelector(`[data-id="${CSS.escape(focusId)}"] .ab-chip-x`); if (b) b.focus({ preventScroll: true }); }
@@ -268,6 +304,7 @@
       b.setAttribute('aria-expanded', String(open && verb === b.dataset.abVerb));
       b.classList.toggle('is-active', open && verb === b.dataset.abVerb);
     });
+    el.tray.querySelectorAll('button').forEach((b) => { b.disabled = sending; });
     const was = t.hidden;
     t.hidden = false;
     document.documentElement.setAttribute('data-basket', '');
@@ -287,6 +324,15 @@
       return;
     }
     if (e.target.closest('[data-ab-clear]')) { clear(); return; }
+    if (e.target.closest('[data-ab-count]')) {
+      chipsOpen = !chipsOpen;
+      renderTray();
+      if (chipsOpen) {
+        const first = el.chips.querySelector('.ab-chip-x');
+        if (first) first.focus({ preventScroll: true });
+      } else el.count.focus({ preventScroll: true });
+      return;
+    }
     const v = e.target.closest('[data-ab-verb]');
     if (v) {
       if (open && verb === v.dataset.abVerb) closeComposer();
@@ -296,13 +342,21 @@
 
   // ───────── the composer ─────────
   function openComposer(v, from) {
+    if (sending) return;
     const wasOpen = open;
-    verb = v === 'ask' ? 'ask' : 'brief';
+    const nextVerb = v === 'ask' ? 'ask' : 'brief';
+    if (verb !== nextVerb) {
+      drafts[verb] = el.text.value;
+      invalidatePreview();
+    }
+    verb = nextVerb;
+    el.text.value = drafts[verb];
     open = true;
     if (!wasOpen) returnFocus = from || document.activeElement;
     el.comp.hidden = false;
     el.comp.dataset.verb = verb;
     renderComposerState();
+    renderSee();
     renderTray();
     if (!reduced() && !wasOpen) { el.comp.classList.add('is-enter'); requestAnimationFrame(() => requestAnimationFrame(() => el.comp.classList.remove('is-enter'))); }
     el.text.focus({ preventScroll: true });
@@ -312,8 +366,7 @@
     if (!open) return;
     open = false;
     el.comp.hidden = true;
-    if (pv.ctl) pv.ctl.abort();
-    clearTimeout(pvTimer);
+    pausePreview();
     renderTray();
     if (opts.focus !== false) {
       const back = returnFocus && returnFocus.isConnected && !returnFocus.closest('[hidden]') ? returnFocus
@@ -341,17 +394,20 @@
     el.text.placeholder = verb === 'ask' ? 'e.g. Why was it built like this? What does this depend on?' : 'e.g. Make expired items removable in one go';
     c.querySelectorAll('[data-ab-setverb]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.abSetverb === verb)));
     el.sub.textContent = `About ${countText()} in your basket.`;
-    el.seeHead.textContent = 'What Claude will see';
     el.missWrap.hidden = verb !== 'brief';
     el.keep.checked = keep;
     counter(el.text, el.textCount); counter(el.prop, el.propCount);
     const why = invalid();
     const blocked = !!(pv.err && pv.err.status === 400 && pv.err.key === idsKey());
     el.send.disabled = !!why || blocked || sending;
-    el.send.textContent = sending ? 'Sending…' : verb === 'ask' ? 'Send question' : 'Send brief';
+    el.send.textContent = sending ? 'Queuing…' : 'Send';
+    el.text.disabled = sending; el.prop.disabled = sending; el.keep.disabled = sending;
+    c.querySelector('[data-ab-close]').disabled = sending;
+    el.plus.disabled = sending;
+    el.tray.querySelectorAll('button').forEach((b) => { b.disabled = sending; });
     el.hint.textContent = why || '';
     el.hint.hidden = !why;
-    el.copy.disabled = !api.config() || !ids.length || ids.length > MAX_ELEMENTS;
+    el.copy.disabled = sending || !api.config() || !ids.length || ids.length > MAX_ELEMENTS;
   }
   function counter(ta, out) {
     const n = ta.value.length;
@@ -387,27 +443,71 @@
       return { status: 0, j: { ok: false, error: 'Could not reach the page server (is serve.py still running?)' } };
     }
   }
+  async function postActions(body) {
+    const cfg = api.config();
+    if (!cfg) return { status: 0, j: { ok: false, error: 'The page server is not available.' } };
+    try {
+      const r = await fetch('/__actions', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Itinerary-Token': cfg.token },
+        body: JSON.stringify(Object.assign({ state: api.stateParam() }, body)),
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+      if (r.status === 403 && /token/.test(j.error || '')) {
+        await api.reloadConfig();
+        j.error = 'The page server was restarted — the page has reconnected. Please try again.';
+      }
+      return { status: r.status, j };
+    } catch (e) { return { status: 0, j: { ok: false, error: 'Could not reach the page server.' } }; }
+  }
+  async function postComments(body) {
+    const cfg = api.config();
+    if (!cfg) return { status: 0, j: { ok: false, error: 'The page server is not available.' } };
+    try {
+      const r = await fetch('/__comments', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Itinerary-Token': cfg.token },
+        body: JSON.stringify(Object.assign({ state: api.stateParam() }, body)),
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+      if (r.status === 403 && /token/.test(j.error || '')) {
+        await api.reloadConfig();
+        j.error = 'The page server was restarted — the page has reconnected. Please try again.';
+      }
+      return { status: r.status, j };
+    } catch (e) { return { status: 0, j: { ok: false, error: 'Could not reach the page server.' } }; }
+  }
   const bodyFor = (preview) => {
     const b = { verb, elements: ids.slice(), text: textVal(), state: api.stateParam() };
     if (verb === 'brief' && propVal().trim()) b.proposal = propVal();
     if (preview) b.preview = true;
+    else if (review && reviewKey === pvKey()) {
+      b.preview_hash = review.delivery_hash;
+      b.source_fingerprint = review.source_fingerprint;
+    }
     return b;
   };
   async function runPreview() {
     if (!open) return null;
     const key = pvKey();
-    if (pv.key === key && (pv.data || pv.busy)) return pv.data;
+    if (pv.key === key && pv.data) return pv.data;
+    if (pv.key === key && pv.busy) {
+      await pv.pending;
+      return pv.key === key ? pv.data : null;
+    }
     if (!ids.length || ids.length > MAX_ELEMENTS || !api.config()) { pv = Object.assign(pv, { key: null, data: null, err: null }); renderSee(); return null; }
     if (pv.ctl) pv.ctl.abort();
     const ctl = new AbortController();
     const seq = ++pv.seq;
     pv.ctl = ctl; pv.busy = true; pv.key = key;
     renderSee();
-    const { status, j } = await post(bodyFor(true), ctl.signal);
+    const pending = post(bodyFor(true), ctl.signal);
+    pv.pending = pending;
+    const { status, j } = await pending;
     if (seq !== pv.seq) return null;                    // a newer preview is under way
     pv.busy = false; pv.ctl = null;
     if (status === -1) return null;
-    if (j && j.ok) { pv.data = j; pv.err = null; }
+    if (j && j.ok) { pv.data = j; pv.err = null; review = j; reviewKey = key; }
     else { pv.data = null; pv.key = null; pv.err = { status, text: (j && j.error) || 'Something went wrong', unknown: (j && j.unknown) || [], key: idsKey() }; }
     renderSee();
     renderComposerState();
@@ -428,18 +528,32 @@
     if (!d) {
       el.sum.textContent = pv.busy ? 'Composing…' : !api.config() ? 'Needs the page server (serve.py).' : '';
       el.meter.hidden = true;
-      if (!pv.busy) { el.missList.innerHTML = ''; el.missEmpty.hidden = true; el.md.innerHTML = ''; }
+      if (!pv.busy) {
+        el.missList.innerHTML = ''; delete el.missList.dataset.sig;
+        el.missHead.textContent = 'Checking what Claude may be missing…';
+        el.missEmpty.hidden = true;
+        el.md.innerHTML = ''; delete el.md.dataset.src;
+        el.deliveryMode.textContent = ''; el.complete.hidden = true;
+        el.previewNote.textContent = '';
+        el.fullMd.innerHTML = ''; delete el.fullMd.dataset.src;
+      }
       return;
     }
-    const n = d.chars || (d.context_md || '').length;
     el.sum.textContent = d.summary || '';
     el.meter.hidden = false;
-    el.size.textContent = fmtChars(n);
-    el.bar.style.setProperty('--f', Math.min(1, n / HOOK_BUDGET).toFixed(3));
-    el.meter.classList.toggle('is-over', n > HOOK_BUDGET);
-    el.over.hidden = n <= HOOK_BUDGET;
+    el.size.textContent = `Complete context · ${fmtChars((d.context_md || '').length)}`;
     renderMissing(d.likely_missing || []);
-    renderMd(d.context_md || '');
+    renderMd(d.delivery_md || d.context_md || '');
+    el.deliveryMode.textContent = d.delivery_mode === 'artifact'
+      ? 'This complete context is attached as a required-read artifact.' : 'This complete context will be included inline.';
+    el.previewNote.textContent = d.delivery_mode === 'artifact'
+      ? 'The full context is attached; this is the frozen body. Routing headers and read-receipt instructions are added at handoff.'
+      : 'This is the frozen inline body. Routing headers and read-receipt instructions are added at handoff.';
+    el.complete.hidden = d.delivery_mode !== 'artifact';
+    if (d.delivery_mode === 'artifact') {
+      el.completeSummary.textContent = `Complete attached message · ${fmtChars((d.context_md || '').length)}`;
+      renderMdInto(el.fullMd, d.context_md || '');
+    }
   }
   function renderMissing(list) {
     if (verb !== 'brief') return;
@@ -449,7 +563,7 @@
     const f = document.activeElement && el.missList.contains(document.activeElement) ? document.activeElement.closest('li') : null;
     const fIdx = f ? [...el.missList.children].indexOf(f) : -1;
     el.missList.dataset.sig = sig;
-    el.missHead.textContent = show.length ? `Likely missing · ${show.length}` : 'Likely missing';
+    el.missHead.textContent = `${show.length} thing${show.length === 1 ? '' : 's'} Claude may be missing`;
     el.missEmpty.hidden = !!show.length;
     el.missList.innerHTML = show.map((m) => {
       const known = !!elementOf(m.id);
@@ -465,31 +579,76 @@
     }
   }
   function renderMd(md) {
-    if (el.md.dataset.src === md) return;
-    el.md.dataset.src = md;
-    if (window.marked && window.DOMPurify) el.md.innerHTML = window.DOMPurify.sanitize(window.marked.parse(md));
-    else { const pre = document.createElement('pre'); pre.className = 'ab-md-pre'; pre.textContent = md; el.md.replaceChildren(pre); }
+    renderMdInto(el.md, md);
+  }
+  function renderMdInto(node, md) {
+    if (node.dataset.src === md) return;
+    node.dataset.src = md;
+    if (window.marked && window.DOMPurify) node.innerHTML = window.DOMPurify.sanitize(window.marked.parse(md));
+    else { const pre = document.createElement('pre'); pre.className = 'ab-md-pre'; pre.textContent = md; node.replaceChildren(pre); }
   }
 
   // ── send ──
   let sendErr = false;
   async function send() {
     if (sending || invalid()) { renderComposerState(); return; }
-    sending = true; sendErr = false;
+    sending = true;
+    if (sendErr) el.err.hidden = true;
+    sendErr = false;
     renderComposerState();
     const sentVerb = verb;
+    const key = pvKey();
+    let baseline = reviewKey === key ? review : await runPreview();
+    if (key !== pvKey() || !open) { sending = false; renderComposerState(); return; }
+    if (!baseline || !baseline.delivery_hash || !baseline.source_fingerprint) {
+      sending = false;
+      sendErr = true;
+      el.err.hidden = false;
+      el.errText.textContent = pv.err ? pv.err.text : 'The delivery preview is not ready yet. Review it and try Send again.';
+      el.errFix.hidden = true;
+      renderComposerState();
+      el.err.focus({ preventScroll: true });
+      return;
+    }
     const { status, j } = await post(bodyFor(false));
     sending = false;
+    renderComposerState();
+    if (status === 409 && j && j.delivery_hash && j.source_fingerprint) {
+      pv = Object.assign(pv, { key, data: j, err: null, busy: false, ctl: null });
+      review = j; reviewKey = key;
+      sendErr = true;
+      el.see.open = true;
+      renderSee();
+      el.err.hidden = false;
+      el.errText.textContent = 'The project changed since this preview. Review the refreshed context, then press Send again.';
+      el.errFix.hidden = true;
+      renderComposerState();
+      el.err.focus({ preventScroll: true });
+      say('The project changed. Review the refreshed context before sending again.');
+      return;
+    }
+    if (status === 409) {
+      sendErr = true;
+      el.err.hidden = false;
+      el.errText.textContent = (j && j.error) || 'The project changed. Preparing a fresh preview; review it before sending again.';
+      el.errFix.hidden = true;
+      invalidatePreview(); renderSee(); renderComposerState(); schedulePreview(0);
+      el.err.focus({ preventScroll: true });
+      return;
+    }
     if (status > 0 && j && j.ok) {
       el.err.hidden = true;
-      api.toast(`${j.summary}. It will reach Claude with your next message in the chat.`);
-      el.text.value = ''; el.prop.value = '';
-      pv = Object.assign(pv, { key: null, data: null, err: null });
+      api.toast(`${j.summary}. Queued for Claude; handoff is not confirmed.`);
+      appendReceiptButton(j.id);
+      el.text.value = '';
+      if (sentVerb === 'brief') el.prop.value = '';
+      drafts[sentVerb] = '';
+      invalidatePreview();
       if (!keep) { ids = []; save(); paint(); }
       closeComposer({ focus: keep });
       renderTray();
       if (!keep && lastElFocus && lastElFocus.isConnected) lastElFocus.focus({ preventScroll: true });
-      say(`${sentVerb === 'ask' ? 'Question' : 'Brief'} sent. It will reach Claude with your next message in the chat.`);
+      say(`${sentVerb === 'ask' ? 'Question' : 'Brief'} queued for Claude.`);
       return;
     }
     sendErr = true;
@@ -500,29 +659,266 @@
     renderComposerState();
     el.err.focus({ preventScroll: true });
   }
+  function appendReceiptButton(id) {
+    const toast = document.getElementById('toast');
+    if (!toast || !id) return;
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'ab-toast-receipt';
+    button.dataset.abReceipt = id; button.textContent = 'View receipt';
+    toast.append(' '); toast.append(button);
+  }
+  const statusLabel = (status) => ({
+    queued: 'Queued · waiting in inbox', uncertain: 'Handoff unconfirmed', handed_over: 'Handed over · receipt unconfirmed',
+    acknowledged: 'Read receipt reported', failed: 'Delivery failed',
+  }[status] || 'Status unavailable');
+  const canRetry = (status) => status === 'uncertain' || status === 'failed';
+  async function openHistory(from, actionId = null) {
+    historyReturnFocus = from || document.activeElement;
+    historyActionId = actionId;
+    el.historyStatus.textContent = 'Loading messages…';
+    el.historyList.replaceChildren(); el.historyDetail.hidden = true; el.historyDetail.replaceChildren();
+    if (!el.historyDialog.open) el.historyDialog.showModal();
+    await loadHistory();
+    if (actionId) await showHistoryDetail(actionId);
+    else el.historyDialog.querySelector('[data-ab-history-close]').focus({ preventScroll: true });
+  }
+  async function loadHistory() {
+    el.historyStatus.textContent = 'Loading messages…';
+    const { status, j } = await postActions({ operation: 'history' });
+    if (!el.historyDialog.open) return;
+    if (!(status > 0 && j && j.ok && Array.isArray(j.entries))) {
+      el.historyStatus.textContent = (j && j.error) || 'Could not load messages.';
+      return;
+    }
+    el.historyStatus.textContent = j.entries.length ? `${j.entries.length} message${j.entries.length === 1 ? '' : 's'}` : 'No messages yet.';
+    el.historyList.innerHTML = j.entries.map((entry) => {
+      const state = entry.delivery_status || (entry.delivered === false ? 'queued' : 'uncertain');
+      const label = `${entry.verb === 'ask' ? 'Ask' : 'Brief'} · ${(entry.elements || []).length} selected`;
+      return `<article class="ab-history-row" data-id="${esc(entry.id)}"><div><strong>${esc(label)}</strong><span class="ab-history-state">${esc(statusLabel(state))}</span><time>${esc(entry.created || '')}</time></div>
+        <span class="ab-history-actions"><button type="button" class="ab-btn" data-ab-history-detail="${esc(entry.id)}">View details</button>${canRetry(state) ? `<button type="button" class="ab-btn" data-ab-retry="${esc(entry.id)}">Retry</button>` : ''}</span></article>`;
+    }).join('');
+  }
+  async function showHistoryDetail(id) {
+    historyActionId = id;
+    el.historyStatus.textContent = 'Loading message details…';
+    const { status, j } = await postActions({ operation: 'detail', id });
+    if (!el.historyDialog.open || historyActionId !== id) return;
+    if (!(status > 0 && j && j.ok && j.entry)) { el.historyStatus.textContent = (j && j.error) || 'Could not load message details.'; return; }
+    const entry = j.entry;
+    const state = entry.delivery_status || (entry.delivered === false ? 'queued' : 'uncertain');
+    el.historyStatus.textContent = statusLabel(state);
+    el.historyDetail.replaceChildren(); el.historyDetail.hidden = false;
+    const title = document.createElement('h3');
+    title.textContent = `${entry.verb === 'ask' ? 'Ask' : 'Brief'} receipt`;
+    const meta = document.createElement('p');
+    meta.textContent = `${statusLabel(state)} · ${(entry.elements || []).length} selected · ${entry.attempts || 0} handoff attempts`;
+    el.historyDetail.append(title, meta);
+    const identity = document.createElement('details'); identity.className = 'ab-history-payload';
+    const identityTitle = document.createElement('summary'); identityTitle.textContent = 'Record and content hashes';
+    const identityText = document.createElement('pre'); identityText.className = 'ab-md-pre';
+    identityText.textContent = `Message: ${entry.id || ''}\nHandoff SHA-256: ${entry.delivery_hash || 'not frozen yet'}\nComplete context SHA-256: ${entry.context_hash || 'not frozen yet'}\nReviewed at queue time: ${entry.preview_verified ? 'yes' : 'no (legacy submission)'}`;
+    identity.append(identityTitle, identityText); el.historyDetail.append(identity);
+    if (entry.delivery_error) { const err = document.createElement('p'); err.className = 'ab-history-error'; err.textContent = entry.delivery_error; el.historyDetail.append(err); }
+    const events = Array.isArray(entry.attempt_history) ? entry.attempt_history : Array.isArray(entry.events) ? entry.events : [];
+    if (events.length) {
+      const list = document.createElement('ul'); list.className = 'ab-history-events';
+      for (const event of events) { const li = document.createElement('li'); li.textContent = `${statusLabel(event.status)} · ${event.at || ''}`; list.append(li); }
+      el.historyDetail.append(list);
+      for (const event of events) {
+        if (typeof event.packet_md === 'string') appendHistoryMarkdown(el.historyDetail,
+          `Attempt ${event.attempt} · complete routing packet · SHA-256 ${event.packet_hash || ''}`, event.packet_md);
+      }
+    }
+    if (typeof entry.context_md === 'string') appendHistoryMarkdown(el.historyDetail, 'Complete composed context', entry.context_md);
+    if (typeof entry.delivery_md === 'string') appendHistoryMarkdown(el.historyDetail, 'Exact delivery message', entry.delivery_md);
+  }
+  function appendHistoryMarkdown(parent, label, value) {
+    const details = document.createElement('details'); details.className = 'ab-history-payload';
+    const summary = document.createElement('summary'); summary.textContent = label;
+    const content = document.createElement('div'); content.className = 'ab-md';
+    details.append(summary, content); parent.append(details); renderMdInto(content, value);
+  }
+  async function retryHistory(id, button) {
+    if (button) button.disabled = true;
+    const { status, j } = await postActions({ operation: 'retry', id });
+    if (!(status > 0 && j && j.ok)) {
+      el.historyStatus.textContent = (j && j.error) || 'Could not queue the retry.';
+      if (button) button.disabled = false;
+      return;
+    }
+    el.historyStatus.textContent = 'Retry queued. It may repeat work if the earlier handoff reached Claude.';
+    await loadHistory();
+    await showHistoryDetail(id);
+    el.historyStatus.textContent = 'Retry queued. It may repeat work if the earlier handoff reached Claude.';
+  }
+  async function refreshHistory() {
+    const id = historyActionId;
+    await loadHistory();
+    if (id && el.historyDialog.open) await showHistoryDetail(id);
+  }
+  async function openNotes(from) {
+    notesReturnFocus = from || document.activeElement;
+    el.notesStatus.textContent = 'Loading pinned notes…';
+    el.notesAnchorCount.textContent = `New note about ${countText()} in this basket.`;
+    el.notesPin.disabled = !ids.length;
+    el.notesList.replaceChildren();
+    if (!el.notesDialog.open) el.notesDialog.showModal();
+    await loadNotes();
+    if (el.notesDialog.open) el.notesText.focus({ preventScroll: true });
+  }
+  async function loadNotes() {
+    el.notesStatus.textContent = 'Loading pinned notes…';
+    const query = { operation: 'list' };
+    if (!el.notesAll.checked) query.elements = ids.slice();
+    const { status, j } = await postComments(query);
+    if (!el.notesDialog.open) return;
+    if (!(status > 0 && j && j.ok && Array.isArray(j.comments))) {
+      el.notesStatus.textContent = (j && j.error) || 'Could not load pinned notes.';
+      return;
+    }
+    notesCache = j.comments;
+    el.notesStatus.textContent = j.comments.length ? `${j.comments.length} note${j.comments.length === 1 ? '' : 's'}${el.notesAll.checked ? ' in this project' : ' connected to this selection'}.` : 'No notes found in this view.';
+    el.notesList.innerHTML = j.comments.map(renderNote).join('');
+  }
+  function renderNote(note) {
+    const anchors = (note.elements || []).map((id) => {
+      const exists = !!elementOf(id);
+      return `<li class="${exists ? '' : 'is-orphan'}">${esc(exists ? labelOf(id) : `Unresolved anchor: ${id}`)}</li>`;
+    }).join('');
+    const usable = (note.elements || []).filter((id) => elementOf(id));
+    const orphanCount = (note.elements || []).length - usable.length;
+    const feedbackWarning = orphanCount
+      ? `<p class="ab-note-warning">${orphanCount} anchor${orphanCount === 1 ? '' : 's'} no longer resolve. Feedback will use the ${usable.length} remaining.</p>` : '';
+    const state = note.status === 'resolved' ? 'Resolved' : 'Open';
+    const statusButton = note.status === 'resolved'
+      ? `<button type="button" class="ab-btn" data-ab-note-status="reopen" data-id="${esc(note.id)}" data-revision="${esc(note.revision)}">Reopen</button>`
+      : `<button type="button" class="ab-btn" data-ab-note-status="resolve" data-id="${esc(note.id)}" data-revision="${esc(note.revision)}">Resolve</button>`;
+    return `<article class="ab-note" data-id="${esc(note.id)}"><div class="ab-note-head"><strong>${esc(state)}</strong></div>
+      <p class="ab-note-text">${esc(note.text)}</p><ul class="ab-note-anchors">${anchors}</ul>${feedbackWarning}
+      <details class="ab-history-payload"><summary>Note record</summary><p class="ab-note-id">${esc(note.id)}</p><time>${esc(note.created || '')}</time></details>
+      <div class="ab-note-actions">${statusButton}<button type="button" class="ab-btn ab-primary" data-ab-note-feedback="${esc(note.id)}" ${usable.length ? '' : 'disabled'}>Send as feedback</button></div></article>`;
+  }
+  async function pinNote() {
+    if (notesBusy) return;
+    const text = el.notesText.value;
+    if (!text.trim() || !ids.length) {
+      el.notesStatus.textContent = !ids.length ? 'Select at least one element before pinning a note.' : 'Write a note first.';
+      return;
+    }
+    notesBusy = true; setNotesBusy(true); el.notesStatus.textContent = 'Pinning note…';
+    const { status, j } = await postComments({ operation: 'create', elements: ids.slice(), text });
+    notesBusy = false; setNotesBusy(false);
+    if (!(status > 0 && j && j.ok && j.comment)) { el.notesStatus.textContent = (j && j.error) || 'Could not pin the note.'; return; }
+    el.notesText.value = '';
+    await loadNotes();
+    if (!el.notesDialog.open) return;
+    el.notesStatus.textContent = 'Note pinned to this selection.';
+    el.notesText.focus({ preventScroll: true });
+  }
+  function setNotesBusy(busy) {
+    el.notesText.disabled = busy; el.notesPin.disabled = busy;
+    el.notesAll.disabled = busy;
+    el.notesDialog.querySelector('[data-ab-notes-refresh]').disabled = busy;
+    el.notesDialog.querySelectorAll('button[data-ab-note-status]').forEach((button) => { button.disabled = busy; });
+    el.notesDialog.querySelectorAll('button[data-ab-note-feedback]').forEach((button) => {
+      const note = notesCache.find((row) => row.id === button.dataset.abNoteFeedback);
+      button.disabled = busy || !note || !note.elements.some((anchor) => elementOf(anchor));
+    });
+  }
+  async function updateNote(id, revision, operation) {
+    if (notesBusy) return;
+    notesBusy = true; setNotesBusy(true); el.notesStatus.textContent = operation === 'resolve' ? 'Resolving note…' : 'Reopening note…';
+    const { status, j } = await postComments({ operation, id, revision });
+    notesBusy = false; setNotesBusy(false);
+    if (!(status > 0 && j && j.ok && j.comment)) {
+      el.notesStatus.textContent = status === 409
+        ? 'This note changed elsewhere. Refresh the notes and try again.' : (j && j.error) || 'Could not update the note.';
+      return;
+    }
+    await loadNotes();
+    el.notesStatus.textContent = operation === 'resolve' ? 'Note resolved.' : 'Note reopened.';
+  }
+  function sendNoteAsFeedback(id) {
+    const item = [...el.notesList.querySelectorAll('.ab-note')].find((row) => row.dataset.id === id);
+    if (!item) return;
+    const note = notesCache.find((row) => row.id === id);
+    if (!note) return;
+    const valid = note.elements.filter((anchor) => elementOf(anchor));
+    if (!valid.length) { el.notesStatus.textContent = 'This note has no anchors in the current model, so it cannot be sent as feedback yet.'; return; }
+    const currentDraft = verb === 'brief' ? el.text.value : drafts.brief;
+    const combinedDraft = currentDraft.trim() ? `${currentDraft}\n\n${note.text}` : note.text;
+    const attribution = `Pinned feedback: ${note.id}. Consider this feedback through the normal iteration loop and gates.`;
+    const combinedProposal = el.prop.value.trim() ? `${el.prop.value}\n\n${attribution}` : attribution;
+    const combinedIds = [...new Set([...ids, ...valid])];
+    if (combinedDraft.length > MAX_TEXT || combinedProposal.length > MAX_TEXT || combinedIds.length > MAX_ELEMENTS) {
+      el.notesStatus.textContent = 'This note and the current Brief exceed a field or selection limit. Edit the Brief first; your note and draft are preserved.';
+      return;
+    }
+    drafts.brief = combinedDraft;
+    el.prop.value = combinedProposal;
+    ids = combinedIds;
+    changed();
+    const source = notesReturnFocus && notesReturnFocus.isConnected ? notesReturnFocus : el.send;
+    el.notesDialog.close();
+    openComposer('brief', source);
+    el.text.value = drafts.brief;
+    renderComposerState();
+    renderTray();
+    schedulePreview(0);
+    say(`Pinned note ${note.id} added to the Brief draft. Send when you are ready.`);
+  }
+  let notesCache = [];
+  function onNotesClick(e) {
+    if (e.target.closest('[data-ab-notes-close]')) { el.notesDialog.close(); return; }
+    if (e.target.closest('[data-ab-notes-refresh]')) { loadNotes(); return; }
+    if (e.target.closest('[data-ab-notes-pin]')) { pinNote(); return; }
+    const status = e.target.closest('[data-ab-note-status]');
+    if (status) { updateNote(status.dataset.id, status.dataset.revision, status.dataset.abNoteStatus); return; }
+    const feedback = e.target.closest('[data-ab-note-feedback]');
+    if (feedback) sendNoteAsFeedback(feedback.dataset.abNoteFeedback);
+  }
   async function copyPrompt() {
-    let d = pv.key === pvKey() ? pv.data : null;
-    if (!d) d = await runPreview();
+    const key = pvKey();
+    const old = { review, reviewKey, data: pv.data, key: pv.key };
+    if (sendErr) { sendErr = false; el.err.hidden = true; }
+    invalidatePreview();
+    let d = await runPreview();
+    if (!d && old.review && old.reviewKey === pvKey()) {
+      review = old.review; reviewKey = old.reviewKey; pv.key = old.key || old.reviewKey; pv.data = old.data || old.review;
+      renderSee();
+    }
+    if (key !== pvKey() || !open) { api.toast('The context changed — review it and copy again.'); return; }
     if (!d || !d.context_md) { api.toast(pv.err ? pv.err.text : 'Nothing to copy yet'); return; }
+    el.see.open = true;
     const ok = await api.copy(d.context_md);
     api.toast(ok ? 'Copied — paste it into the chat with Claude.' : 'Could not copy to the clipboard');
   }
   function onCompClick(e) {
     if (e.target.closest('[data-ab-close]')) { closeComposer(); return; }
     const v = e.target.closest('[data-ab-setverb]');
-    if (v) { if (v.dataset.abSetverb !== verb) { verb = v.dataset.abSetverb; pv.key = null; renderComposerState(); renderTray(); renderSee(); schedulePreview(0); } return; }
+    if (v) { if (v.dataset.abSetverb !== verb) { drafts[verb] = el.text.value; invalidatePreview(); verb = v.dataset.abSetverb; el.text.value = drafts[verb]; renderComposerState(); renderTray(); renderSee(); schedulePreview(0); } return; }
     const a = e.target.closest('[data-ab-add]');
-    if (a) { add(a.dataset.abAdd); renderMissing((pv.data && pv.data.likely_missing) || []); return; }
+    if (a) { add(a.dataset.abAdd); el.missHead.focus({ preventScroll: true }); return; }
     if (e.target.closest('[data-ab-send]')) { send(); return; }
     if (e.target.closest('[data-ab-copy]')) { copyPrompt(); return; }
+    if (e.target.closest('[data-ab-history]')) { openHistory(e.target.closest('[data-ab-history]')); return; }
+    if (e.target.closest('[data-ab-notes]')) { openNotes(e.target.closest('[data-ab-notes]')); return; }
     if (e.target.closest('[data-ab-dropunknown]')) {
       const bad = new Set((pv.err && pv.err.unknown) || []);
       ids = ids.filter((x) => !bad.has(x)); pv.err = null; sendErr = false; el.err.hidden = true; changed();
     }
   }
   function onCompKey(e) {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeComposer(); return; }
+    if (e.key === 'Escape' && !sending) { e.preventDefault(); e.stopPropagation(); closeComposer(); return; }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); }
+  }
+  function onHistoryClick(e) {
+    if (e.target.closest('[data-ab-history-close]')) { el.historyDialog.close(); return; }
+    if (e.target.closest('[data-ab-history-refresh]')) { refreshHistory(); return; }
+    const detail = e.target.closest('[data-ab-history-detail]');
+    if (detail) { showHistoryDetail(detail.dataset.abHistoryDetail); return; }
+    const retry = e.target.closest('[data-ab-retry]');
+    if (retry) retryHistory(retry.dataset.abRetry, retry);
   }
 
   // ───────── build ─────────
@@ -530,7 +926,7 @@
     const plus = document.createElement('button');
     plus.type = 'button';
     plus.className = 'ab-plus';
-    plus.tabIndex = -1;
+    plus.tabIndex = 0;
     plus.hidden = true;
     plus.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path class="ab-p-add" d="M8 3.5v9M3.5 8h9"/><path class="ab-p-on" d="M4 8.4l2.6 2.6L12 5.4"/></svg>';
     plus.addEventListener('pointerdown', (e) => e.preventDefault());       // the focus stays where it was
@@ -544,10 +940,10 @@
     tray.setAttribute('role', 'region');
     tray.setAttribute('aria-label', 'Basket for Claude');
     tray.innerHTML = `<div class="ab-tray-in">
-        <p class="ab-tray-k"><span class="ab-tray-n">0</span> <span class="ab-tray-w">things</span><span class="sr-only"> in the basket</span></p>
-        <ul class="ab-chips" aria-label="In the basket"></ul>
-        <button type="button" class="ab-clear" data-ab-clear title="Empty the basket">Clear</button>
+        <button type="button" class="ab-tray-count" data-ab-count aria-controls="ab-chips" aria-expanded="false"><span class="ab-tray-n">0 selected</span></button>
+        <ul class="ab-chips" id="ab-chips" aria-label="In the basket" hidden></ul>
         <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
+        <button type="button" class="ab-clear" data-ab-clear aria-label="Empty the basket" title="Empty the basket">×</button>
       </div>`;
 
     const comp = document.createElement('section');
@@ -559,63 +955,111 @@
     comp.setAttribute('aria-labelledby', 'ab-c-title');
     comp.innerHTML = `<header class="ab-c-head">
         <h2 id="ab-c-title" class="ab-c-title">Brief Claude</h2>
-        <div class="vtoggle ab-c-verb" role="group" aria-label="Kind of message"><button type="button" class="vt" data-ab-setverb="ask" aria-pressed="false">Ask</button><button type="button" class="vt" data-ab-setverb="brief" aria-pressed="true">Brief</button></div>
         <button type="button" class="ab-c-x" data-ab-close aria-label="Close (Esc)" title="Close (Esc)">×</button>
       </header>
       <p class="ab-c-sub"></p>
       <div class="ab-f"><label class="ab-f-l" for="ab-text"></label>
         <textarea id="ab-text" class="ab-ta" rows="3" maxlength="${MAX_TEXT}"></textarea><span class="ab-count" hidden></span></div>
-      <div class="ab-f ab-only-brief"><label class="ab-f-l" for="ab-prop">What Claude should know <span class="ab-f-or">/ your proposal</span></label>
+      <details class="ab-advanced ab-only-brief"><summary>Your context and proposal</summary><div class="ab-f"><label class="ab-f-l" for="ab-prop">What Claude should know <span class="ab-f-or">/ your proposal</span></label>
         <p class="ab-f-h" id="ab-prop-h">Constraints, gotchas, history — “I think we should do X because Y”.</p>
-        <textarea id="ab-prop" class="ab-ta" rows="4" maxlength="${MAX_TEXT}" aria-describedby="ab-prop-h"></textarea><span class="ab-count" hidden></span></div>
-      <section class="ab-see" aria-labelledby="ab-see-h">
-        <h3 id="ab-see-h" class="ab-see-h">What Claude will see</h3>
+        <textarea id="ab-prop" class="ab-ta" rows="4" maxlength="${MAX_TEXT}" aria-describedby="ab-prop-h"></textarea><span class="ab-count" hidden></span></div></details>
+      <details class="ab-miss ab-only-brief">
+        <summary class="ab-miss-h">Things Claude may be missing</summary>
+        <p class="ab-miss-note">Suggestions from the relation graph: related items, repeated definitions, and files that may need review.</p>
+        <ul class="ab-miss-list"></ul>
+        <p class="ab-miss-empty" hidden>No candidate found in these checks.</p>
+      </details>
+      <details class="ab-see" aria-labelledby="ab-see-h">
+        <summary id="ab-see-h" class="ab-see-h">Context preview</summary>
         <p class="ab-see-sum" aria-live="polite"></p>
-        <div class="ab-meter" hidden><span class="ab-bar" aria-hidden="true"><i></i></span><span class="ab-size"></span>
-          <span class="ab-over" hidden>Over ≈ 9 k: the longest file excerpts are left out when it reaches the chat.</span></div>
-        <div class="ab-miss">
-          <h4 class="ab-miss-h" tabindex="-1">Likely missing</h4>
-          <p class="ab-miss-note">Related elements not in your basket, out-of-date files and contradicting decisions — from the relation graph, not guessed.</p>
-          <ul class="ab-miss-list"></ul>
-          <p class="ab-miss-empty" hidden>Nothing obvious is missing.</p>
-        </div>
-        <details class="ab-prev"><summary>Show exactly what Claude will see</summary><div class="ab-md md"></div></details>
-      </section>
+        <div class="ab-meter" hidden><span class="ab-size"></span></div>
+        <p class="ab-delivery-mode"></p>
+        <p class="ab-f-h ab-preview-note"></p>
+        <div class="ab-md md"></div>
+        <details class="ab-complete" hidden><summary>Complete attached message</summary><div class="ab-md ab-full-md"></div></details>
+      </details>
       <div class="ab-err" role="alert" tabindex="-1" hidden><span class="ab-err-t"></span> <button type="button" class="link ab-err-fix" data-ab-dropunknown hidden>Remove them from the basket</button></div>
       <footer class="ab-c-foot">
-        <label class="ab-keep"><input type="checkbox" class="ab-keep-cb"> Keep the basket after sending</label>
-        <span class="ab-c-acts"><button type="button" class="ab-btn" data-ab-copy title="Copy the composed context to paste into any chat">Copy as prompt</button><button type="button" class="ab-btn ab-primary" data-ab-send>Send brief</button></span>
+        <details class="ab-advanced"><summary>More options</summary><label class="ab-keep"><input type="checkbox" class="ab-keep-cb"> Keep the basket after sending</label>
+        <button type="button" class="ab-btn" data-ab-copy title="Copy the complete composed context">Copy full context</button>
+        <button type="button" class="ab-btn" data-ab-history>Messages</button>
+        <button type="button" class="ab-btn" data-ab-notes>Notes</button></details>
+        <span class="ab-c-acts"><button type="button" class="ab-btn ab-primary" data-ab-send>Send</button></span>
       </footer>
       <p class="ab-c-hint" hidden></p>
-      <p class="ab-c-note">It reaches Claude with your next message in the chat. Ctrl+Enter sends.</p>`;
+      <p class="ab-c-note">Ctrl+Enter sends. Queued items wait for your next chat message in Claude.</p>`;
 
     const live = document.createElement('p');
     live.className = 'sr-only';
     live.setAttribute('aria-live', 'polite');
 
-    document.body.append(tray, comp, plus, live);
+    const historyDialog = document.createElement('dialog');
+    historyDialog.className = 'ab-history';
+    historyDialog.setAttribute('aria-labelledby', 'ab-history-title');
+    historyDialog.innerHTML = `<header class="ab-history-head"><h2 id="ab-history-title">Messages</h2><span><button type="button" class="ab-btn" data-ab-history-refresh>Refresh</button><button type="button" class="ab-c-x" data-ab-history-close aria-label="Close messages">×</button></span></header>
+      <p class="ab-history-note">Queued messages wait for your next chat message in Claude. An unconfirmed handoff may have reached Claude. Read receipts are reported by the receiving agent.</p>
+      <p class="ab-history-retry-note">Retrying an unconfirmed message may repeat work.</p>
+      <p class="ab-history-status" role="status" aria-live="polite"></p><div class="ab-history-list"></div><section class="ab-history-detail" hidden></section>`;
+    const notesDialog = document.createElement('dialog');
+    notesDialog.className = 'ab-notes';
+    notesDialog.setAttribute('aria-labelledby', 'ab-notes-title');
+    notesDialog.innerHTML = `<header class="ab-history-head"><h2 id="ab-notes-title">Pinned notes</h2><span><button type="button" class="ab-btn" data-ab-notes-refresh>Refresh</button><button type="button" class="ab-c-x" data-ab-notes-close aria-label="Close notes">×</button></span></header>
+      <p class="ab-history-note">Pin a note to your selection, then choose whether to send it as feedback.</p>
+      <label class="ab-keep"><input type="checkbox" class="ab-notes-all"> Show all project notes</label>
+      <div class="ab-note-compose"><label for="ab-note-text">New note</label><textarea id="ab-note-text" maxlength="${MAX_TEXT}" rows="3" placeholder="Record a decision, constraint, or context to revisit later."></textarea><p class="ab-note-anchor-count"></p><button type="button" class="ab-btn ab-primary" data-ab-notes-pin>Pin note</button></div>
+      <p class="ab-notes-status" role="status" aria-live="polite"></p><div class="ab-notes-list"></div>`;
+    document.body.append(tray, comp, plus, live, historyDialog, notesDialog);
     el = {
       plus, tray, comp, live,
-      chips: tray.querySelector('.ab-chips'), count: tray.querySelector('.ab-tray-n'), countWord: tray.querySelector('.ab-tray-w'),
+      chips: tray.querySelector('.ab-chips'), count: tray.querySelector('[data-ab-count]'),
       title: comp.querySelector('.ab-c-title'), sub: comp.querySelector('.ab-c-sub'),
       text: comp.querySelector('#ab-text'), textLabel: comp.querySelector('label[for="ab-text"]'), textCount: comp.querySelector('#ab-text + .ab-count'),
       prop: comp.querySelector('#ab-prop'), propCount: comp.querySelector('#ab-prop + .ab-count'),
       see: comp.querySelector('.ab-see'), seeHead: comp.querySelector('.ab-see-h'), sum: comp.querySelector('.ab-see-sum'),
-      meter: comp.querySelector('.ab-meter'), bar: comp.querySelector('.ab-bar'), size: comp.querySelector('.ab-size'), over: comp.querySelector('.ab-over'),
+      meter: comp.querySelector('.ab-meter'), size: comp.querySelector('.ab-size'),
       missWrap: comp.querySelector('.ab-miss'), missHead: comp.querySelector('.ab-miss-h'), missList: comp.querySelector('.ab-miss-list'), missEmpty: comp.querySelector('.ab-miss-empty'),
-      md: comp.querySelector('.ab-md'),
+      md: comp.querySelector('.ab-see > .ab-md'), fullMd: comp.querySelector('.ab-full-md'), complete: comp.querySelector('.ab-complete'),
+      completeSummary: comp.querySelector('.ab-complete > summary'), deliveryMode: comp.querySelector('.ab-delivery-mode'),
+      previewNote: comp.querySelector('.ab-preview-note'),
       err: comp.querySelector('.ab-err'), errText: comp.querySelector('.ab-err-t'), errFix: comp.querySelector('.ab-err-fix'),
       keep: comp.querySelector('.ab-keep-cb'), copy: comp.querySelector('[data-ab-copy]'), send: comp.querySelector('[data-ab-send]'), hint: comp.querySelector('.ab-c-hint'),
+      historyDialog, historyStatus: historyDialog.querySelector('.ab-history-status'), historyList: historyDialog.querySelector('.ab-history-list'), historyDetail: historyDialog.querySelector('.ab-history-detail'),
+      notesDialog, notesStatus: notesDialog.querySelector('.ab-notes-status'), notesList: notesDialog.querySelector('.ab-notes-list'),
+      notesText: notesDialog.querySelector('#ab-note-text'), notesPin: notesDialog.querySelector('[data-ab-notes-pin]'), notesAnchorCount: notesDialog.querySelector('.ab-note-anchor-count'), notesAll: notesDialog.querySelector('.ab-notes-all'),
     };
     tray.addEventListener('click', onTrayClick);
+    tray.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && chipsOpen) { e.preventDefault(); e.stopPropagation(); chipsOpen = false; renderTray(); el.count.focus({ preventScroll: true }); }
+    });
     comp.addEventListener('click', onCompClick);
     comp.addEventListener('keydown', onCompKey);
-    const onInput = () => { sendErr = false; if (!pv.err) el.err.hidden = true; renderComposerState(); schedulePreview(); };
+    historyDialog.addEventListener('click', onHistoryClick);
+    historyDialog.addEventListener('close', () => {
+      const back = historyReturnFocus && historyReturnFocus.isConnected ? historyReturnFocus : (!el.comp.hidden ? el.copy : null);
+      if (back) back.focus({ preventScroll: true });
+      historyReturnFocus = null; historyActionId = null;
+    });
+    notesDialog.addEventListener('click', onNotesClick);
+    el.notesAll.addEventListener('change', loadNotes);
+    notesDialog.addEventListener('close', () => {
+      const back = notesReturnFocus && notesReturnFocus.isConnected ? notesReturnFocus : (!el.comp.hidden ? el.copy : null);
+      if (back) back.focus({ preventScroll: true });
+      notesReturnFocus = null;
+    });
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-ab-receipt]');
+      if (b) openHistory(b, b.dataset.abReceipt);
+    });
+    const onInput = () => { drafts[verb] = el.text.value; sendErr = false; invalidatePreview(); el.err.hidden = true; renderSee(); renderComposerState(); schedulePreview(); };
     el.text.addEventListener('input', onInput);
     el.prop.addEventListener('input', onInput);
     el.keep.addEventListener('change', () => { keep = el.keep.checked; save(); });
     // the markdown helpers load asynchronously: an open preview is drawn again once they are there
-    document.querySelectorAll('script[src^="https://"]').forEach((s) => s.addEventListener('load', () => { if (pv.data) { el.md.dataset.src = ''; renderMd(pv.data.context_md || ''); } }));
+    document.querySelectorAll('script[src^="https://"]').forEach((s) => s.addEventListener('load', () => {
+      if (!pv.data) return;
+      el.md.dataset.src = ''; renderMd(pv.data.delivery_md || pv.data.context_md || '');
+      if (pv.data.delivery_mode === 'artifact') { el.fullMd.dataset.src = ''; renderMdInto(el.fullMd, pv.data.context_md || ''); }
+    }));
 
     document.addEventListener('pointerover', onOver);
     document.addEventListener('pointermove', onMove, { passive: true });
@@ -646,19 +1090,26 @@
       build();
       if (ids.length) renderTray();
     },
-    // after every new state.json: drop what the model no longer knows; a different project starts an empty basket
+    // Preserve the person's selection across rebuilds; unavailable items require explicit removal.
     update() {
       if (!api) return;
       const m = mi();
       if (!m) return;
       const sc = curScope();
-      if (scope.project && sc.project && scope.project !== sc.project) ids = [];
+      const projectChanged = !!(scope.project && sc.project && scope.project !== sc.project);
+      if (projectChanged) ids = [];
       scope = sc;
-      const before = ids.length;
-      ids = ids.filter((id) => m.byId.has(id));
+      if (projectChanged) { changed(); return; }
+      const unavailable = ids.filter((id) => !m.byId.has(id));
+      if (unavailable.length) {
+        pv.err = { status: 400, text: 'Some selected items no longer exist in the current model. Review the basket.', unknown: unavailable, key: idsKey() };
+      } else if (pv.err && pv.err.unknown && pv.err.unknown.length) {
+        pv.err = null;
+      }
       save();
-      if (before !== ids.length || !el.tray.hidden || ids.length) renderTray();
+      if (!el.tray.hidden || ids.length) renderTray();
       paint();
+      if (open) { renderSee(); renderComposerState(); }
     },
     // a visible "Add to basket" button for a page with room for one (`ref` like `file:<path>`)
     button(ref, cls = 'act') {
