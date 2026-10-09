@@ -27,6 +27,7 @@ import datetime as dt
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -428,7 +429,7 @@ def parse_constitution(text: str) -> dict:
 CONNECTIONS = HERE / "connections.json"
 LINE_STYLES = ("solid", "dotted", "dashed", "double")
 COLOURS = ("ink", "accent", "warm", "muted", "green", "violet")
-DETECT_KINDS = ("links", "ids", "urls")
+DETECT_KINDS = ("links", "ids", "urls", "manifest")
 SNIPPET_CHARS = 160
 MAX_REFS_PER_FILE = 600
 _GLOB_RX: dict[str, re.Pattern] = {}
@@ -451,8 +452,32 @@ def glob_rx(pattern: str) -> re.Pattern:
     return rx
 
 
+def expand_braces(pattern: str) -> list[str]:
+    """`src/**/*.{py,ts}` -> [`src/**/*.py`, `src/**/*.ts`] (nested braces fine; no escapes)."""
+    m = re.search(r"\{([^{}]*)\}", pattern)
+    if not m:
+        return [pattern]
+    out: list[str] = []
+    for alt in m.group(1).split(","):
+        out += expand_braces(pattern[:m.start()] + alt + pattern[m.end():])
+    return out
+
+
 def glob_any(rel: str, patterns) -> bool:
-    return any(glob_rx(p).match(rel) for p in patterns or [])
+    return any(glob_rx(q).match(rel) for p in patterns or [] for q in expand_braces(p))
+
+
+def root_glob(root: Path, pattern: str):
+    """Files under `root` matching a glob (with {a,b} alternatives), deduplicated."""
+    seen = set()
+    for q in expand_braces(pattern):
+        try:
+            for h in root.glob(q):
+                if h not in seen and h.is_file():
+                    seen.add(h)
+                    yield h
+        except (OSError, ValueError):
+            continue
 
 
 def load_connections(path: Path | None = None) -> dict | None:
@@ -470,9 +495,21 @@ def validate_connections(cfg) -> list[str]:
     scan = cfg.get("scan", {})
     if not isinstance(scan, dict) or not isinstance(scan.get("include", []), list):
         errs.append("connections.json: scan.include must be a list of globs")
+    langs = cfg.get("languages", {})
+    if not isinstance(langs, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in langs.items()):
+        errs.append("connections.json: `languages` must map file extensions to language names")
     types = cfg.get("types")
     if not isinstance(types, list) or not types:
         return errs + ["connections.json: `types` must be a non-empty list"]
+    # names an ids rule's `like` may use: a type id (all its ids rules) or an ids rule's name
+    like_ok = set()
+    for t in types:
+        if isinstance(t, dict):
+            for r in t.get("detect") or []:
+                if isinstance(r, dict) and r.get("kind") == "ids" and not r.get("like"):
+                    like_ok.add(t.get("id"))
+                    if r.get("name"):
+                        like_ok.add(r["name"])
     seen = set()
     for t in types:
         tid = t.get("id") if isinstance(t, dict) else None
@@ -491,6 +528,9 @@ def validate_connections(cfg) -> list[str]:
             errs.append(f"type {tid}: style.line must be one of {', '.join(LINE_STYLES)}")
         if st.get("colour") not in COLOURS:
             errs.append(f"type {tid}: style.colour must be one of {', '.join(COLOURS)}")
+        for key in ("referenced_in", "not_referenced_in"):
+            if key in t and not isinstance(t[key], list):
+                errs.append(f"type {tid}: {key} must be a list of globs")
         det = t.get("detect")
         if not isinstance(det, list) or not det:
             errs.append(f"type {tid}: `detect` must be a non-empty list"); continue
@@ -498,17 +538,27 @@ def validate_connections(cfg) -> list[str]:
             where = f"type {tid} detect[{i}]"
             if not isinstance(r, dict) or r.get("kind") not in DETECT_KINDS:
                 errs.append(f"{where}: kind must be one of {', '.join(DETECT_KINDS)}"); continue
-            for key in ("pattern", "exclude_pattern"):
+            for key in ("pattern", "exclude_pattern", "line"):
                 if key in r:
                     try:
                         re.compile(r[key])
                     except (re.error, TypeError) as e:
                         errs.append(f"{where}: {key} does not compile ({e})")
             if r["kind"] == "ids":
-                if not isinstance(r.get("pattern"), str):
-                    errs.append(f"{where}: an `ids` rule needs a `pattern`")
+                like = r.get("like")
+                if like is not None:
+                    if not isinstance(like, list) or not like or not all(isinstance(x, str) for x in like):
+                        errs.append(f"{where}: `like` must be a non-empty list of type ids or ids-rule names")
+                    else:
+                        for x in like:
+                            if x not in like_ok:
+                                errs.append(f"{where}: `like` names {x!r}, which is no type with ids rules and no ids rule's name")
+                if not like and not isinstance(r.get("pattern"), str):
+                    errs.append(f"{where}: an `ids` rule needs a `pattern` (or `like`)")
+                if "as" in r and not isinstance(r["as"], str):
+                    errs.append(f"{where}: `as` must be a template string such as \"E-\1.\2\"")
                 dfs = r.get("defined_in")
-                if not isinstance(dfs, list) or not dfs:
+                if not like and (not isinstance(dfs, list) or not dfs):
                     errs.append(f"{where}: an `ids` rule needs `defined_in` (glob + anchor)")
                 for d in dfs or []:
                     if not isinstance(d, dict) or not isinstance(d.get("glob"), str):
@@ -519,7 +569,14 @@ def validate_connections(cfg) -> list[str]:
                                 re.compile(d[key], re.M)
                             except (re.error, TypeError) as e:
                                 errs.append(f"{where}: defined_in {key} {d[key]!r} does not compile ({e})")
-            for key in ("referenced_in", "extensions"):
+            if r["kind"] == "manifest":
+                if not isinstance(r.get("line"), str):
+                    errs.append(f"{where}: a `manifest` rule needs a `line` regex (group 1 or (?P<path>…) = the path)")
+                if "module" in r and not isinstance(r["module"], dict):
+                    errs.append(f"{where}: `module` must be an object (sep, suffixes)")
+                if "missing" in r and not isinstance(r["missing"], bool):
+                    errs.append(f"{where}: `missing` must be true or false")
+            for key in ("referenced_in", "not_referenced_in", "extensions", "roots", "skip_hosts"):
                 if key in r and not isinstance(r[key], list):
                     errs.append(f"{where}: {key} must be a list")
     return errs
@@ -560,6 +617,8 @@ class RefIndex:
         self.warnings: list[str] = []
         self.texts: dict[str, list[str]] = {}
         self.meta: dict[str, dict] = {}
+        self.langs = {k.lower().lstrip("."): v for k, v in (cfg.get("languages") or {}).items()}
+        self._defs: dict[str, dict] = {}
 
     def rel_ok(self, rel: str) -> bool:
         return bool(rel) and not any(part.startswith(".") or part == ".." for part in rel.split("/"))
@@ -571,14 +630,10 @@ class RefIndex:
         cap = int(scan.get("max_files") or 1500)
         out: set[str] = set()
         for g in inc:
-            try:
-                for h in self.root.glob(g):
-                    if h.is_file():
-                        rel = h.relative_to(self.root).as_posix()
-                        if self.rel_ok(rel) and not glob_any(rel, exc):
-                            out.add(rel)
-            except (OSError, ValueError):
-                continue
+            for h in root_glob(self.root, g):
+                rel = h.relative_to(self.root).as_posix()
+                if self.rel_ok(rel) and not glob_any(rel, exc):
+                    out.add(rel)
         files = sorted(out)
         if len(files) > cap:
             self.warnings.append(f"connections: {len(files)} files match scan.include, only the first {cap} are read")
@@ -597,18 +652,25 @@ class RefIndex:
             p = self.root / rel
             m = {"title": file_title(p, "\n".join(self.lines(rel)[:200])) if p.is_file() else None,
                  "abs": str(p), "exists": p.is_file()}
+            lang = self.langs.get(p.suffix.lower().lstrip("."))
+            if lang:
+                m["lang"] = lang          # a code file: the lens shows a code glyph and this tag
             self.meta[rel] = m
         return m
 
     # ---- ids: where each ID is defined ----
     def definitions(self, rule: dict) -> dict[str, list[dict]]:
-        pat = re.compile(rule["pattern"])
+        # `like` rules reuse another rule's definitions (same pattern + defined_in): read them once
+        key = json.dumps([rule.get("_def_pattern", rule["pattern"]), rule.get("defined_in")], sort_keys=True)
+        if key not in self._defs:
+            self._defs[key] = self._definitions(rule)
+        return self._defs[key]
+
+    def _definitions(self, rule: dict) -> dict[str, list[dict]]:
+        pat = re.compile(rule.get("_def_pattern", rule["pattern"]))
         defs: dict[str, list[dict]] = {}
         for d in rule.get("defined_in") or []:
-            try:
-                hits = sorted(h for h in self.root.glob(d["glob"]) if h.is_file())
-            except (OSError, ValueError):
-                continue
+            hits = sorted(root_glob(self.root, d["glob"]))
             note_rx = re.compile(d["note"]) if d.get("note") else None
             for h in hits:
                 rel = h.relative_to(self.root).as_posix()
@@ -693,8 +755,70 @@ class RefIndex:
                 return hits[0]
         return None
 
+    # ---- manifest: a path (or a module name) written on a line of a listing / an import ----
+    def resolve_listed(self, src: str, raw: str, rule: dict) -> str | None:
+        t = raw.strip().strip("<>\"'`[]")
+        if not t or re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I) or t.startswith("/") or "\\" in t:
+            return None
+        here = posixpath.dirname(src)
+        roots = [r.strip("/") for r in (rule.get("roots") or [""])]
+        mod = rule.get("module") if isinstance(rule.get("module"), dict) else None
+        stems: list[str] = []
+        if mod and mod.get("sep") and not t.startswith(("./", "../")):
+            sep = mod["sep"]
+            body = t.lstrip(sep)
+            lead = len(t) - len(body)
+            body = body.replace(sep, "/")
+            if lead:                     # a relative module (Python: "." = this package, ".." = its parent)
+                up = here
+                for _ in range(lead - 1):
+                    up = posixpath.dirname(up)
+                stems.append(posixpath.join(up, body) if body else up)
+            else:
+                stems += [posixpath.join(r, body) if r else body for r in roots]
+        elif t.startswith(("./", "../")):
+            stems.append(posixpath.join(here, t))
+        else:
+            stems += [posixpath.join(r, t) if r else t for r in roots]
+        sufs = (mod.get("suffixes") if mod else None) or [""]
+        first = None
+        for st in stems:
+            for suf in sufs:
+                c = posixpath.normpath(st + suf)
+                if c.startswith("../") or c in (".", "..") or not self.rel_ok(c):
+                    continue
+                if (self.root / c).is_file():
+                    return c
+                first = first or c
+        # listed but not in this checkout (another branch, deleted since, a typo): kept when the rule says so
+        return first if rule.get("missing") and not mod else None
+
     def build(self) -> dict:
         types = [t for t in self.cfg.get("types", []) if isinstance(t, dict) and t.get("enabled", True) is not False]
+        # every ids rule that defines its own IDs, for the `like` rules that reuse them
+        own_ids = [(t["id"], r) for t in types for r in t.get("detect") or []
+                   if isinstance(r, dict) and r.get("kind") == "ids" and not r.get("like")]
+
+        def effective(t: dict, r: dict) -> list[dict]:
+            """A rule as it runs: type-level scopes folded in; an ids rule with `like` becomes one rule per source."""
+            base = dict(r)
+            if "referenced_in" not in base and t.get("referenced_in"):
+                base["referenced_in"] = t["referenced_in"]
+            base["not_referenced_in"] = list(t.get("not_referenced_in") or []) + list(r.get("not_referenced_in") or [])
+            if base.get("kind") != "ids" or not base.get("like"):
+                return [base]
+            out = []
+            for nm in base["like"]:
+                for tid, src_rule in own_ids:
+                    if tid == nm or src_rule.get("name") == nm:
+                        e = {"pattern": src_rule["pattern"], "defined_in": src_rule.get("defined_in"),
+                             "name": src_rule.get("name") or nm}
+                        e.update({k: v for k, v in base.items() if k != "like"})
+                        e["_def_pattern"] = src_rule["pattern"]
+                        e["_borrowed"] = True
+                        if not any(x.get("name") == e["name"] and x.get("pattern") == e["pattern"] for x in out):
+                            out.append(e)
+            return out
         files = self.scan_set()
         # every project file a written path could name (for suffix resolution: "landscape/x.md" from anywhere)
         known: dict[str, list[str]] = {}
@@ -704,22 +828,27 @@ class RefIndex:
         ids_out: dict[str, list[dict]] = {}
         compiled = []
         for t in types:
-            for r in t.get("detect") or []:
+            for r in [e for r0 in t.get("detect") or [] for e in effective(t, r0)]:
                 kind = r.get("kind")
-                item = {"type": t["id"], "rule": r, "kind": kind,
-                        "scope": r.get("referenced_in"), "name": r.get("name") or t["label"]}
+                item = {"type": t["id"], "rule": r, "kind": kind, "scope": r.get("referenced_in"),
+                        "skip": r.get("not_referenced_in"), "name": r.get("name") or t["label"]}
                 if kind == "ids":
                     item["rx"] = re.compile(r"(?<![\w-])(?:" + r["pattern"] + r")(?![\w])")
                     item["defs"] = self.definitions(r)
-                    for did, dl in item["defs"].items():
-                        for d in dl:
-                            ids_out.setdefault(did, []).append(dict(d, kind=item["name"], type=t["id"]))
+                    if not r.get("_borrowed"):
+                        for did, dl in item["defs"].items():
+                            for d in dl:
+                                ids_out.setdefault(did, []).append(dict(d, kind=item["name"], type=t["id"]))
+                elif kind == "manifest":
+                    item["line_rx"] = re.compile(r["line"])
                 elif kind == "links":
                     ext = "|".join(re.escape(e.lstrip(".")) for e in (r.get("extensions") or ["md", "json", "txt", "yaml", "yml"]))
                     item["md_rx"] = re.compile(r"\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)") if r.get("markdown", True) else None
                     item["path_rx"] = re.compile(r"(?<![\w/.:@-])((?:\.{1,2}/)*[\w][\w.\-]*(?:/[\w.\-]+)*\.(?:" + ext + r"))(?![\w/-])") if r.get("paths", True) else None
                 elif kind == "urls":
                     item["url_rx"] = re.compile(r"https?://[^\s)<>\]\"'`|]+")
+                    item["md_url_rx"] = re.compile(r"\[([^\]\n]+)\]\(\s*<?(https?://[^)\s>]+)>?")
+                    item["skip_hosts"] = {h.lower() for h in r.get("skip_hosts") or []}
                 if r.get("exclude_pattern"):
                     item["skip_rx"] = re.compile(r["exclude_pattern"])
                 compiled.append(item)
@@ -737,6 +866,8 @@ class RefIndex:
             for it in compiled:
                 if it["scope"] and not glob_any(src, it["scope"]):
                     continue
+                if it["skip"] and glob_any(src, it["skip"]):
+                    continue
                 for i, ln in enumerate(lines):
                     if len(out) >= MAX_REFS_PER_FILE:
                         break
@@ -744,15 +875,25 @@ class RefIndex:
                         continue
                     if it["kind"] == "ids":
                         for m in it["rx"].finditer(ln):
-                            dl = it["defs"].get(m.group(0))
+                            # `as`: what was written maps onto an ID (test_e02_1_... -> E-02.1)
+                            did = m.expand(it["rule"]["as"]) if it["rule"].get("as") else m.group(0)
+                            dl = it["defs"].get(did)
                             if not dl:
                                 continue
                             d = self.closest(dl, src)
                             if d["file"] == src:
                                 continue                # a file citing its own ID is no connection
-                            add({"to_file": d["file"], "type": it["type"], "via": m.group(0), "kind": it["name"],
+                            add({"to_file": d["file"], "type": it["type"], "via": did, "kind": it["name"],
                                  "line": i + 1, "snippet": snippet_of(ln, m.start())},
-                                (d["file"], it["type"], m.group(0), i))
+                                (d["file"], it["type"], did, i))
+                    elif it["kind"] == "manifest":
+                        for m in it["line_rx"].finditer(ln):
+                            gd = m.groupdict()
+                            raw = gd.get("path") if gd.get("path") else next((g for g in m.groups() if g), None)
+                            to = self.resolve_listed(src, raw, it["rule"]) if raw else None
+                            if to and to != src:
+                                add({"to_file": to, "type": it["type"], "via": raw.strip()[:60], "kind": it["name"],
+                                     "line": i + 1, "snippet": snippet_of(ln, m.start())}, (to, it["type"], i))
                     elif it["kind"] == "links":
                         spans = []
                         if it["md_rx"]:
@@ -772,11 +913,18 @@ class RefIndex:
                                     add({"to_file": to, "type": it["type"], "via": m.group(1)[:60], "kind": it["name"],
                                          "line": i + 1, "snippet": snippet_of(ln, m.start())}, (to, it["type"], i))
                     elif it["kind"] == "urls":
+                        texts = {u.rstrip(".,;:!?*_"): re.sub(r"[*_`]", "", tx).strip() for tx, u in it["md_url_rx"].findall(ln)}
                         for m in it["url_rx"].finditer(ln):
                             url = m.group(0).rstrip(".,;:!?*_")
                             host = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
-                            add({"to_url": url, "type": it["type"], "via": host, "kind": it["name"],
-                                 "line": i + 1, "snippet": snippet_of(ln, m.start())}, (url, it["type"], i))
+                            if host.split(":")[0].lower() in it["skip_hosts"]:
+                                continue
+                            e = {"to_url": url, "type": it["type"], "via": host, "kind": it["name"],
+                                 "line": i + 1, "snippet": snippet_of(ln, m.start())}
+                            tx = texts.get(url)
+                            if tx and tx != url:
+                                e["text"] = tx[:90]     # the markdown link text: the page's title in the lens
+                            add(e, (url, it["type"], i))
             if out:
                 refs[src] = out
                 total += len(out)
@@ -1582,10 +1730,7 @@ def check(pipeline_root: Path) -> int:
             for t in ccfg["types"]:
                 for r in t.get("detect", []):
                     for d in r.get("defined_in", []) if r.get("kind") == "ids" else []:
-                        try:
-                            n = sum(1 for h in demo.glob(d["glob"]) if h.is_file())
-                        except (OSError, ValueError):
-                            n = 0
+                        n = sum(1 for _ in root_glob(demo, d["glob"]))
                         if not n:
                             warns.append(f"connections.json: {t['id']} / {r.get('name', 'ids')}: defined_in {d['glob']!r} matches no file in the demo")
     for w in warns:
