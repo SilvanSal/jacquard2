@@ -81,6 +81,16 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 - **C. Software views of the product being built** (not only the pipeline): structure (C4: context, containers,
   components), behaviour per use case (UML sequence or activity diagrams, one use case at a time), and state
   (UML state machines for specific entities/screens) — from code facts plus LLM labels; strictly UML 2.5.1 / C4.
+  - **Problem-scoped views** are the main use: start from a problem (bug report, failing test, log line), find
+    the entry points from code facts, and compose only the views that answer the questions about *that* problem.
+    Example — a banking app double-charges / mis-rounds invoices: a UML sequence diagram of "create invoice"
+    through exactly the components it touches; a UML state machine of `Invoice` with the faulty transition marked;
+    the lens on the amount's lineage (calculation, rounding, currency conversion, file + line); traceability to
+    the specs/decisions/tests that should protect it ("no test covers rounding" is a finding). These elements
+    feed a **Brief** (§3.3), whose "likely missing" check surfaces e.g. an unlinked config file with the rounding
+    rule. The investigation's views are saved with it and can be regenerated after the fix.
+  - Requires per-language fact extractors (imports, calls, routes, schemas; optionally logs/traces) — engine
+    work, once per language, not per application. The LLM chooses and labels facts; it never invents relations.
 - **D. Knowledge layer** (idea only, not planned yet): verified findings and their applicability conditions as one
   more relation type in the lens.
 
