@@ -226,7 +226,7 @@ in the detail pane on the theme's surface). `?lens=<project path>` links straigh
 it knows about Jacquard: the connection types, their names and their line styles come from `connections.json`
 (below) through `state.json`.
 
-- **Layout: an ego network, read left → right.** The file in the centre (a document glyph — braces for data files —,
+- **Layout: an ego network, read left → right.** The file in the centre (a document glyph — braces for data files, `<>` for code —,
   its title from its first heading or a JSON `title`, its path in a muted mono line, "Draws on N · Built on by N",
   Open / Show in folder / Read here / Copy path). **Left: what it draws on** (the files it references). **Right: what
   builds on it** (the files that reference it). One hop by default; **2nd hop** adds a column on each side, faded
@@ -245,8 +245,23 @@ it knows about Jacquard: the connection types, their names and their line styles
   are as wide as their lanes need (≥ 7 px apart); a narrow pane shrinks every part proportionally towards its minimum
   and only then scrolls sideways (below ≈ 620 px the columns stack: the file, what it draws on, further back, what
   builds on it, further on — no lines). One **line style per type** (`style` in `connections.json`).
-- **Layer chips** at the top (here "Links · Traceability", each with its line sample) toggle a type; the choice and
-  the 2nd hop are remembered per browser (`localStorage`, guarded).
+- **Layer chips** at the top (**Links · Traceability · Code · Sources**, each with its line sample — they are also the
+  legend; the chip's tooltip says what the type means) toggle a type; the choice and the 2nd hop are remembered per
+  browser (`localStorage`, guarded). All four are on by default (a type can opt out with `default_on: false`): in the
+  demo Sources never crowds a view, it is a few dotted, muted cards. One look per type: **Links** a solid ink line,
+  **Traceability** a dashed blue line, **Code** a *double* green line, **Sources** a dotted grey line.
+- **Code.** A piece's `touched-files.txt` (`[SHA] path` lines), its handoff and step spec name the code files it
+  touched; a code file points back at what it serves — a spec ID in a comment (`# gates: E-02.1`, `REQ-01`, `S02`), a
+  test named after a criterion (`test_e02_1_…` serves E-02.1), the tests a step spec names, imports between code
+  files, a spec or data file it reads. A code file is a card with a code glyph and a language tag (`Python`, …); at the
+  centre it has a code glyph and **Read here** shows the source, monospace, with line numbers. A path listed but not
+  on disk (a file the piece touched that is not in this checkout) is a **dashed** card, "not in this checkout".
+- **Sources.** Every external web page cited in the research files — the technology landscape, the research agenda,
+  decision records, each piece's `knowledge.md`, the tech stack — is a neighbour on the left: a globe glyph, the
+  domain plus the link's own title (or, without one, the shortened path), the line numbers and the page's path in the
+  muted line. Click it and the page opens in a **new tab** (`noopener`). Hover shows the citing line and its line
+  number. More than three pages of one domain fold into one card, **"docs.python.org · 4"**; Enter / click expands
+  them into one card each.
 - **Hover or focus** a line or a card: the related connectors ink, the rest recede, and a chip shows the **exact
   lines**: the ID or link text, "line N", the trimmed line itself, and — for an ID — what it is ("A-02 · what happens
   to items that are already past their date", from the definition's `note`).
@@ -256,10 +271,14 @@ it knows about Jacquard: the connection types, their names and their line styles
 - **Keyboard:** Up / Down move within a column, Left / Right across columns (to the nearest card), Home / End, Enter
   re-centres, Esc leaves; focusing a card shows its chip. Reduced motion: no fades.
 - **Measured** (`ItineraryLens.check()` in the console — cards overlapping, connectors through a card, connectors
-  sharing a run, perpendicular crossings, the smallest gap between lanes): every one of the 34 demo files centred in
-  turn, with and without the 2nd hop, at 800 × 600 and at 1400 × 860 (68 views each, 275 connectors) — **0 overlaps,
-  0 through a card, 0 shared runs, 0 crossings, lanes ≥ 9 px apart, no sideways scrolling**; the List view's pane and
-  the stacked phone layout checked by eye.
+  sharing a run, perpendicular crossings, the smallest gap between lanes and between any two parallel runs): every one
+  of the 40 demo files (documents, data files, code, the one listed-but-missing file) centred in turn, with and
+  without the 2nd hop, under six layer combinations (all on, Links + Traceability, Code, Sources, Traceability +
+  Code, Links + Code + Sources), at 800 × 600 and at 1400 × 860 (480 views each, 1,653 connectors) — **0 overlaps,
+  0 through a card, 0 shared runs, 0 crossings (beyond the 2nd hop's forced ones), lanes ≥ 9 px apart in the first hop,
+  parallel runs of different connectors ≥ 6.5 px apart everywhere, no sideways scrolling at 1400**; at 800 the 2nd hop
+  with several layers on needs more lanes than the pane holds in 22 of the 480 views, and those scroll sideways
+  (rather than squeeze lanes closer than 7 px). The List view's pane and the stacked phone layout checked by eye.
 
 ## connections.json — connection types (the spec)
 
@@ -267,8 +286,8 @@ it knows about Jacquard: the connection types, their names and their line styles
 `references` — **per file, the list of what it points at**: `{to_file | to_url, type, via, kind, line, snippet}`
 (`via` = the ID or the link text, `snippet` = the trimmed line, ≤ 160 chars, centred on the match) — and
 `connections` — the types (id, label, description, style), `files` (title, absolute path) and `ids` (where each ID is
-defined, with its note). Standard library only, regex only, deterministic, no network, no LLM (the demo: 34 files,
-75 references, ≈ 50 ms). A file citing itself is no connection; IDs defined in several files (one
+defined, with its note). Standard library only, regex only, deterministic, no network, no LLM (the demo: 39 files,
+127 references, ≈ 50 ms). A file citing itself is no connection; IDs defined in several files (one
 `assumptions.md` per feature) resolve to the definition nearest the citing file (longest common folder). An invalid
 file never stops the page: its problems land in `connections.warnings`, and `--check` fails on them.
 
@@ -289,7 +308,7 @@ file never stops the page: its problems land in `connections.warnings`, and `--c
                  "colour": "accent" },     // ink | accent | warm | muted | green | violet (the page's tokens)
       "default_on": true,                  // optional
       "enabled": true,                     // optional: false = ignored
-      "detect": [                          // one or more rules, of three kinds:
+      "detect": [                          // one or more rules, of four kinds:
         { "kind": "links",                 // a markdown link [..](path), or a path in backticks / plain text,
           "markdown": true, "paths": true, //   that resolves to an existing project file — from the citing file's
           "extensions": ["md", "json"],    //   folder, from the root, or (resolve_suffix) as the one file whose path
@@ -300,21 +319,35 @@ file never stops the page: its problems land in `connections.warnings`, and `--c
                            "anchor": "^###\\s+(A-\\d{2})\\b",   // where it is DEFINED (group 1 = the ID), or "filename"
                            "note": "\\*\\*Brief is silent on:\\*\\*\\s*(.+)" }],   // optional: a short note, searched
           "referenced_in": ["specs/**"] },                       //   from the anchor to the next one
-        { "kind": "urls", "name": "Source" }          // every http(s) URL: an external neighbour (opens in a new tab)
+        { "kind": "urls", "name": "Source",          // every http(s) URL: an external neighbour (opens in a new tab);
+          "skip_hosts": ["localhost"] },               //   a markdown link's text becomes the page's title
+        { "kind": "manifest", "name": "Touched file", // a path (or module name) written on a line of a listing or an import:
+          "line": "^\\s*(?:[0-9a-f]{7,40}\\s+)?(\\S+)\\s*$",   //   group 1 (or (?P<path>…)) is the path
+          "missing": true,                            //   a path that is not on disk is still a (dashed) neighbour
+          "module": { "sep": ".", "suffixes": [".py", "/__init__.py"] },   // optional: group 1 is a module name (a.b → a/b.py)
+          "roots": ["", "src"],                       //   and where such a module may live
+          "referenced_in": ["specs/**/touched-files.txt"] }
       ]
     }
   ]
 }
 ```
 
-Every rule may also carry `referenced_in` (globs: only these files are scanned for it) and `exclude_pattern` (lines
-matching it are skipped). **Shipped for Jacquard:** **Links** (solid ink) and **Traceability** (dashed accent):
-assumptions `A-NN` (defined by `### A-NN` in `specs/*/assumptions.md`, note = what the brief is silent on), decision
+Every rule may also carry `referenced_in` (globs: only these files are scanned for it), `not_referenced_in` (these are
+skipped; a type may carry both too) and `exclude_pattern` (lines matching it are skipped). An `ids` rule may reuse
+another rule's definitions instead of its own (`"like": ["trace"]` — a type id or a rule's `name` — so code that cites
+`A-02` or `E-02.1` is a *Code* connection to the same definition) and rewrite what it matched (`"pattern":
+"test_[eE](\\d{2})_(\\d+)\\w*", "as": "E-\\1.\\2"`: a test named `test_e02_1_…` cites E-02.1). Top level, `languages`
+maps a file extension to a language: such a file is code (glyph, tag, line numbers).
+
+**Shipped for Jacquard:** **Links** (solid ink), **Traceability** (dashed accent), **Code** (double green) and **Sources**
+(dotted muted). Traceability's IDs are: assumptions `A-NN` (defined by `### A-NN` in `specs/*/assumptions.md`, note = what the brief is silent on), decision
 records `ADR-NNN` (by file name in `specs/architecture/adr/`), drivers `D-NN` (rows of `drivers.md`), requirements
 `REQ-NN`, evaluation criteria `E-NN.N` (rows of `eval-spec.md`), pieces `SNN` (headings of `slice-plan.md`) and
 contracts (`*.schema.json` by file name in `specs/*/contracts/`). The demo files carry a few cross-references so the
 trace walks: assumption A-02 → the PantryItem contract (cites A-02, A-03, E-01.1, E-02.1) → eval-spec (cites REQ-NN
-and A-NN) → slice plan → the pieces' step specs and handoffs.
+and A-NN) → slice plan → the pieces' step specs and handoffs; and criterion E-01.1 → eval-spec → `tests/test_items.py` (named
+`test_e01_1_…`) → `src/pantry/models.py` (what it imports) → the piece's `touched-files.txt`.
 
 `--check` validates the file (shape, slugs, styles, every regex compiles; a problem fails the check) and warns when a
 `defined_in` glob matches no file in the bundled demo.

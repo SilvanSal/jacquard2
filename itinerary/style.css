@@ -1271,7 +1271,7 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
 .lz { --lz-ink: var(--g-ink, var(--text)); --lz-ink-2: var(--g-ink-2, var(--text-2)); --lz-muted: var(--g-muted, var(--muted));
   --lz-faint: var(--g-faint, var(--faint)); --lz-line: var(--g-line, var(--border)); --lz-line-2: var(--g-line-2, var(--border-strong));
   --lz-bg: var(--g-bg, var(--surface)); --lz-soft: var(--surface-2); --lz-accent: var(--accent); --lz-warm: var(--wait-node);
-  --lz-green: var(--done); --lz-violet: var(--warn);
+  --lz-green: light-dark(#1f8a5b, #4fc285); --lz-violet: var(--warn);
   position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; color: var(--lz-ink); font-size: 13px; }
 .lz button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 .lz-top { position: relative; isolation: isolate; flex: none; display: flex; flex-direction: column; gap: 7px; padding: 10px 14px 6px; }
