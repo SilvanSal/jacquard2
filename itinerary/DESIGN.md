@@ -71,6 +71,17 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   (`specs/.pipeline-state/inbox.jsonl`). A Claude Code `UserPromptSubmit` hook attaches pending actions to the
   person's next message in the chat beside the map. The chat stays the conversation; the map is the steering wheel.
 - No action executes on its own; Claude acts in the normal session, with the normal gates and permissions.
+- **Shell decision (cost: zero):** Claude Code on the person's existing subscription is the engine — no API keys,
+  no SDK that needs one. Default shell = the Claude desktop app's Code tab with the itinerary in its browser pane,
+  side by side (one window, no jumping); the page → Claude bridge is the inbox + `UserPromptSubmit` hook, and each
+  sent action also announces itself with one short line so the person sees it arrived. Later option: a "single
+  window" browser shell with an embedded terminal (xterm.js + a local pty) running the normal interactive `claude`
+  CLI, into which the page types composed prompts — same login, same cost.
+- **Policy guardrails (checked against the official docs, Oct 2026):** each person signs in to the *unmodified*
+  Claude Code with their *own* subscription on their own machine — explicitly allowed. The itinerary must never
+  collect, store, relay or share Claude credentials or route one person's subscription for others. No Agent SDK on
+  subscription credentials and no `--bare` (it ignores the subscription and skips hooks/subagents). A distributed
+  or hosted version would need each user's own API key / provider credentials instead.
 
 ## 4. Outer layers (each only after the previous one proves itself)
 
@@ -136,6 +147,7 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 
 ## 9. Open questions
 
-- Inbox delivery: hook-only, or also a "send to chat" affordance in the desktop app?
+- Inbox delivery: hook-only, or also a "send to chat" affordance in the desktop app? (Decided: hook + a one-line
+  announcement; embedded-terminal shell later.)
 - Which element types may be changed in layer B, and which stay read-only?
 - How far can product views (layer C) be derived from code facts alone before LLM labelling is needed?
