@@ -110,6 +110,88 @@
   let STROKE = null;
   const stroke = () => STROKE || (STROKE = ownerStroke());
 
+  /* The linear layout's flow line: straight runs joined by rounded right-angle corners (quarter arcs of radius rad),
+   * with the same interface as the owner's stroke (arc length → point, a stretch as a path, its sides, samples), so
+   * the trail, a step's own stretch and the re-inked near relations work unchanged. */
+  function polyStroke(pts, rad) {
+    const E = [];
+    let L = 0, prev = pts[0];
+    const line = (a, b) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len > 1e-6) { E.push({ t: 'L', a, b, len, l0: L }); L += len; } };
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i], nx = pts[i + 1];
+      if (!nx) { line(prev, p); break; }
+      const d1 = Math.hypot(p[0] - prev[0], p[1] - prev[1]), d2 = Math.hypot(nx[0] - p[0], nx[1] - p[1]);
+      const u1 = [(p[0] - prev[0]) / d1, (p[1] - prev[1]) / d1], u2 = [(nx[0] - p[0]) / d2, (nx[1] - p[1]) / d2];
+      const cr = u1[0] * u2[1] - u1[1] * u2[0];
+      if (Math.abs(cr) < 1e-6) { line(prev, p); prev = p; continue; }
+      const r = Math.min(rad, d1 / 2, d2 / 2);
+      const st = [p[0] - u1[0] * r, p[1] - u1[1] * r], en = [p[0] + u2[0] * r, p[1] + u2[1] * r];
+      line(prev, st);
+      const nrm = cr > 0 ? [-u1[1], u1[0]] : [u1[1], -u1[0]];
+      const c = [st[0] + nrm[0] * r, st[1] + nrm[1] * r];
+      const a0 = Math.atan2(st[1] - c[1], st[0] - c[0]), da = Math.atan2(cr, u1[0] * u2[0] + u1[1] * u2[1]);
+      E.push({ t: 'A', c, r, a0, da, len: r * Math.abs(da), l0: L });
+      L += r * Math.abs(da);
+      prev = en;
+    }
+    const find = (s) => { s = Math.max(0, Math.min(L, s)); let e = E[E.length - 1]; for (const x of E) if (s <= x.l0 + x.len) { e = x; break; } return [e, (s - e.l0) / (e.len || 1)]; };
+    const ptOf = (e, f) => (e.t === 'L' ? [e.a[0] + (e.b[0] - e.a[0]) * f, e.a[1] + (e.b[1] - e.a[1]) * f]
+      : [e.c[0] + e.r * Math.cos(e.a0 + e.da * f), e.c[1] + e.r * Math.sin(e.a0 + e.da * f)]);
+    const at = (s) => {
+      const [e, f] = find(s), p = ptOf(e, f);
+      const th = e.t === 'L' ? Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) : e.a0 + e.da * f + Math.sign(e.da) * Math.PI / 2;
+      return { x: p[0], y: p[1], th };
+    };
+    const d = (s0, s1) => {
+      if (s1 < s0) [s0, s1] = [s1, s0];
+      let o = '';
+      E.forEach((e) => {
+        const f0 = Math.max(0, (s0 - e.l0) / e.len), f1 = Math.min(1, (s1 - e.l0) / e.len);
+        if (f1 - f0 <= 1e-6) return;
+        const p0 = ptOf(e, f0), p1 = ptOf(e, f1);
+        if (!o) o = `M${r1(p0[0])} ${r1(p0[1])}`;
+        o += e.t === 'L' ? ` L${r1(p1[0])} ${r1(p1[1])}` : ` A${r1(e.r)} ${r1(e.r)} 0 0 ${e.da > 0 ? 1 : 0} ${r1(p1[0])} ${r1(p1[1])}`;
+      });
+      return o;
+    };
+    const right = (s) => { const th = at(s).th; return [-Math.sin(th), Math.cos(th)]; };
+    const off = (s, dd) => { const p = at(s), q = right(s); return { x: p.x + q[0] * dd, y: p.y + q[1] * dd }; };
+    // the arc length of a point on one of the straight runs (a step on its row)
+    const proj = (x, y) => {
+      let best = null;
+      E.forEach((e) => {
+        if (e.t !== 'L') return;
+        const dx = e.b[0] - e.a[0], dy = e.b[1] - e.a[1], l2 = dx * dx + dy * dy;
+        const t = Math.max(0, Math.min(1, ((x - e.a[0]) * dx + (y - e.a[1]) * dy) / l2));
+        const dd = Math.hypot(e.a[0] + dx * t - x, e.a[1] + dy * t - y);
+        if (!best || dd < best.dd) best = { dd, s: e.l0 + e.len * t };
+      });
+      return best ? best.s : 0;
+    };
+    return { L, at, d, right, off, proj, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
+  }
+  // an orthogonal polyline with rounded corners (quarter arcs, radius r, shrunk to fit short runs) as a path
+  function roundPath(pts, r) {
+    let o = `M${r1(pts[0][0])} ${r1(pts[0][1])}`;
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i], a = pts[i - 1], b = pts[i + 1];
+      if (!b) { o += ` L${r1(p[0])} ${r1(p[1])}`; break; }
+      const d1 = Math.hypot(p[0] - a[0], p[1] - a[1]), d2 = Math.hypot(b[0] - p[0], b[1] - p[1]);
+      if (d1 < 1e-6 || d2 < 1e-6) continue;
+      const u1 = [(p[0] - a[0]) / d1, (p[1] - a[1]) / d1], u2 = [(b[0] - p[0]) / d2, (b[1] - p[1]) / d2];
+      const cr = u1[0] * u2[1] - u1[1] * u2[0];
+      if (Math.abs(cr) < 1e-6) { o += ` L${r1(p[0])} ${r1(p[1])}`; continue; }
+      const rr = Math.min(r, d1 / 2, d2 / 2);
+      o += ` L${r1(p[0] - u1[0] * rr)} ${r1(p[1] - u1[1] * rr)} A${r1(rr)} ${r1(rr)} 0 0 ${cr > 0 ? 1 : 0} ${r1(p[0] + u2[0] * rr)} ${r1(p[1] + u2[1] * rr)}`;
+    }
+    return o;
+  }
+  // the linear layout's measures (world px): stub reach from a step's centre, lane pitch, port spacing, the clearance
+  // kept from the flow line, the first lane below a row, the reserve for a step's fan of up-ports, corner radii
+  const LIN = { stub: 40, lane: 16, sp: 16, clr: 28, lane0: 54, fan: 66, rad: 18, crad: 11, minGap: 150, phGap: 34 };
+  const portUp = (n, j) => Math.round(n.R * 0.45) - j * LIN.sp;   // a step's relation ports: up ones fan left from its top
+  const portDn = (n, j) => -12 - j * LIN.sp;                     // … down ones left of its file tree's stem
+
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const r1 = (n) => Math.round(n * 10) / 10;
@@ -361,7 +443,7 @@
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
   // ───────── model + layout ─────────
-  function buildGraph(d) {
+  function buildGraph(d, layout, need) {
     const { CAT } = d;
     const feature = d.feature || '[feature]';
     const sub = (g) => g.replace(/\{feature\}/g, feature);
@@ -495,6 +577,303 @@
     //    belly, the phases after it from the top of the belly into the curl (RANGE) ──
     const phases = CAT.phases.filter((ph) => CAT.stages.some((s) => s.phase === ph.id));
     const seq = phases.flatMap((ph) => st.filter((a) => a.s.phase === ph.id).map((a) => ({ a, ph })));
+    const stageNode = new Map();
+    // a step's node (shared by both layouts): its place, state, alert, decisions
+    function makeStage(a, ph, i, x, y, s, extra) {
+      const n = add(Object.assign({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, s, idx: i, R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
+        alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, phase: ph, items: a.items }, extra));
+      stageNode.set(a.s.id, n);
+      // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
+      if ((a.s.gates || []).length) {
+        const decided = (d.decisions(a.s.id) || []).some((x2) => x2.answered);
+        const optional = a.s.gates.every((g2) => g2.optional);
+        n.gate = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
+        n.gates = a.s.gates;
+      }
+      return n;
+    }
+    // only the two most urgent problems tremble at once; the others keep a still serrated edge
+    const liveAlerts = (stages) => stages.filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
+      .forEach((n, i) => { n.alert = Object.assign({}, n.alert, { live: i < 2 }); });
+    // the file trees: dots in a straight-lined tree beside (organic) or under (linear) the step, from n.tree
+    const order = [];                    // tab / reading order
+    let ext = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const grow = (b) => { ext = { x0: Math.min(ext.x0, b.x0), y0: Math.min(ext.y0, b.y0), x1: Math.max(ext.x1, b.x1), y1: Math.max(ext.y1, b.y1) }; };
+    function plantTrees(stages) {
+      stages.forEach((n) => {
+        order.push(n);
+        const T = n.tree;
+        if (!T) return;
+        const parents = [];
+        n.items.forEach((it, i) => {
+          const depth = it.depth || 0;
+          const kind = it.piece ? 'piece' : it.kind;
+          const ax = T.sx + T.hx * (13 + depth * 13), ay = T.y0 + T.vy * AP * i;
+          const id = (it.report ? 'r:' + n.sid + ':' : 'a:') + it.path;
+          const m = add({ id, kind: it.kind, pk: kind, path: it.path, x: ax, y: ay, hx: T.hx, label: it.lab, labels: it.labels, exists: it.exists, owner: n.sid, input: !!it.input,
+            report: !!it.report, depth, piece: it.piece || null, frac: it.frac, pieceIndex: it.pieceIndex, slicesRoot: !!it.slicesRoot,
+            count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file') });
+          order.push(m);
+          parents[depth] = m;
+          const from = depth ? parents[depth - 1] : null;
+          const sx = from ? from.x : T.sx, sy = from ? from.y + T.vy * 3.5 : T.sy;
+          const lead = !from && T.lead ? `M${r1(n.x + T.hx * (coreR(n.vis, n.R) + 2))} ${r1(sy)} H${r1(sx)}` : `M${r1(sx)} ${r1(sy)}`;
+          edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, owner: n.sid, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
+            d: `${lead} V${r1(ay)} H${r1(ax - T.hx * 4.5)}` });
+          if (it.slicesRoot) n.sliceFolder = m;
+        });
+        grow(T.box);
+      });
+    }
+    const past = (n) => ['done', 'partial', 'skipped', 'missing'].includes(n.vis) || n.frac > 0;
+    const reached = (n) => past(n) || n.vis === 'current' || n.vis === 'waiting';
+    // the ways back, what each step reads and who reads what it makes, the neighbourhoods (shared by both layouts)
+    function relate(stages) {
+      stages.forEach((n) => { n.backs = []; });
+      stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
+        const b = stageNode.get(r.to);
+        if (!b || b === a) return;
+        const w = { from: a, to: b, when: r.when };
+        a.backs.push(w);
+        if (!b.backs.includes(w)) b.backs.push(w);
+      }));
+      const makers = new Map();
+      CAT.stages.forEach((s) => (s.outputs || []).forEach((o) => { if (!makers.has(o.glob)) makers.set(o.glob, []); makers.get(o.glob).push({ sid: s.id, label: o.label }); }));
+      stages.forEach((n) => { n.ins = []; n.outs = []; n.reads = []; });
+      stages.forEach((n) => (n.stage.uses || []).forEach((g) => (makers.get(g) || []).forEach(({ sid, label }) => {
+        const p = stageNode.get(sid);
+        if (!p || p === n) return;
+        if (!n.reads.includes(label)) n.reads.push(label);
+        if (!n.ins.includes(p)) n.ins.push(p);
+        if (!p.outs.includes(n)) p.outs.push(n);
+      })));
+      // a file or folder: the steps that read it (its maker is its own step)
+      const reads = (g, m) => {
+        const gs = sub(g);
+        if (m.kind === 'file') return gs === m.path || (/[*?]/.test(gs) && globRe(gs).test(m.path));
+        if (gs.startsWith(m.path)) return true;
+        const slices = `specs/${feature}/slices/`;
+        return (m.piece || m.slicesRoot) && gs.startsWith(`${slices}{slice}/`);
+      };
+      nodes.filter((m) => m.kind !== 'stage' && !m.input).forEach((m) => {
+        m.readers = stages.filter((n) => n.sid !== m.owner && (n.stage.uses || []).some((g) => reads(g, m)));
+      });
+      // neighbourhoods (hover / focus highlights these)
+      const adj = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
+      const link = (p, q) => { if (adj.has(p) && adj.has(q)) { adj.get(p).add(q); adj.get(q).add(p); } };
+      edges.forEach((e) => { if (!/^e:(seg|stroke|trail)/.test(e.id)) link(e.a, e.b); });
+      stages.forEach((n, i) => { if (stages[i - 1]) link(n.id, stages[i - 1].id); });
+      stages.forEach((n) => n.ins.forEach((p) => link(p.id, n.id)));
+      stages.forEach((n) => n.backs.forEach((w) => link(w.from.id, w.to.id)));
+      nodes.forEach((m) => (m.readers || []).forEach((n) => link(m.id, n.id)));
+      // every step of the loop works in the piece folders
+      const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
+      if (sf) writers.forEach((s) => link('s:' + s.id, sf.id));
+      return adj;
+    }
+    /* ── the linear layout: whole phases in rows, each row read left → right like a line of text, a straight
+     * "carriage return" (rounded right angles) from the end of one row to the start of the next. Each step's name
+     * sits above the line to the right of its circle (clear of its halo's rings), its phase's name above that; its
+     * files hang below it to the right; the left of every circle is kept free above and below for its relation
+     * ports (create → relSvg routes them in lanes between the rows). The per-piece loop is a rectangular bracket
+     * over its steps, the iteration loop a rectangular return round the whole map back to its start. ── */
+    function linear() {
+      const LS = LS_MAX, PSM = PS_MAX, LH = 14, LP = LIN.lane;
+      const PF = `600 10px ${font}`, EF = `500 10px ${font}`;
+      const nd = Object.assign({ L: 0, R: 0 }, need || {});
+      const laneN = (z) => (nd[z] != null ? nd[z] : 3);
+      // rows: whole phases, at most `cap` steps in a row
+      const count = (ph) => seq.filter((q) => q.ph === ph).length;
+      const cap = Math.max(...phases.map(count), Math.ceil(seq.length / 3) + 2);
+      const rowsPh = [];
+      let cur = [], cnt = 0;
+      phases.forEach((ph) => { const k = count(ph); if (cur.length && cnt + k > cap) { rowsPh.push(cur); cur = []; cnt = 0; } cur.push(ph); cnt += k; });
+      if (cur.length) rowsPh.push(cur);
+      const loopPh = phases.find((ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice));
+      // per step: how far its name sits from the circle (clear of its halo's rings), its name's and its tree's size
+      const ringR = (a) => { const R = a.R, v = a.vis; return v === 'current' ? 4.6 * R : v === 'waiting' ? 3.1 * R : a.status === 'next' ? 2.85 * R : v === 'partial' ? 2.5 * R : v === 'done' ? 1.45 * R : coreR(v, R); };
+      const capW = (t) => measure(t.toUpperCase(), PF) + t.length * 1.6;
+      const info = seq.map((q, i) => {
+        const a = q.a;
+        a.items.forEach((it) => { it.lab = shorten(it.label || baseName(it.path), ALW - (it.depth || 0) * 13, AF); it.lw = measure(it.lab, AF); });
+        const lo = Math.max(a.R + 6, ringR(a) + 7);
+        const lw = Math.max(...a.lines.map((l) => measure(l, SF)), 20), lh = a.lines.length * LH + 2;
+        const first = !i || seq[i - 1].ph !== q.ph;
+        let ph = null;
+        if (first) {
+          const index = CAT.phases.indexOf(q.ph), nw = measure(String(index + 1).padStart(2, '0'), `500 10px ${font}`) + 9, words = q.ph.title.split(' ');
+          let lines = [q.ph.title];
+          if ((nw + capW(q.ph.title)) * PSM > 250 && words.length > 2) {
+            let cut = 1, bestD = Infinity;
+            for (let k = 1; k < words.length; k++) { const dd = Math.abs(capW(words.slice(0, k).join(' ')) - capW(words.slice(k).join(' '))); if (dd < bestD) { bestD = dd; cut = k; } }
+            lines = [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
+          }
+          ph = { index, numW: nw, lines, w: nw + Math.max(...lines.map(capW)), h: lines.length * 13 - 1 };
+        }
+        const treeW = a.items.length ? Math.max(...a.items.map((it) => 13 + (it.depth || 0) * 13 + 8 + it.lw)) : 0;
+        const ty0 = Math.max(a.R + 13, ringR(a) + 10);
+        return { q, a, lo, lw, lh, ph, first, treeW, ty0, treeD: a.items.length ? ty0 + (a.items.length - 1) * AP + 8 : 0, labR: lo + lw * LS * 1.1 };
+      });
+      // x: each gap leaves room for the name (at its largest, semibold when lit) and the next step's fan of up-ports;
+      // a little more between phases
+      const rows = [];
+      let i0 = 0;
+      rowsPh.forEach((phs) => {
+        const ix = [];
+        for (; i0 < seq.length && phs.includes(seq[i0].ph); i0++) ix.push(i0);
+        let x = 0;
+        ix.forEach((i, k) => {
+          if (k) {
+            const p = info[ix[k - 1]], solo = p.ph && info[i].first ? p.lo + p.ph.w * PSM : 0;
+            x += Math.max(LIN.minGap, p.labR + 12 + LIN.fan, solo + 16 + LIN.fan) + (info[i].first ? LIN.phGap : 0);
+          }
+          info[i].x = x;
+        });
+        rows.push({ ix, phs, loop: !!loopPh && phs.includes(loopPh) });
+      });
+      // y: above each row its names and phase names (and the loop's bracket), below it the lanes, the deepest file
+      // tree, then the return to the next row
+      rows.forEach((rw) => {
+        rw.lh = Math.max(...rw.ix.map((i) => info[i].lh));
+        const phH = Math.max(0, ...rw.ix.map((i) => (info[i].ph ? info[i].ph.h : 0)));
+        rw.az = 6 + rw.lh * LS + (phH ? 5 + phH * PSM : 0);
+        rw.bk = rw.loop ? rw.az + 9 : 0;
+        rw.aze = rw.loop ? rw.bk + 12 : rw.az;
+        rw.treeD = Math.max(0, ...rw.ix.map((i) => info[i].treeD));
+      });
+      let yy = 0;
+      rows.forEach((rw, r) => {
+        rw.y = yy;
+        const n = laneN('g' + r);
+        rw.lane0 = yy + LIN.lane0;
+        rw.low = Math.max(n ? rw.lane0 + (n - 1) * LP + LIN.clr : yy + LIN.lane0, yy + rw.treeD + 12);
+        if (rows[r + 1]) yy = rw.low + 8 + rows[r + 1].aze;
+      });
+      // x of the returns: out past the row's last name and file tree (and clear of the next row's port fans), back in
+      // left of every row's first fan
+      const X0 = -(LIN.fan + 4 + LIN.clr);
+      rows.forEach((rw, r) => {
+        const li = info[rw.ix[rw.ix.length - 1]];
+        let X1 = li.x + Math.max(li.labR + 14, li.treeW + 14, 60);
+        const nx = rows[r + 1];
+        if (nx) for (let k = 0; k < 4; k++) nx.ix.forEach((i) => { const qx = info[i].x; if (X1 > qx - LIN.fan - 4 - LIN.clr && X1 < qx + 12 + LIN.clr) X1 = qx + 12 + LIN.clr; });
+        rw.X1 = X1; rw.X0 = X0;
+      });
+      const pts = [[-40, rows[0].y]];
+      rows.forEach((rw, r) => {
+        const nx = rows[r + 1];
+        if (!nx) { pts.push([info[rw.ix[rw.ix.length - 1]].x + 40, rw.y]); return; }
+        pts.push([rw.X1, rw.y], [rw.X1, rw.low], [nx.X0, rw.low], [nx.X0, nx.y]);
+      });
+      const K = polyStroke(pts, LIN.rad);
+      const rowOf = (i) => rows.findIndex((rw) => rw.ix.includes(i));
+      const stages = seq.map(({ a, ph }, i) => {
+        const r = rowOf(i), y = rows[r].y;
+        return makeStage(a, ph, i, info[i].x, y, K.proj(info[i].x, y), { row: r, part: ph === loopPh ? 'loop' : 'line' });
+      });
+      liveAlerts(stages);
+      // names, phase names, file trees
+      const hard = [];
+      stages.forEach((n, i) => {
+        const f = info[i], lx = n.x + f.lo, by = n.y - 6;
+        n.lab = { x0: lx, y0: by - f.lh * LS, x1: lx + f.lw * LS * 1.1, y1: by, tx: lx, ty: by - f.lh, anchor: 'start', ox: lx, oy: by };
+        hard.push(n.lab);
+        if (n.items.length) {
+          const y0 = n.y + f.ty0;
+          n.tree = { hx: 1, vy: 1, sx: n.x, sy: n.y + coreR(n.vis, n.R) + 2, y0, lead: 0, box: { x0: n.x - 3, x1: n.x + f.treeW, y0: y0 - 8, y1: n.y + f.treeD } };
+        }
+        n.box = { x0: n.x - n.R * 3.6, y0: Math.min(n.y - n.R * 3.6, n.lab.y0), x1: Math.max(n.x + n.R * 3.6, n.lab.x1), y1: n.y + n.R * 3.6 };
+        if (f.ph) {
+          const ph = f.ph, py = n.y - 6 - rows[n.row].lh * LS - 5;
+          const box = { x0: lx, y0: py - ph.h * PSM, x1: lx + ph.w * PSM, y1: py, tx: lx, ty: py - ph.h, anchor: 'start', ox: lx, oy: py };
+          hard.push(box);
+          regions.push({ ph: n.phase, index: ph.index, lines: ph.lines, numW: ph.numW, lx, ly: box.ty + 9.5, ox: lx, oy: py, anchor: 'start', box });
+        }
+      });
+      plantTrees(stages);
+      // the flow: light grey ahead, ink where the project has been
+      let front = -1;
+      stages.forEach((n, i) => { if (reached(n)) front = i; });
+      const last = stages[stages.length - 1];
+      const sEnd = front < 0 ? 0 : front === stages.length - 1 && past(last) ? K.L : stages[front].s;
+      edges.push({ id: 'e:stroke', a: '', b: '', cls: 'e-flow e-stroke', d: K.d(0, K.L) });
+      if (sEnd > 0) edges.push({ id: 'e:trail', a: '', b: '', cls: 'e-flow e-stroke is-trail', d: K.d(0, sEnd) });
+      stages.forEach((n, i) => {
+        const s0 = i ? stages[i - 1].s : 0, s1 = stages[i + 1] ? stages[i + 1].s : K.L;
+        edges.push({ id: `e:seg:${n.id}`, a: n.id, b: n.id, cls: 'e-seg', d: K.d(s0, s1) });
+      });
+      const noteW = (t) => measure(t, EF) + t.length * 0.3;
+      // per piece: a rectangular bracket over the loop's steps (last → first), its note right of its corner
+      const loopNodes = stages.filter((n) => n.stage.per_slice);
+      if (loopNodes.length > 1) {
+        const a = loopNodes[0], b = loopNodes[loopNodes.length - 1], rw = rows[a.row];
+        a.upRes = 1; b.upRes = 1;      // the bracket takes their first up-port
+        const yb = rw.y - rw.bk, xa = a.x + portUp(a, 0), xb = b.x + portUp(b, 0);
+        const piecesDone = sl.filter((x) => x.done).length;
+        const text = sl.length ? `↻ every piece · ${piecesDone} of ${sl.length} done` : '↻ every piece';
+        const lx = xb + 12, box = { x0: lx, y0: yb - 6 * PSM, x1: lx + noteW(text) * PSM, y1: yb + 6 * PSM };
+        hard.push(box); grow(box);
+        edges.push({ id: `e:loop:${a.id}`, a: a.id, b: b.id, cls: `e-loop e-pieces e-bracket${piecesDone ? ' is-trail' : ''}`, arrow: true,
+          d: roundPath([[xb, b.y - coreR(b.vis, b.R) - 3], [xb, yb], [xa, yb], [xa, a.y - coreR(a.vis, a.R) - 4]], LIN.crad),
+          label: text, lx, ly: yb + 3.5, anchor: 'start', ox: lx, oy: yb, always: true, tip: (a.phase || {}).loop || 'Repeats for every piece' });
+      }
+      // the margins' corridors (relations that cross a whole row may run round its end) and the iteration loop
+      const rl = rows[rows.length - 1];
+      const colL = (j) => X0 - 30 - j * LP;
+      let xr = Math.max(...rows.map((rw) => rw.X1), ...hard.map((b) => b.x1));
+      const colR = (j) => xr + 30 + j * LP;
+      const Xit = nd.L ? colL(nd.L - 1) - LIN.clr : X0 - LIN.clr;
+      const yit = rl.low, itText = '↺ then the next change';
+      const ilx = Xit + 26, ibox = { x0: ilx, y0: yit + 4, x1: ilx + noteW(itText) * PSM, y1: yit + 4 + 12 * PSM };
+      hard.push(ibox);
+      edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter', arrow: true,
+        d: roundPath([[last.x + 40, last.y], [rl.X1, last.y], [rl.X1, yit], [Xit, yit], [Xit, rows[0].y], [-44, rows[0].y]], LIN.rad),
+        label: itText, lx: ilx, ly: yit + 13, anchor: 'start', ox: ilx, oy: yit + 4, always: true });
+      // where a relation may cross a row (between its names and fans), per row: the blocked spans
+      rows.forEach((rw) => {
+        rw.blocked = rw.ix.map((i) => [stages[i].x - LIN.fan - 8, stages[i].x + 16]);
+        hard.forEach((b) => { if (b.y1 > rw.y - rw.aze - 14 && b.y0 < rw.y + 12) rw.blocked.push([b.x0 - 10, b.x1 + 10]); });
+      });
+      const viaMemo = new Map();
+      function vias(ra, rb) {
+        const key = ra + ':' + rb;
+        if (viaMemo.has(key)) return viaMemo.get(key);
+        const bl = [];
+        for (let r = ra; r <= rb; r++) bl.push(...rows[r].blocked);
+        for (let r = ra; r < rb; r++) bl.push([rows[r].X1 - 34, rows[r].X1 + 34]);
+        const out = [];
+        const xmax = Math.min(...rows.slice(ra + 1, rb).map((rw) => rw.X1)) - 34;
+        let start = null;
+        for (let x = 0; x <= xmax + 4; x += 2) {
+          const ok = x <= xmax && !bl.some(([p, q]) => x > p && x < q);
+          if (ok && start == null) start = x;
+          if (!ok && start != null) {
+            const w = x - 2 - start;
+            if (w >= 12) { const k = Math.max(1, Math.floor((w - 12) / LP) + 1); for (let j = 0; j < k; j++) out.push(start + (w - (k - 1) * LP) / 2 + j * LP); }
+            start = null;
+          }
+        }
+        viaMemo.set(key, out);
+        return out;
+      }
+      // bounds: everything but the file trees (which only widen how far the map may be panned)
+      let fit = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      const fgrow = (b) => { fit = { x0: Math.min(fit.x0, b.x0), y0: Math.min(fit.y0, b.y0), x1: Math.max(fit.x1, b.x1), y1: Math.max(fit.y1, b.y1) }; };
+      hard.forEach(fgrow);
+      stages.forEach((n) => { const r = n.R * 2.4; fgrow({ x0: n.x - r, y0: n.y - r, x1: n.x + r, y1: n.y + r }); });
+      const zt = laneN('t');
+      const laneY = (z, j) => (z === 't' ? rows[0].y - rows[0].aze - 10 - (zt - 1 - j) * LP : rows[+z.slice(1)].lane0 + j * LP);
+      fgrow({ x0: Xit - 6, x1: nd.R ? colR(nd.R - 1) + 8 : xr, y0: zt ? laneY('t', 0) - 8 : rows[0].y - rows[0].aze - 4, y1: ibox.y1 });
+      const M = 22, MY = 8;
+      const bounds = { x: fit.x0 - M, y: fit.y0 - MY, w: fit.x1 - fit.x0 + 2 * M, h: fit.y1 - fit.y0 + 2 * MY };
+      grow(fit);
+      const extent = { x: ext.x0 - M, y: ext.y0 - M, w: ext.x1 - ext.x0 + 2 * M, h: ext.y1 - ext.y0 + 2 * M };
+      const adj = relate(stages);
+      return { layout: 'linear', nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs: hard, tlabs: [], strokePts: K.samples(6), trailEnd: sEnd,
+        centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 }, routes: new Map(),
+        lin: { rows, need: nd, zones: (z) => (z === 't' ? zt : laneN(z)), laneY, colL, colR, vias } };
+    }
+    if (layout === 'linear') return linear();
     const K = stroke();
     const isLoopPh = (ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice);
     const li = phases.findIndex(isLoopPh);
@@ -515,26 +894,12 @@
     const pos = uOf;
     const sOf = (v) => K.L * v;
     const LH = 14;                       // step label line height
-    const stageNode = new Map();
     const stages = seq.map(({ a, ph }, i) => {
       const s = sOf(pos[i]);
       const g = K.at(s);
-      const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x: g.x, y: g.y, th: g.th, s, idx: i, part: part(seq[i]), out: K.right(s).map((v) => -v), rgt: K.right(s), R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
-        alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, phase: ph, items: a.items });
-      stageNode.set(a.s.id, n);
-      // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
-      if ((a.s.gates || []).length) {
-        const decided = (d.decisions(a.s.id) || []).some((x) => x.answered);
-        const optional = a.s.gates.every((g2) => g2.optional);
-        n.gate = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
-        n.gates = a.s.gates;
-      }
-      return n;
+      return makeStage(a, ph, i, g.x, g.y, s, { th: g.th, part: part(seq[i]), out: K.right(s).map((v) => -v), rgt: K.right(s) });
     });
-
-    // only the two most urgent problems tremble at once; the others keep a still serrated edge
-    stages.filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
-      .forEach((n, i) => { n.alert = Object.assign({}, n.alert, { live: i < 2 }); });
+    liveAlerts(stages);
 
     /* ── names and file trees: each beside its circle, never on the stroke. The relation stubs lift off on the stroke's
      * exterior side (right of travel), so the names prefer the other side: above the hill (its outer side), above
@@ -631,33 +996,7 @@
     });
 
     // the file trees: dots in a straight-lined tree beside the name (they show when zoomed in or pointed at)
-    const order = [];                    // tab / reading order
-    let ext = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    const grow = (b) => { ext = { x0: Math.min(ext.x0, b.x0), y0: Math.min(ext.y0, b.y0), x1: Math.max(ext.x1, b.x1), y1: Math.max(ext.y1, b.y1) }; };
-    stages.forEach((n) => {
-      order.push(n);
-      const T = n.tree;
-      if (!T) return;
-      const parents = [];
-      n.items.forEach((it, i) => {
-        const depth = it.depth || 0;
-        const kind = it.piece ? 'piece' : it.kind;
-        const ax = T.sx + T.hx * (13 + depth * 13), ay = T.y0 + T.vy * AP * i;
-        const id = (it.report ? 'r:' + n.sid + ':' : 'a:') + it.path;
-        const m = add({ id, kind: it.kind, pk: kind, path: it.path, x: ax, y: ay, hx: T.hx, label: it.lab, labels: it.labels, exists: it.exists, owner: n.sid, input: !!it.input,
-          report: !!it.report, depth, piece: it.piece || null, frac: it.frac, pieceIndex: it.pieceIndex, slicesRoot: !!it.slicesRoot,
-          count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file') });
-        order.push(m);
-        parents[depth] = m;
-        const from = depth ? parents[depth - 1] : null;
-        const sx = from ? from.x : T.sx, sy = from ? from.y + T.vy * 3.5 : T.sy;
-        const lead = !from && T.lead ? `M${r1(n.x + T.hx * (coreR(n.vis, n.R) + 2))} ${r1(sy)} H${r1(sx)}` : `M${r1(sx)} ${r1(sy)}`;
-        edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, owner: n.sid, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
-          d: `${lead} V${r1(ay)} H${r1(ax - T.hx * 4.5)}` });
-        if (it.slicesRoot) n.sliceFolder = m;
-      });
-      grow(T.box);
-    });
+    plantTrees(stages);
 
     // phases: a small name in spaced capitals beside its own stretch of the stroke — on the exterior side, beyond the
     // stub band, when it fits there (the names of the steps take the other side); it must sit nearer its own steps
@@ -711,8 +1050,6 @@
     }
 
     // ── the flow: the stroke itself — light grey ahead, ink where the project has been ──
-    const past = (n) => ['done', 'partial', 'skipped', 'missing'].includes(n.vis) || n.frac > 0;
-    const reached = (n) => past(n) || n.vis === 'current' || n.vis === 'waiting';
     let front = -1;
     stages.forEach((n, i) => { if (reached(n)) front = i; });
     const last = stages[stages.length - 1];
@@ -746,53 +1083,8 @@
     const nb = note(cxl, cyl, '↺ then the next change', [[1, 0], [0, -1], [-1, 0], [0, 1]], 0, 40);
     edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', label: '↺ then the next change', lx: nb.tx, ly: nb.ty + 9, anchor: nb.anchor, ox: nb.ox, oy: nb.oy, always: true });
     grow(nb);
-    // the ways back (shown while you point at one of the two ends): dashed lines, from the step that may send the
-    // work back to the step it returns to (see create → relSvg)
-    stages.forEach((n) => { n.backs = []; });
-    stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
-      const b = stageNode.get(r.to);
-      if (!b || b === a) return;
-      const w = { from: a, to: b, when: r.when };
-      a.backs.push(w);
-      if (!b.backs.includes(w)) b.backs.push(w);
-    }));
-
-    /* ── relations: what a step reads, and who reads what it makes (stages.json `uses`: the output globs each step
-     * reads, from the pipeline docs' "Reads" lines). Not lines of their own: while you point at a step (or a file)
-     * the related steps light up, joined by stubs and chords (drawn in create → relSvg). ── */
-    const makers = new Map();
-    CAT.stages.forEach((s) => (s.outputs || []).forEach((o) => { if (!makers.has(o.glob)) makers.set(o.glob, []); makers.get(o.glob).push({ sid: s.id, label: o.label }); }));
-    stages.forEach((n) => { n.ins = []; n.outs = []; n.reads = []; });
-    stages.forEach((n) => (n.stage.uses || []).forEach((g) => (makers.get(g) || []).forEach(({ sid, label }) => {
-      const p = stageNode.get(sid);
-      if (!p || p === n) return;
-      if (!n.reads.includes(label)) n.reads.push(label);
-      if (!n.ins.includes(p)) n.ins.push(p);
-      if (!p.outs.includes(n)) p.outs.push(n);
-    })));
-    // a file or folder: the steps that read it (its maker is its own step)
-    const reads = (g, m) => {
-      const gs = sub(g);
-      if (m.kind === 'file') return gs === m.path || (/[*?]/.test(gs) && globRe(gs).test(m.path));
-      if (gs.startsWith(m.path)) return true;
-      const slices = `specs/${feature}/slices/`;
-      return (m.piece || m.slicesRoot) && gs.startsWith(`${slices}{slice}/`);
-    };
-    nodes.filter((m) => m.kind !== 'stage' && !m.input).forEach((m) => {
-      m.readers = stages.filter((n) => n.sid !== m.owner && (n.stage.uses || []).some((g) => reads(g, m)));
-    });
-
-    // neighbourhoods (hover / focus highlights these)
-    const adj = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
-    const link = (p, q) => { if (adj.has(p) && adj.has(q)) { adj.get(p).add(q); adj.get(q).add(p); } };
-    edges.forEach((e) => { if (!/^e:(seg|stroke|trail)/.test(e.id)) link(e.a, e.b); });
-    stages.forEach((n, i) => { if (stages[i - 1]) link(n.id, stages[i - 1].id); });
-    stages.forEach((n) => n.ins.forEach((p) => link(p.id, n.id)));
-    stages.forEach((n) => n.backs.forEach((w) => link(w.from.id, w.to.id)));
-    nodes.forEach((m) => (m.readers || []).forEach((n) => link(m.id, n.id)));
-    // every step of the loop works in the piece folders
-    const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
-    if (sf) writers.forEach((s) => link('s:' + s.id, sf.id));
+    // the ways back, the relations (what a step reads, who reads what it makes) and the neighbourhoods
+    const adj = relate(stages);
 
     // bounds: the fitted view frames the whole stroke with its names and notes; the file trees only widen how
     // far the map may be panned
@@ -825,7 +1117,7 @@
       const w = measure(m.label, AF) + 8;
       return { owner: m.owner, x0: m.hx < 0 ? m.x - w : m.x - 4, x1: m.hx < 0 ? m.x + 4 : m.x + w, y0: m.y - 7, y1: m.y + 7 };
     });
-    return { nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
+    return { layout: 'organic', nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
   }
 
   // ───────── drawing ─────────
@@ -902,6 +1194,175 @@
     return `<svg class="g-ic" viewBox="-13 -13 26 26" aria-hidden="true"><g class="gs v-${esc(m.vis)}">${hs ? `<g class="${HK[m.vis] || 'hk-ink'}">${hs}</g>` : ''}${tr}${coreSvg(m.vis, R)}</g></svg>`;
   }
 
+  // the relations a hover shows: what it reads and the ways back, then who reads it (nearest first). A relation with
+  // the step right next to it along the flow line is not a line of its own: that stretch of the line is re-inked in
+  // the relation's style. At most REL_MAX other lines; the rest stay lit (rings) and are named in the tooltip.
+  const REL_MAX = 5;
+  function relLinesOf(G, m) {
+    const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
+    const ins = m.kind === 'stage' ? m.ins : [], backs = m.kind === 'stage' ? m.backs : [];
+    const outs = (m.kind === 'stage' ? m.outs : (m.readers || [])).slice().sort((p, q) => Math.abs(p.s - src.s) - Math.abs(q.s - src.s));
+    const all = [...ins.map((q) => ({ a: q, b: src, cls: 'in' })), ...backs.map((w) => ({ a: w.from, b: w.to, cls: 'back' })), ...outs.map((q) => ({ a: src, b: q, cls: 'out' }))];
+    // a step that both reads from and feeds the same step: one line, an arrowhead at each end ("both ways")
+    const pair = (r) => [r.a.id, r.b.id].sort().join('|');
+    const merged = [];
+    all.forEach((r) => {
+      if (r.cls === 'in' || r.cls === 'out') {
+        const twin = merged.find((x) => (x.cls === 'in' || x.cls === 'out') && x.cls !== r.cls && pair(x) === pair(r));
+        if (twin) { twin.cls = 'both'; return; }
+      }
+      merged.push(Object.assign({}, r));
+    });
+    const near = [], far = [], used = new Set();
+    merged.forEach((r) => {
+      const key = [r.a.id, r.b.id].sort().join('|');
+      if (Math.abs(r.a.idx - r.b.idx) === 1 && !used.has(key)) { used.add(key); near.push(r); } else far.push(r);
+    });
+    const more = far.slice(REL_MAX).filter((r) => r.cls === 'out').map((r) => r.b);
+    return { src, near, far: far.slice(0, REL_MAX), more };
+  }
+
+  /* Linear relations: orthogonal connectors in lanes. Every end leaves its step perpendicular to the row (up or
+   * down) by a short stub from a port — the ports of one side of a step fan out to its left, ≥ LIN.sp apart, ordered
+   * so connectors nest (what turns left: inner lanes leftmost; what turns right: outer lanes leftmost) — then runs
+   * level in a lane of the gutter between the rows (one lane per connector, never shared, LIN.lane apart, ≥
+   * LIN.clr from the flow line) and drops perpendicular into the other step. Same row: what it reads (and both ways)
+   * above the row, who reads it below, ways back on the emptier side; next row: one lane in the gutter between;
+   * further: down a crossing column (between a row's names and fans, or round the rows' ends) and on in a second
+   * lane. The lanes of each gutter are ordered by exhaustive search for the fewest crossings (crossings are always
+   * perpendicular) and the shortest drops. Routes are in world units (computed once per layout, not per zoom). */
+  function routeLinear(G, m) {
+    if (G.routes.has(m.id)) return G.routes.get(m.id);
+    const Lz = G.lin, rows = Lz.rows;
+    const { src, near, far } = relLinesOf(G, m);
+    const lines = [], segs = [], ends = [];
+    const end = (node, side) => { const e = { node, side, x: node.x }; ends.push(e); return e; };
+    const seg = (z, A, eA, B, eB) => { const s = { z, A, eA, B, eB, lane: 0 }; segs.push(s); if (A.node) A.seg = s; if (B.node) B.seg = s; return s; };
+    const cnt = {};
+    let nL = 0, nR = 0;
+    const usedVia = new Set();
+    far.forEach((r) => {
+      const a = r.a, b = r.b, ln = { cls: r.cls, a, b, chain: [] };
+      lines.push(ln);
+      if (a.row === b.row) {
+        let side = r.cls === 'out' ? 'dn' : r.cls === 'back' ? null : 'up';
+        if (!side) side = (cnt[a.row + 'up'] || 0) <= (cnt[a.row + 'dn'] || 0) ? 'up' : 'dn';
+        cnt[a.row + side] = (cnt[a.row + side] || 0) + 1;
+        const z = side === 'up' ? (a.row ? 'g' + (a.row - 1) : 't') : 'g' + a.row, e = side === 'up' ? 'B' : 'T';
+        const EA = end(a, side), EB = end(b, side);
+        ln.chain = [EA, seg(z, EA, e, EB, e), EB];
+        return;
+      }
+      const down = a.row < b.row, top = down ? a : b, bot = down ? b : a;
+      const ET = end(top, 'dn'), EB = end(bot, 'up');
+      let parts;
+      if (bot.row - top.row === 1) parts = [ET, seg('g' + top.row, ET, 'T', EB, 'B'), EB];
+      else {
+        // a crossing column: between a row's names and fans, or round the rows' ends (dearer)
+        const cand = Lz.vias(top.row, bot.row).filter((x) => !usedVia.has(x)).map((x) => ({ x, c: Math.abs(top.x - x) + Math.abs(x - bot.x) }));
+        cand.push({ x: Lz.colL(nL), c: Math.abs(top.x - Lz.colL(nL)) + Math.abs(Lz.colL(nL) - bot.x) + 80, side: 'L' });
+        cand.push({ x: Lz.colR(nR), c: Math.abs(top.x - Lz.colR(nR)) + Math.abs(Lz.colR(nR) - bot.x) + 80, side: 'R' });
+        const v = cand.sort((p, q) => p.c - q.c)[0];
+        if (v.side === 'L') nL++; else if (v.side === 'R') nR++; else usedVia.add(v.x);
+        const V = { x: v.x, via: true };
+        parts = [ET, seg('g' + top.row, ET, 'T', V, 'B'), V, seg('g' + (bot.row - 1), V, 'T', EB, 'B'), EB];
+      }
+      ln.chain = down ? parts : parts.slice().reverse();
+    });
+    // the lanes of one gutter: the order with the fewest crossings, then the shortest drops
+    const zones = new Map();
+    segs.forEach((s) => { if (!zones.has(s.z)) zones.set(s.z, []); zones.get(s.z).push(s); });
+    const crossV = (s, t, ls, lt) => {
+      const h0 = Math.min(t.A.x, t.B.x), h1 = Math.max(t.A.x, t.B.x);
+      let c = 0;
+      [[s.A.x, s.eA], [s.B.x, s.eB]].forEach(([x, e]) => { if (x > h0 + 0.5 && x < h1 - 0.5 && (e === 'T' ? lt < ls : lt > ls)) c++; });
+      return c;
+    };
+    function orderLanes(list) {
+      const n = list.length;
+      const cost = (perm) => {
+        let c = 0;
+        for (let i = 0; i < n; i++) {
+          const s = list[i], l = perm[i];
+          c += (s.eA === 'T' ? l + 1 : n - l) + (s.eB === 'T' ? l + 1 : n - l);
+          for (let j = 0; j < n; j++) if (j !== i) c += 1000 * crossV(s, list[j], l, perm[j]);
+        }
+        return c;
+      };
+      let best = null;
+      if (n <= 7) {
+        const perm = [], used = new Array(n).fill(false);
+        const rec = () => {
+          if (perm.length === n) { const c = cost(perm); if (!best || c < best.c) best = { c, p: perm.slice() }; return; }
+          for (let l = 0; l < n; l++) if (!used[l]) { used[l] = true; perm.push(l); rec(); perm.pop(); used[l] = false; }
+        };
+        rec();
+      } else {
+        const key = (s) => (s.eA === 'T' && s.eB === 'T' ? 0 : s.eA === 'B' && s.eB === 'B' ? 2 : 1) * 1e5 + (s.eA === 'B' && s.eB === 'B' ? -1 : 1) * Math.abs(s.A.x - s.B.x);
+        const idx = list.map((s, i) => i).sort((p, q) => key(list[p]) - key(list[q]));
+        const p = []; idx.forEach((i, l) => { p[i] = l; });
+        best = { p };
+      }
+      list.forEach((s, i) => { s.lane = best.p[i]; });
+    }
+    // ports: per step and side, ordered so the connectors nest
+    function ports() {
+      const by = new Map();
+      ends.forEach((e) => { const k = e.node.id + e.side; if (!by.has(k)) by.set(k, []); by.get(k).push(e); });
+      by.forEach((list) => {
+        const q = list[0].node, side = list[0].side;
+        list.forEach((e) => {
+          const s = e.seg, o = s.A === e ? s.B : s.A, n = zones.get(s.z).length;
+          e.h = Math.sign(o.x - q.x) || 1;
+          e.dep = side === 'up' ? n - 1 - s.lane : s.lane;
+        });
+        const ord = [...list.filter((e) => e.h < 0).sort((p, r) => p.dep - r.dep), ...list.filter((e) => e.h > 0).sort((p, r) => r.dep - p.dep)];
+        const res = side === 'up' ? (q.upRes || 0) : 0;
+        ord.forEach((e, k) => { const j = res + (ord.length - 1 - k); e.x = q.x + (side === 'up' ? portUp(q, j) : portDn(q, j)); });
+      });
+    }
+    for (let it = 0; it < 3; it++) { zones.forEach(orderLanes); ports(); }
+    zones.forEach(orderLanes);
+    // lane index → its place in the gutter: the lanes that touch the upper row from the top, the ones that only
+    // touch the lower row from the bottom of the reserved lanes
+    const slot = (s) => {
+      const n = zones.get(s.z).length, N = Lz.zones(s.z);
+      return s.eA === 'B' && s.eB === 'B' ? N - n + s.lane : s.lane;
+    };
+    const tipY = (e) => e.node.y + (e.side === 'up' ? -LIN.stub : LIN.stub);
+    lines.forEach((ln) => {
+      const P = [];
+      ln.chain.forEach((c, i) => {
+        if (c.node) { P.push([c.x, tipY(c)]); return; }
+        if (c.via) return;
+        const y = Lz.laneY(c.z, slot(c)), prev = ln.chain[i - 1], next = ln.chain[i + 1];
+        P.push([prev.x, y], [next.x, y]);
+      });
+      ln.pts = P;
+      ln.ea = ln.chain[0]; ln.eb = ln.chain[ln.chain.length - 1];
+    });
+    const need = {};
+    zones.forEach((list, z) => { need[z] = list.length; });
+    const sides = { up: ends.filter((e) => e.side === 'up').length, dn: ends.filter((e) => e.side === 'dn').length };
+    const out = { src, near, lines, ends, need, nL, nR, sides };
+    G.routes.set(m.id, out);
+    return out;
+  }
+  // the lanes and margin columns a layout must reserve: the most any hover needs
+  function linNeed(G) {
+    const nd = { L: 0, R: 0 };
+    G.nodes.forEach((n) => {
+      if (n.kind !== 'stage' && !(n.readers && n.readers.length)) return;
+      const r = routeLinear(G, n);
+      Object.keys(r.need).forEach((z) => { nd[z] = Math.max(nd[z] || 0, r.need[z]); });
+      nd.L = Math.max(nd.L, r.nL); nd.R = Math.max(nd.R, r.nR);
+    });
+    G.lin.rows.forEach((rw, i) => { if (nd['g' + i] == null) nd['g' + i] = 0; });
+    if (nd.t == null) nd.t = 0;
+    G.routes = new Map();
+    return nd;
+  }
+
   function create(host, api) {
     let G = null;              // the built graph
     let view = { k: 1, x: 0, y: 0 };
@@ -911,6 +1372,13 @@
     let inset = 0;             // px covered by the detail panel on the right
     let saved = null;          // the view before the panel opened
     let anim = null;
+    // Organic | Linear: ?layout= in the URL wins, then the remembered choice, then organic
+    const LAY_KEY = 'itinerary.layout';
+    let layout = (() => {
+      const q = new URLSearchParams(location.search).get('layout');
+      if (q === 'linear' || q === 'organic') return q;
+      try { return localStorage.getItem(LAY_KEY) === 'linear' ? 'linear' : 'organic'; } catch (e) { return 'organic'; }
+    })();
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -956,7 +1424,9 @@
           <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files and folders (zoom in, or point at a step)</span>
         </div>
       </div>
-      <div class="g-ctrl" role="group" aria-label="Zoom">
+      <div class="g-ctrl" role="group" aria-label="Map layout and zoom">
+        <div class="g-lay" role="group" aria-label="Layout"><button type="button" data-lay="organic" aria-pressed="${layout === 'organic'}" title="Organic: the hand-drawn line">Organic</button><button type="button" data-lay="linear" aria-pressed="${layout === 'linear'}" title="Linear: rows and right angles">Linear</button></div>
+        <span class="g-sep" aria-hidden="true"></span>
         <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
         <button type="button" data-z="in" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
         <button type="button" data-z="now" aria-label="Centre on where the project is now" title="Where the project is now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg></button>
@@ -1066,7 +1536,11 @@
 
     // ── render ──
     function render() {
-      G = buildGraph(api.data());
+      const data = api.data();
+      G = buildGraph(data, layout);
+      // linear: the gutters are made as tall as the most lanes any hover needs (routing depends only on the x layout)
+      if (layout === 'linear') G = buildGraph(data, layout, linNeed(G));
+      svg.dataset.layout = layout;
       relMemo = new Map(); strokeGrid = null; warmStep = null;
       gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
@@ -1282,33 +1756,7 @@
       });
       if (memo) memo.set(key, ends.map((x) => x.tip));
     }
-    // the relations a hover shows: what it reads and the ways back, then who reads it (nearest first). A relation with
-    // the step right next to it along the stroke is not a line of its own: that stretch of the stroke is re-inked in
-    // the relation's style. At most REL_MAX other lines; the rest stay lit (rings) and are named in the tooltip.
-    const REL_MAX = 5;
-    function relLines(m) {
-      const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
-      const ins = m.kind === 'stage' ? m.ins : [], backs = m.kind === 'stage' ? m.backs : [];
-      const outs = (m.kind === 'stage' ? m.outs : (m.readers || [])).slice().sort((p, q) => Math.abs(p.s - src.s) - Math.abs(q.s - src.s));
-      const all = [...ins.map((q) => ({ a: q, b: src, cls: 'in' })), ...backs.map((w) => ({ a: w.from, b: w.to, cls: 'back' })), ...outs.map((q) => ({ a: src, b: q, cls: 'out' }))];
-      // a step that both reads from and feeds the same step: one line, an arrowhead at each end ("both ways")
-      const pair = (r) => [r.a.id, r.b.id].sort().join('|');
-      const merged = [];
-      all.forEach((r) => {
-        if (r.cls === 'in' || r.cls === 'out') {
-          const twin = merged.find((x) => (x.cls === 'in' || x.cls === 'out') && x.cls !== r.cls && pair(x) === pair(r));
-          if (twin) { twin.cls = 'both'; return; }
-        }
-        merged.push(Object.assign({}, r));
-      });
-      const near = [], far = [], used = new Set();
-      merged.forEach((r) => {
-        const key = [r.a.id, r.b.id].sort().join('|');
-        if (Math.abs(r.a.idx - r.b.idx) === 1 && !used.has(key)) { used.add(key); near.push(r); } else far.push(r);
-      });
-      const more = far.slice(REL_MAX).filter((r) => r.cls === 'out').map((r) => r.b);
-      return { src, near, far: far.slice(0, REL_MAX), more };
-    }
+    const relLines = (m) => relLinesOf(G, m);
     // segment intersection (proper): the sine of its angle, or 0
     const segX = (p1, p2, p3, p4) => {
       const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x);
@@ -1436,6 +1884,29 @@
       return `<path class="rf rf-${r.cls}" d="${K.d(Math.min(s0, s1), Math.max(s0, s1))}"/>` + headSvg(p, Math.cos(th), Math.sin(th), Z.head, r.cls)
         + (r.cls === 'both' ? headSvg(p0, Math.cos(th0), Math.sin(th0), Z.head, r.cls) : '');
     }
+    // linear: stubs from the ports, junction dots, the orthogonal connectors (rounded corners) with their arrowheads
+    function linRelSvg(m, rel, Z) {
+      const R = routeLinear(G, m);
+      let st = '', dots = '', ch = '';
+      R.ends.forEach((e) => {
+        const q = e.node, role = q === R.src ? 'src' : rel.get(q.id) || 'out';
+        const ty = q.y + (e.side === 'up' ? -LIN.stub : LIN.stub);
+        const dx = e.x - q.x, dy = ty - q.y, l = Math.hypot(dx, dy) || 1, r0 = coreR(q.vis, q.R) + 2.5;
+        st += `<path class="rs rs-${role}" d="M${r1(q.x + dx / l * r0)} ${r1(q.y + dy / l * r0)} L${r1(e.x)} ${r1(ty)}"/>`;
+        dots += `<circle class="rj rj-${role}" cx="${r1(e.x)}" cy="${r1(ty)}" r="${r1(Z.dot)}"/>`;
+      });
+      R.lines.forEach((ln) => {
+        const P = ln.pts.map((p) => p.slice()), n = P.length;
+        const sh = (i, j, dd) => { const a = P[i], b = P[j], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; a[0] += (b[0] - a[0]) / l * dd; a[1] += (b[1] - a[1]) / l * dd; };
+        sh(0, 1, Z.dot + 0.4);
+        sh(n - 1, n - 2, Z.dot + 0.8);
+        const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; };
+        const u = dir(P[n - 2], P[n - 1]);
+        ch += `<path class="rc rc-${ln.cls}" d="${roundPath(P, LIN.crad)}"/>` + headSvg({ x: P[n - 1][0], y: P[n - 1][1] }, u[0], u[1], Z.head, ln.cls);
+        if (ln.cls === 'both') { const u0 = dir(P[1], P[0]); ch += headSvg({ x: P[0][0], y: P[0][1] }, u0[0], u0[1], Z.head, ln.cls); }
+      });
+      return { svg: R.near.map((r) => stretchSvg(r, Z)).join('') + st + ch + dots, sides: `above ${R.sides.up} · below ${R.sides.dn} · along the line ${R.near.length}` };
+    }
     // routing is done ahead, a little at a time while the page is idle, so pointing feels instant
     let warmTimer = null, warmStep = null;
     function warm() {
@@ -1464,6 +1935,12 @@
         const r = q.kind === 'stage' ? coreR(q.vis, q.R) + (role === 'src' ? 6 : 5.2) : (q.pk === 'piece' ? 8.6 : 6.4);
         o += `<circle class="rr${role === 'src' ? ' rr-src' : ''}" cx="${r1(q.x)}" cy="${r1(q.y)}" r="${r1(r)}"/>`;
       });
+      if (G.layout === 'linear') {
+        const L = linRelSvg(m, rel, Z);
+        const lo = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="${L.sides}">${o}${L.svg}</g>`;
+        relMemo.set(memo, lo);
+        return lo;
+      }
       const { src, near, far } = relLines(m);
       let relSides = `along the stroke ${near.length}`;
       const clr = 13.5 / view.k;        // a chord keeps ≥ 12 px from the stroke on screen (with a little margin)
@@ -1777,7 +2254,35 @@
       else used = false;
       if (used) { e.preventDefault(); hideTip(); }
     });
+    // switching the layout: a short cross-fade (instant with reduced motion); an open cell or phase card reopens on
+    // the new map, the pointed node stays lit, the whole map is fitted again
+    let swapTimer = null;
+    function setLayout(l) {
+      if (l === layout || (l !== 'linear' && l !== 'organic')) return;
+      layout = l;
+      try { localStorage.setItem(LAY_KEY, l); } catch (e) { /* not remembered: fine */ }
+      const p = new URLSearchParams(location.search);
+      if (l === 'linear') p.set('layout', 'linear'); else p.delete('layout');
+      const q = p.toString().replace(/%2F/gi, '/');
+      history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
+      host.querySelectorAll('[data-lay]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lay === l)));
+      const keep = cellPhase ? { phase: cellPhase } : cellId ? { id: cellId } : null;
+      const swap = () => {
+        if (cellId) closeCell({ instant: true, focus: false, restore: false });
+        closePop(); hideTip();
+        fitted = false; fitSnap = null; saved = null;
+        render();
+        if (keep && keep.phase) openPhase(keep.phase);
+        else if (keep && G.byId.get(keep.id)) openCell(keep.id);
+        svg.classList.remove('is-swapping');
+      };
+      clearTimeout(swapTimer);
+      if (reduced()) swap();
+      else { svg.classList.add('is-swapping'); swapTimer = setTimeout(swap, 170); }
+    }
     host.querySelector('.g-ctrl').addEventListener('click', (e) => {
+      const lb = e.target.closest('[data-lay]');
+      if (lb) { setLayout(lb.dataset.lay); return; }
       const b = e.target.closest('[data-z]');
       if (!b) return;
       if (cellId && (b.dataset.z === 'fit' || b.dataset.z === 'now')) closeCell({ restore: false, instant: true, focus: false });
@@ -2173,6 +2678,8 @@
       get popOpen() { return !!popId; },
       get cellOpen() { return !!cellId; },
       get view() { return Object.assign({}, view); },
+      get layout() { return layout; },
+      setLayout,
     };
   }
 

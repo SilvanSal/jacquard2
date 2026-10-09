@@ -912,7 +912,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-pop .act { padding: 4px 7px; font-size: 12.5px; }
 .g-pop .act .ic { width: 15px; height: 15px; }
 .g-pop .act-label { display: inline; }
-.g-legend { position: absolute; left: 10px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 4px 10px; max-width: calc(100% - 156px);
+.g-legend { position: absolute; left: 10px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 4px 10px; max-width: calc(100% - 276px);
   padding: 1px 4px 1px 8px; border-radius: 12px; background: rgba(255, 255, 255, .88); font-size: 11.5px; line-height: 22px; color: var(--g-muted); pointer-events: none; }
 .g-legend .lg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
 @media (max-width: 860px) { .g-legend { font-size: 11px; gap: 4px 6px; } .g-legend .lg-row { gap: 0 6px; } .g-legend .lg-row svg { width: 18px; height: 18px; } }
@@ -958,6 +958,14 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-ctrl button:focus-visible { outline-offset: -1px; border-radius: var(--r-full); }
 .g-ctrl svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .g-ctrl .g-fit { padding: 0 10px; }
+/* Organic | Linear: a small segmented control in the same bar, a hairline apart from the zoom buttons */
+.g-lay { display: inline-flex; gap: 1px; }
+.g-ctrl .g-lay button { padding: 0 9px; font-size: 12px; font-weight: 550; color: var(--g-muted); }
+.g-ctrl .g-lay button[aria-pressed="true"] { background: var(--g-ink); color: var(--g-bg); }
+.g-sep { width: 1px; height: 16px; margin: 0 4px; background: #e6e8eb; }
+/* switching the layout: a short cross-fade */
+.g-vp { transition: opacity .17s ease; }
+.g-svg.is-swapping .g-vp { opacity: 0; }
 
 /* the cell: a clicked step, enlarged (overlay), its files as satellites, its essentials in a card beside it */
 .g-svg.is-cellmode .gn:not(.on) { opacity: .12; pointer-events: none; }
