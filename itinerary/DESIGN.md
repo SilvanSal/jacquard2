@@ -54,8 +54,18 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 ### 3.3 The action primitive (next to build)
 **Select element(s) → choose a verb → context is composed automatically → routed to Claude.**
 
-- Verbs, in order of introduction: **Ask** ("explain this", "why is it like this?") → **Comment** (pin a note;
-  becomes feedback for the iteration loop) → **Change** (edit intent with impact preview, §4 layer B).
+- Verbs, in order of introduction: **Ask** ("explain this", "why is it like this?") → **Brief** (see below) →
+  **Comment** (pin a note; becomes feedback for the iteration loop) → **Change** (edit intent with impact preview,
+  §4 layer B).
+- **Brief is the heart of it.** How people actually work with Claude today: they think the problem through, gather
+  the context Claude would miss, and hand it over with a solution proposal. The UI supports exactly that:
+  1. *Context basket* — select the elements that matter (stages, files, decisions, relations) on the map or in
+     the lens.
+  2. *What Claude will see* — a preview of exactly what gets attached (excerpts, relations, states, size) and
+     **what it is likely missing**: related elements not in the basket, stale artifacts, contradicting decisions
+     (derived from the relation graph, not guessed).
+  3. *Your knowledge + proposal* — constraints, gotchas, history, "I think we should do X because Y".
+  4. *Route* — the composed brief goes through the inbox like any action.
 - Routing: the page posts the action (selected element IDs, verb, the person's text, composed context: the
   element's file excerpts, relations, state) to `serve.py`, which appends it to an **inbox**
   (`specs/.pipeline-state/inbox.jsonl`). A Claude Code `UserPromptSubmit` hook attaches pending actions to the
@@ -109,7 +119,7 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 
 1. Finish current work: lens step 2 (Code + Sources), polar routing in the organic map.
 2. Core: formalise the model contract (`state.json` schema doc), then the action primitive + inbox + hook; first
-   verb **Ask**.
+   verb **Ask**, then **Brief** (context basket + "what Claude will see / is missing" + proposal).
 3. Layer A: **Comment** → feedback into the iteration loop.
 4. Layer B: **Change intent** with impact preview (own design round first).
 5. Layer C: software views of the product (C4 / UML 2.5.1), one view type at a time.
