@@ -319,38 +319,10 @@ and A-NN) → slice plan → the pieces' step specs and handoffs.
 `--check` validates the file (shape, slugs, styles, every regex compiles; a problem fails the check) and warns when a
 `defined_in` glob matches no file in the bundled demo.
 
-## Use it as a blueprint (another pipeline, e.g. Caramel)
+## Use it as a blueprint
 
-The itinerary is meant to be lifted into other agentic pipelines. What is pipeline-specific lives in data —
-`stages.json` (the steps), `connections.json` (what a reference is) — and the lens and the extractor stay as they are.
-For **Caramel** (a context compiler: `knowledge/` holds atomic, verified findings cited to sources and gated by
-`applies_when`; compiled contexts cite findings or flag what they cannot), a `connections.json` like this one is all
-it takes — **zero code changes**:
-
-```json
-{
-  "version": 1,
-  "scan": { "include": ["knowledge/**/*.md", "compiled/**/*.md", "*.md"] },
-  "types": [
-    { "id": "links", "label": "Links", "style": { "line": "solid", "colour": "ink" },
-      "detect": [{ "kind": "links" }] },
-    { "id": "findings", "label": "Findings", "style": { "line": "double", "colour": "green" },
-      "description": "A compiled context cites an atomic, verified finding by its ID.",
-      "detect": [{ "kind": "ids", "name": "Finding", "pattern": "F-\\d{3}",
-                   "defined_in": [{ "glob": "knowledge/**/*.md", "anchor": "^##\\s+(F-\\d{3})\\b",
-                                    "note": "^applies_when:\\s*(.+)" }],
-                   "referenced_in": ["compiled/**", "*.md"] }] },
-    { "id": "sources", "label": "Sources", "style": { "line": "dotted", "colour": "muted" },
-      "detect": [{ "kind": "urls", "name": "Source", "referenced_in": ["knowledge/**"] }] }
-  ]
-}
-```
-
-Centred on a knowledge file, the lens then shows its **sources** (URLs) on the left and the **compiled contexts that
-cite its findings** on the right; hovering a line reads e.g. "F-001 · line 3 · ‘Use F-001 when retrying …’ ·
-F-001 · the client retries POST requests" — the finding's `applies_when` gate is its note. (Verified with exactly
-this file on a small scratch project: `build-state.py --repo <caramel> --connections <that file>`.) A flag for
-"cite-or-flag" is one more `ids` type (e.g. `UNVERIFIED-\d+` defined in a flags file) with its own line style.
+What is pipeline-specific lives in data — `stages.json` (the steps) and `connections.json` (what counts as a
+reference) — so other pipelines can declare their own steps and connection types without code changes.
 
 ## Type and the span (the precise chrome around the organic map)
 
