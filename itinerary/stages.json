@@ -6,6 +6,7 @@
     "run:  python itinerary/build-state.py --check   (it fails if a stage doc, agent or ladder label drifted).",
     "Glob placeholders: {feature} = the current feature slug, {slice} = a slice id (S01, S02a, ...).",
     "Graph view (graph.js): one node per output glob (collapsed to its folder), per folder a stage `reads`, and per agent `writes` folder.",
+    "`uses` = the output globs (of other stages) a stage reads, from the pipeline docs' Reads lines: the graph's hover relations (reads / feeds).",
     "done rule: all = every glob matches >=1 file; any = at least one glob matches; checks = named special checks",
     "(stack_pinned mirrors validate-state.py); inferred = no artifact of its own, done once a later stage has outputs."
   ],
@@ -58,6 +59,7 @@
       "summary": "Installs the specialist helpers and safety checks, then one restart.",
       "what": "The project gets its helpers (the specialist agents) and its safety checks (hooks that stop code being written before it is planned, among others). This ends with the one planned restart of the session.",
       "inputs": ["Ground rules"],
+      "uses": ["specs/constitution.md"],
       "outputs": [{ "glob": "specs/.pipeline-state/continue.md", "label": "Resume note" }, { "glob": ".claude/settings.json", "label": "Tool settings" }],
       "agents": [],
       "gates": [{ "id": "restart", "title": "One restart", "optional": false, "kind": "action", "what": "You restart the session once so the new helpers load." }],
@@ -71,6 +73,7 @@
       "what": "Your idea is written down faithfully, in your words (no interpretation yet). Then I propose how much background to read - your business, existing assets or APIs you must use, a product you want to emulate - you confirm, and helpers read exactly that.",
       "inputs": ["Your idea", "Materials you put in input/"],
       "reads": ["input/"],
+      "uses": ["specs/constitution.md"],
       "outputs": [
         { "glob": "specs/product-brief.md", "label": "Your idea, in your words" },
         { "glob": "specs/scope-assessment.md", "label": "How much background to read" },
@@ -95,6 +98,7 @@
       "summary": "What it must have and do - and every unspoken assumption, checked with you.",
       "what": "Two independent drafts of what the software must HAVE (data) and DO (operations) are written and compared. Everything your idea left unsaid becomes a short question - \"best reading A, or B?\" - at most five per round, until nothing important is left open and you say Go.",
       "inputs": ["Your idea", "Background read in the previous step"],
+      "uses": ["specs/constitution.md", "specs/product-brief.md", "specs/scope-assessment.md", "specs/context-map.md", "specs/domain-context.md", "specs/product-map.md"],
       "outputs": [
         { "glob": "specs/{feature}/schema.md", "label": "What it must have and do" },
         { "glob": "specs/{feature}/assumptions.md", "label": "Assumptions and your answers" },
@@ -112,6 +116,7 @@
       "summary": "Researched options, a firm recommendation, your confirmation.",
       "what": "The architect works out what the system must be good at, researchers gather current evidence for each part (with sources), and at least three genuinely different ways to build it are compared. You see the recommended one first, with why the others lose, and confirm or choose another. Every choice is written down as a decision record and the exact technology versions are pinned.",
       "inputs": ["What it must have and do", "Your answers", "Ground rules"],
+      "uses": ["specs/constitution.md", "specs/{feature}/schema.md", "specs/{feature}/assumptions.md"],
       "outputs": [
         { "glob": "specs/architecture/drivers.md", "label": "What the system must be good at" },
         { "glob": "specs/architecture/research-agenda.md", "label": "What to research" },
@@ -143,6 +148,7 @@
       "summary": "Allows the chosen technology's test and build commands. Automatic.",
       "what": "Once the technology is pinned, the project's permissions are updated so the builder can run that technology's test and build commands. Automatic - nothing to decide, no restart.",
       "inputs": ["Pinned technology versions"],
+      "uses": ["tech-stack.md"],
       "outputs": [{ "glob": ".claude/settings.json", "label": "Tool settings" }, { "glob": ".env.example", "label": "Names of the keys the project needs" }],
       "agents": [],
       "gates": [],
@@ -155,6 +161,7 @@
       "summary": "Requirements, design, pass/fail tests and contracts - you confirm they match your intent.",
       "what": "The confirmed details become precise specs: requirements, a design that fits the chosen architecture, an evaluation spec with pass/fail tests, and machine-checkable contracts. Anything resting on an assumption you only accepted 'as interpreted' is flagged provisional and shown to you.",
       "inputs": ["What it must have and do", "Your answers", "The chosen architecture"],
+      "uses": ["specs/{feature}/schema.md", "specs/{feature}/assumptions.md", "specs/architecture/architecture.md"],
       "outputs": [
         { "glob": "specs/{feature}/requirements.md", "label": "Requirements" },
         { "glob": "specs/{feature}/design.md", "label": "Design" },
@@ -174,6 +181,7 @@
       "summary": "User-visible milestones; you pick which one to build first.",
       "what": "The work is split into milestones you could actually show someone (first usable version, then improvements). You approve the plan and choose which milestone to build.",
       "inputs": ["Requirements", "Design", "Pass/fail tests"],
+      "uses": ["specs/{feature}/requirements.md", "specs/{feature}/design.md", "specs/{feature}/eval-spec.md", "specs/architecture/architecture.md", "specs/architecture/adr/*.md", "specs/{feature}/assumptions.md", "specs/constitution.md"],
       "outputs": [{ "glob": "specs/{feature}/phase-plan.md", "label": "Milestone plan" }],
       "agents": ["phase-planner"],
       "gates": [{ "id": "phase", "title": "Approve milestones", "optional": false, "what": "You approve the milestones and pick which one to build." }],
@@ -186,6 +194,7 @@
       "summary": "A thin end-to-end skeleton proves the chosen parts really connect.",
       "what": "Before building features deeply, a thin 'walking skeleton' runs data through every major part end to end. If the chosen technology turns out not to fit, we go back and re-choose before investing more.",
       "inputs": ["The chosen architecture", "Pinned technology versions", "Design"],
+      "uses": ["specs/architecture/architecture.md", "specs/architecture/adr/*.md", "tech-stack.md", "specs/{feature}/design.md", "specs/{feature}/phase-plan.md", "specs/{feature}/schema.md"],
       "outputs": [{ "glob": "specs/{feature}/walking-skeleton.md", "label": "Skeleton report (connects / needs adjustment)" }],
       "agents": ["coder"],
       "gates": [],
@@ -199,6 +208,7 @@
       "summary": "3-8 small end-to-end pieces, each testable on its own; you approve.",
       "what": "The chosen milestone is broken into 3-8 thin pieces, each delivering something you can see, end to end, and each checkable by automated tests. You approve the list (and can make any piece more or less carefully reviewed).",
       "inputs": ["Milestone plan", "Design", "Skeleton report"],
+      "uses": ["specs/{feature}/phase-plan.md", "specs/{feature}/design.md", "specs/architecture/architecture.md", "specs/{feature}/eval-spec.md", "specs/{feature}/walking-skeleton.md", "tech-stack.md", "specs/constitution.md"],
       "outputs": [{ "glob": "specs/{feature}/slice-plan.md", "label": "The pieces (slice plan)" }],
       "agents": ["slice-planner", "report-writer"],
       "gates": [{ "id": "slices", "title": "Approve the pieces", "optional": false, "what": "You approve the list of pieces and how carefully each is reviewed." }],
@@ -211,6 +221,7 @@
       "summary": "Before each piece after the first: did anything change outside the plan?",
       "what": "Before each piece after the first, the project files are compared with what the previous piece touched. If something changed outside the plan, I stop and ask what to do.",
       "inputs": ["Previous piece's list of touched files"],
+      "uses": ["specs/{feature}/slices/{slice}/touched-files.txt"],
       "outputs": [],
       "agents": [],
       "gates": [{ "id": "drift", "title": "Unexpected changes", "optional": true, "what": "Only if something changed: keep it, ignore it, or undo it." }],
@@ -223,6 +234,7 @@
       "summary": "Exact library versions, API details and a to-do list for one piece.",
       "what": "For one piece, a researcher looks up exactly what is needed - current library versions, API shapes, known pitfalls - with sources, and writes the step-by-step to-do list (tests first).",
       "inputs": ["Design", "Pinned technology versions", "Previous pieces' research"],
+      "uses": ["specs/{feature}/slice-plan.md", "specs/{feature}/design.md", "specs/{feature}/walking-skeleton.md", "tech-stack.md", "specs/constitution.md"],
       "outputs": [
         { "glob": "specs/{feature}/slices/{slice}/step-spec.md", "label": "To-do list for this piece" },
         { "glob": "specs/{feature}/slices/{slice}/knowledge.md", "label": "Research notes for this piece" }
@@ -238,6 +250,7 @@
       "summary": "Tests written first (failing), then the code that makes them pass.",
       "what": "The builder writes each test first and watches it fail, then writes the code that makes it pass, saving after each step. This is the only place application code is written.",
       "inputs": ["To-do list", "Research notes", "Previous piece's handoff"],
+      "uses": ["specs/{feature}/slices/{slice}/step-spec.md", "specs/{feature}/slices/{slice}/knowledge.md", "tech-stack.md", "specs/{feature}/slices/{slice}/handoff.md"],
       "outputs": [
         { "glob": "specs/{feature}/slices/{slice}/test-run.md", "label": "Test results" },
         { "glob": "specs/{feature}/slices/{slice}/touched-files.txt", "label": "Files changed" }
@@ -254,6 +267,7 @@
       "summary": "Two separate reviewers (code + security); either can block.",
       "what": "Two reviewers who did not write the code check it in parallel: one for bugs, style and missing tests, one for security. A 'block' sends the piece back to the builder.",
       "inputs": ["The changes", "Test results"],
+      "uses": ["specs/constitution.md", "specs/{feature}/slices/{slice}/step-spec.md", "specs/{feature}/slices/{slice}/test-run.md", "specs/{feature}/eval-spec.md"],
       "outputs": [
         { "glob": "specs/{feature}/slices/{slice}/review.md", "label": "Review verdict" },
         { "glob": "specs/{feature}/slices/{slice}/review-code.md", "label": "Code review" },
@@ -271,6 +285,7 @@
       "summary": "A short summary of what the piece delivered, from the real changes.",
       "what": "A separate writer summarises what the piece delivered, from the actual changes, test results and review verdicts (not the builder's own story). The next piece starts from this summary; then the next piece begins automatically.",
       "inputs": ["The changes", "Test results", "Review verdict"],
+      "uses": ["specs/{feature}/slices/{slice}/step-spec.md", "specs/{feature}/slices/{slice}/review.md", "specs/{feature}/slices/{slice}/test-run.md", "specs/{feature}/eval-spec.md"],
       "outputs": [
         { "glob": "specs/{feature}/slices/{slice}/handoff.md", "label": "Handoff" },
         { "glob": "specs/{feature}/session-log.md", "label": "Session log" }
@@ -286,6 +301,7 @@
       "summary": "Once all pieces are built: the screens and real example cases are checked.",
       "what": "After the last piece, the finished feature is checked as a whole: real example cases go through the assembled system and are compared with the known-correct answers, and screens are checked (by default with you, following a short checklist; automated clicking is optional).",
       "inputs": ["Pass/fail tests (golden cases)", "The finished feature"],
+      "uses": ["specs/{feature}/eval-spec.md"],
       "outputs": [
         { "glob": "specs/{feature}/system-verification.md", "label": "End-to-end check" },
         { "glob": "specs/{feature}/ui-verification.md", "label": "Screen check" }
@@ -301,6 +317,7 @@
       "summary": "A critique of the process itself (not the code), to improve it.",
       "what": "A critic reads the trail every step left behind and points out where the process itself caused avoidable friction, with concrete improvement suggestions.",
       "inputs": ["Reviews", "Handoffs", "Session log"],
+      "uses": ["specs/{feature}/slice-plan.md", "specs/{feature}/eval-spec.md", "specs/{feature}/session-log.md", "specs/{feature}/slices/{slice}/review.md", "specs/{feature}/slices/{slice}/handoff.md"],
       "outputs": [{ "glob": "PIPELINE_IMPROVEMENT_CRITIQUE/{feature}-*.md", "label": "Process critique" }],
       "agents": ["pipeline-critic"],
       "gates": [],
@@ -313,6 +330,7 @@
       "summary": "Describe the next change; it is sorted into fix / improvement / new feature and built.",
       "what": "From here you describe the next thing you want. Each request is sorted into a small fix, an improvement, or a new feature, and runs just the steps it needs (a new feature goes back to 'Pinning down the details', and to 'Choosing how to build it' if it needs a new technical decision). This continues until you say done.",
       "inputs": ["Your next request"],
+      "uses": ["specs/{feature}/design.md", "specs/{feature}/slices/{slice}/handoff.md"],
       "outputs": [],
       "agents": [],
       "gates": [{ "id": "next", "title": "Your next request", "optional": false, "what": "You describe the next change, or say done." }],

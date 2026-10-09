@@ -16,15 +16,82 @@
   'use strict';
 
   // ───────── geometry (world units = CSS px at zoom 1) ─────────
-  const P = 156;            // step pitch along a row
-  const PGAP = 52;          // extra space where one phase ends and the next begins
-  const STRETCH = 1.25;     // a short row may spread up to this much, then it is left-aligned
-  const LABW = 104;         // step label width (two lines at most), right of the circle
+  const P = 156;            // the cell's zoom reference (a step and its neighbours)
+  const LABW = 104;         // step label width (two lines at most), beside the circle
   const ALW = 118;          // file / folder label width
   const AP = 17;            // file tree pitch
-  const TOP = 92;           // row top → its line (phase name, loops and decision marks live above)
-  const ROWGAP = 34;
   const K_MAX = 2.6, LOD = 1.0;
+  const LS_MAX = 1.5, PS_MAX = 1.7;   // names grow up to this much when zoomed out (see apply); collisions use it
+
+  /* The flow line is the owner's hand-drawn stroke (itinerary/owner-spline.json, traced from the drawing): 48
+   * arc-length-equidistant points from the start (the soft arc at the top) to the end (the small tight curl),
+   * normalised by the taller side (portrait, as drawn). It is drawn exactly — a centripetal Catmull-Rom curve
+   * through the points, uniform scale only, never rotated, stretched or varied — and the steps sit along it by
+   * arc length: the long diagonal carries the early phases, the big belly the per-piece build loop, the small
+   * curl at the end is the iteration loop ("then the next change"). Keep in sync with owner-spline.json
+   * (build-state.py --check compares them). */
+  const OWNER = [[0.20273,0.0],[0.24516,0.01698],[0.28435,0.04057],[0.31977,0.06947],[0.35217,0.10179],[0.37792,0.13948],[0.38705,0.18381],[0.37554,0.22772],[0.35056,0.26595],[0.31811,0.2982],[0.28351,0.32817],[0.24871,0.35789],[0.21399,0.38771],[0.18028,0.41866],[0.14827,0.45134],[0.11825,0.48589],[0.09032,0.52216],[0.06481,0.56015],[0.0427,0.60019],[0.02505,0.6424],[0.01225,0.68633],[0.00368,0.73127],[0.0,0.77686],[0.00457,0.82233],[0.01736,0.8662],[0.03785,0.90706],[0.06648,0.94265],[0.10246,0.97078],[0.14433,0.98892],[0.18915,0.99798],[0.23482,1.0],[0.28032,0.99544],[0.32436,0.98316],[0.36672,0.96587],[0.40639,0.94308],[0.44225,0.9147],[0.47507,0.8828],[0.50477,0.84803],[0.5256,0.8075],[0.52887,0.76237],[0.50758,0.72227],[0.47906,0.68647],[0.44805,0.65284],[0.41822,0.61812],[0.39068,0.5818],[0.38916,0.53696],[0.41502,0.50008],[0.45851,0.48992]];
+  const SC = 920;           // the stroke's height in world px (uniform scale)
+  const U0 = 0.03, U1 = 0.925;   // the first and the last step, as a share of the stroke's length (the curl lies beyond)
+  const LOOPP = 1.25;       // the steps of the per-piece loop sit a little further apart (they fill the belly)
+  const PGAP = 0.4;         // where one phase ends and the next begins: this much more space (× a step)
+
+  // the stroke: Béziers through the points, densely sampled with arc length (for placing along it)
+  function ownerStroke() {
+    const pts = OWNER.map(([x, y]) => [x * SC, y * SC]);
+    const n = pts.length;
+    const ext = [[2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]], ...pts, [2 * pts[n - 1][0] - pts[n - 2][0], 2 * pts[n - 1][1] - pts[n - 2][1]]];
+    const dist = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1e-6;   // centripetal (α = ½)
+    const segs = [];
+    for (let i = 1; i < ext.length - 2; i++) {
+      const p0 = ext[i - 1], p1 = ext[i], p2 = ext[i + 1], p3 = ext[i + 2];
+      const d1 = dist(p0, p1), d2 = dist(p1, p2), d3 = dist(p2, p3);
+      const b1 = [0, 1].map((k) => (d1 * d1 * p2[k] - d2 * d2 * p0[k] + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1[k]) / (3 * d1 * (d1 + d2)));
+      const b2 = [0, 1].map((k) => (d3 * d3 * p1[k] - d2 * d2 * p3[k] + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2[k]) / (3 * d3 * (d3 + d2)));
+      segs.push([p1, b1, b2, p2]);
+    }
+    const bez = (s, t) => { const u = 1 - t; return [0, 1].map((k) => u * u * u * s[0][k] + 3 * u * u * t * s[1][k] + 3 * u * t * t * s[2][k] + t * t * t * s[3][k]); };
+    const N = 24, S = [];
+    let L = 0, prev = null;
+    segs.forEach((s, si) => {
+      for (let i = si ? 1 : 0; i <= N; i++) {
+        const t = i / N, p = bez(s, t);
+        if (prev) L += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+        prev = p;
+        S.push({ x: p[0], y: p[1], l: L, si, t });
+      }
+    });
+    const find = (s) => { let lo = 0, hi = S.length - 1; s = Math.max(0, Math.min(L, s)); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m].l < s) lo = m; else hi = m; } return [S[lo], S[hi], (s - S[lo].l) / ((S[hi].l - S[lo].l) || 1)]; };
+    const at = (s) => { const [a, b, f] = find(s); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, th: Math.atan2(b.y - a.y, b.x - a.x) }; };
+    // where along the Béziers an arc length lies (segment, t)
+    const loc = (s) => { const [a, b, f] = find(s); if (b.si !== a.si) return { si: b.si, t: b.t * f }; return { si: a.si, t: a.t + (b.t - a.t) * f }; };
+    // the part of a Bézier between t0 and t1 (de Casteljau)
+    const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    const splitL = (s, t) => { const a = lerp(s[0], s[1], t), b = lerp(s[1], s[2], t), c = lerp(s[2], s[3], t), d = lerp(a, b, t), e = lerp(b, c, t), f = lerp(d, e, t); return [[s[0], a, d, f], [f, e, c, s[3]]]; };
+    const part = (s, t0, t1) => { let c = t1 < 1 ? splitL(s, t1)[0] : s; if (t0 > 0) c = splitL(c, t0 / t1)[1]; return c; };
+    const C = (c) => ` C${r1(c[1][0])} ${r1(c[1][1])} ${r1(c[2][0])} ${r1(c[2][1])} ${r1(c[3][0])} ${r1(c[3][1])}`;
+    // the stroke between two arc lengths, as exact Bézier pieces of the drawing
+    const d = (s0, s1) => {
+      const A = loc(s0), B = loc(Math.max(s0 + 0.5, s1));
+      const parts = [];
+      for (let i = A.si; i <= B.si; i++) {
+        const t0 = i === A.si ? A.t : 0, t1 = i === B.si ? B.t : 1;
+        if (t1 - t0 > 1e-4) parts.push(part(segs[i], t0, t1));
+      }
+      if (!parts.length) return '';
+      return `M${r1(parts[0][0][0])} ${r1(parts[0][0][1])}` + parts.map(C).join('');
+    };
+    // which side is outside the bend here (away from the centre of curvature), from the turn over ±w
+    const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const outward = (s, w = 70) => {
+      const k = wrapA(at(s + w).th - at(s - w).th);
+      const th = at(s).th, r = [-Math.sin(th), Math.cos(th)];   // the right-hand side of travel (y down)
+      return k > 0.02 ? [-r[0], -r[1]] : k < -0.02 ? r : (r[1] >= 0 ? r : [-r[0], -r[1]]);
+    };
+    return { L, at, d, outward, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
+  }
+  let STROKE = null;
+  const stroke = () => STROKE || (STROKE = ownerStroke());
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -401,163 +468,283 @@
       return { s, status, frac, vis: visOf(status, frac), items, R: radius(s), lines: wrap(s.title, LABW, SF) };
     });
 
-    // ── rows: two phases per row, each row read left → right ──
+    // ── the steps along the owner's stroke, by arc length: phases are contiguous stretches with a little more
+    //    space between them; the steps of the per-piece loop a little further apart (they fill the belly) ──
     const phases = CAT.phases.filter((ph) => CAT.stages.some((s) => s.phase === ph.id));
-    const rows = [];
-    for (let i = 0; i < phases.length; i += 2) rows.push(phases.slice(i, i + 2));
-    const rowSeq = rows.map((phs) => {
-      const seq = [];
-      let s = 0;
-      phs.forEach((ph, k) => st.filter((a) => a.s.phase === ph.id).forEach((a, j) => {
-        if (seq.length) s += P + (k && !j ? PGAP : 0);
-        seq.push({ a, s, ph });
-      }));
-      return { seq, len: s };
+    const seq = phases.flatMap((ph) => st.filter((a) => a.s.phase === ph.id).map((a) => ({ a, ph })));
+    const K = stroke();
+    let u = 0;
+    const pos = seq.map((q, i) => {
+      if (i) { const p = seq[i - 1]; u += (q.a.s.per_slice && p.a.s.per_slice ? LOOPP : 1) + (q.ph !== p.ph ? PGAP : 0); }
+      return u;
     });
-    const Lmax = Math.max(1, ...rowSeq.map((r) => r.len));
-
-    const stageNode = new Map();
-    const order = [];                    // tab / reading order
-    let top = 0;
-    const rowBox = [];
+    const sOf = (v) => K.L * (U0 + (U1 - U0) * (u ? v / u : 0));
     const LH = 14;                       // step label line height
-    rowSeq.forEach((rw, ri) => {
-      const k = rw.len ? Math.min(STRETCH, Lmax / rw.len) : 1;
-      const y = top + TOP;
-      let bottom = y + 40;
-      rw.seq.forEach(({ a, s, ph }) => {
-        const x = s * k;
-        const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
-          alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, row: ri, phase: ph });
-        stageNode.set(a.s.id, n);
-        order.push(n);
-        // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
-        if ((a.s.gates || []).length) {
-          const decided = (d.decisions(a.s.id) || []).some((x) => x.answered);
-          const optional = a.s.gates.every((g) => g.optional);
-          n.gate = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
-          n.gates = a.s.gates;
-        }
-        // the label sits beside the circle, just under the line; the file tree hangs below it
-        const lx = x + a.R + 7;
-        n.right = lx + Math.max(...a.lines.map((l) => measure(l, SF)));
-        let yy = y + 17 + (a.lines.length - 1) * LH + 20;
-        const parents = [];
-        a.items.forEach((it) => {
-          const depth = it.depth || 0;
-          const kind = it.piece ? 'piece' : it.kind;
-          const ax = x + 13 + depth * 13;
-          const label = shorten(it.label || baseName(it.path), ALW - depth * 13, AF);
-          const id = (it.report ? 'r:' + a.s.id + ':' : 'a:') + it.path;
-          const m = add({ id, kind: it.kind, pk: kind, path: it.path, x: ax, y: yy, label, labels: it.labels, exists: it.exists, owner: a.s.id, input: !!it.input,
-            report: !!it.report, depth, piece: it.piece || null, frac: it.frac, pieceIndex: it.pieceIndex, slicesRoot: !!it.slicesRoot,
-            count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file') });
-          order.push(m);
-          parents[depth] = m;
-          const from = depth ? parents[depth - 1] : null;
-          // a tree, drawn with straight lines: down the parent's stem, then across to the dot
-          const sx = from ? from.x : x, sy = from ? from.y + 3.5 : y + a.R + 4;
-          edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, owner: a.s.id, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
-            d: `M${r1(sx)} ${r1(sy)} V${r1(yy)} H${r1(ax - 4.5)}` });
-          n.right = Math.max(n.right, ax + 8 + measure(label, AF));
-          if (it.slicesRoot) n.sliceFolder = m;
-          yy += AP;
-        });
-        n.bottom = a.items.length ? yy - AP + 8 : y + 17 + (a.lines.length - 1) * LH + 6;
-        n.left = x - a.R - 8;
-        bottom = Math.max(bottom, n.bottom);
-      });
-      rowBox.push({ top, y, bottom });
-      top = bottom + ROWGAP;
+    const stageNode = new Map();
+    const stages = seq.map(({ a, ph }, i) => {
+      const s = sOf(pos[i]);
+      const g = K.at(s);
+      const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x: g.x, y: g.y, th: g.th, s, idx: i, out: K.outward(s), R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
+        alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, phase: ph, items: a.items });
+      stageNode.set(a.s.id, n);
+      // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
+      if ((a.s.gates || []).length) {
+        const decided = (d.decisions(a.s.id) || []).some((x) => x.answered);
+        const optional = a.s.gates.every((g2) => g2.optional);
+        n.gate = a.status === 'blocked' ? 'waiting' : PAST.has(a.status) || a.vis === 'partial' ? (optional && !decided ? 'skipped' : 'done') : a.status === 'current' ? 'open' : 'future';
+        n.gates = a.s.gates;
+      }
+      return n;
     });
 
     // only the two most urgent problems tremble at once; the others keep a still serrated edge
-    [...stageNode.values()].filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
+    stages.filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
       .forEach((n, i) => { n.alert = Object.assign({}, n.alert, { live: i < 2 }); });
 
-    // phases: a small name in spaced capitals above each phase's first step (no fields, no cells)
-    rows.forEach((phs) => phs.forEach((ph) => {
-      const ns = [...stageNode.values()].filter((n) => n.phase === ph);
-      if (!ns.length) return;
-      const first = [...ns].sort((p, q) => p.x - q.x)[0];
-      regions.push({ ph, index: CAT.phases.indexOf(ph), lx: first.x - first.R, ly: first.y - 66 });
-    }));
-
-    // ── flow: straight lines ──
-    const stages = order.filter((n) => n.kind === 'stage');
-    const past = (n) => ['done', 'partial', 'skipped', 'missing'].includes(n.vis) || n.frac > 0;
-    const reached = (n) => past(n) || n.vis === 'current' || n.vis === 'waiting';
-    const maxRight = Math.max(...stages.map((n) => n.right));
-    let sideMax = maxRight;
-    stages.forEach((a, i) => {
-      const b = stages[i + 1];
-      if (!b) return;
-      const trail = past(a) && reached(b);
-      const cls = `e-flow${trail ? ' is-trail' : ''}`;
-      if (a.row === b.row) {
-        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls, d: `M${r1(a.x + a.R + 5)} ${r1(a.y)} H${r1(b.x - b.R - 5)}` });
-      } else {
-        // a carriage return: out past the row's last label, down into the gap between the rows, back to the
-        // left edge, down and into the next row's first step
-        const rb = rowBox[a.row];
-        const X1 = Math.max(a.right, a.x + a.R) + 22, Y = rb.bottom + ROWGAP / 2 + 4, X0 = b.x - b.R - 26;
-        edges.push({ id: `e:${a.id}>${b.id}`, a: a.id, b: b.id, cls: cls + ' e-turn',
-          d: `M${r1(a.x + a.R + 5)} ${r1(a.y)} H${r1(X1)} V${r1(Y)} H${r1(X0)} V${r1(b.y)} H${r1(b.x - b.R - 5)}` });
-        sideMax = Math.max(sideMax, X1 + 8);
+    /* ── names and file trees: each beside its circle on the OUTER side of the bend (away from the centre of
+     * curvature), never on the stroke. A small collision pass: for every step, candidate places around the outer
+     * normal (turned a little, a little further out, and — dearer — the inner side) are scored against the stroke,
+     * the circles, the names placed so far and (lightly) the file trees; the cheapest wins. Boxes are measured as
+     * drawn at the fitted view (names grow up to LS_MAX when zoomed out). ── */
+    const PF = `600 10px ${font}`, EF = `500 10px ${font}`;
+    const strokePts = K.samples(5);
+    const circles = stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: coreR(n.vis, n.R) + 3 }));
+    const hard = [], soft = [];
+    const inter = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
+    function cost(b, self, wSoft = 0.02) {
+      let c = 0;
+      for (const p of strokePts) if (p.x > b.x0 - 3 && p.x < b.x1 + 3 && p.y > b.y0 - 3 && p.y < b.y1 + 3) c += 22;
+      for (const q of circles) {
+        if (q.id === self) continue;
+        const dx = Math.max(b.x0 - q.x, 0, q.x - b.x1), dy = Math.max(b.y0 - q.y, 0, q.y - b.y1);
+        if (Math.hypot(dx, dy) < q.r + 2) c += 60;
       }
+      hard.forEach((h) => { c += inter(b, h) * 0.5; });
+      soft.forEach((h) => { c += inter(b, h) * wSoft; });
+      return c;
+    }
+    // a box leaning away from (ax, ay) in direction u, clear of the circle's vertical axis cx (a stem runs there),
+    // scaled by sc about the attach point (as the name grows when zoomed out)
+    function lean(ax, ay, ux, uy, w, h, sc, cx) {
+      const anchor = ux >= 0 ? 'start' : 'end';
+      let x0 = anchor === 'start' ? ax : ax - w;
+      if (cx != null) x0 = anchor === 'start' ? Math.max(x0, cx + 6) : Math.min(x0, cx - 6 - w);
+      const y0 = uy > 0.4 ? ay : uy < -0.4 ? ay - h : ay - h / 2;
+      const S = (v, o) => o + (v - o) * sc;
+      return { x0: S(x0, ax), y0: S(y0, ay), x1: S(x0 + w, ax), y1: S(y0 + h, ay), tx: anchor === 'start' ? x0 : x0 + w, ty: y0, anchor, ox: ax, oy: ay };
+    }
+    const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+    const DEG = Math.PI / 180;
+    // a step's file tree: a straight stem from the circle (down or up, from its bottom/top or its outer side), the
+    // dots reaching out on the name's side, beyond the name
+    function treeOf(n, lab, vy, side) {
+      const items = n.items;
+      if (!items.length) return null;
+      const hx = lab.anchor === 'start' ? 1 : -1;
+      const sx = side ? n.x + hx * (n.R + 4) : n.x;
+      const sy = side ? n.y : n.y + vy * (n.R + 4);
+      const w = Math.max(...items.map((it) => 13 + (it.depth || 0) * 13 + 8 + it.lw));
+      const tx0 = hx > 0 ? sx - 3 : sx - w, tx1 = hx > 0 ? sx + w : sx + 3;
+      let y0 = n.y + vy * (n.R + 13);
+      if (lab.x1 > tx0 && lab.x0 < tx1) y0 = vy > 0 ? Math.max(y0, lab.y1 + 10) : Math.min(y0, lab.y0 - 10);
+      const yl = y0 + vy * AP * (items.length - 1);
+      return { hx, vy, sx, sy, y0, box: { x0: tx0, x1: tx1, y0: Math.min(y0, yl) - 8, y1: Math.max(y0, yl) + 8 } };
+    }
+    stages.forEach((n) => {
+      n.items.forEach((it) => { it.lab = shorten(it.label || baseName(it.path), ALW - (it.depth || 0) * 13, AF); it.lw = measure(it.lab, AF); });
+      const w = Math.max(...n.lines.map((l) => measure(l, SF)), 20), h = n.lines.length * LH + 2;
+      const cr = coreR(n.vis, n.R);
+      let best = null;
+      [[1, 0], [-1, 16]].forEach(([sgn, sideCost]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => [0, 12, 26].forEach((far) => {
+        const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
+        const dd = cr + 7 + far;
+        const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, LS_MAX, n.x);
+        let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, n.id);
+        let tree = null;
+        if (n.items.length) {
+          const opts = [];
+          const cy = (lab.y0 + lab.y1) / 2;
+          const vys = cy > n.y + 6 ? [1] : cy < n.y - 6 ? [-1] : [n.out[1] >= 0 ? 1 : -1, n.out[1] >= 0 ? -1 : 1];
+          vys.forEach((vy, k) => [false, true].forEach((side) => { const t = treeOf(n, lab, vy, side); t.c = cost(t.box, n.id, 0.05) * 0.3 + k * 2 + (side ? 1 : 0); opts.push(t); }));
+          tree = opts.sort((p, q) => p.c - q.c)[0];
+          c += tree.c;
+        }
+        if (!best || c < best.c) best = { c, lab, tree };
+      })));
+      n.lab = best.lab; n.tree = best.tree;
+      hard.push(best.lab);
+      if (best.tree) soft.push(best.tree.box);
     });
 
-    // ── loops ──
-    // per piece: a straight bracket over the steps that repeat (last → first)
-    const loopNodes = loopStages.map((s) => stageNode.get(s.id)).filter(Boolean);
+    // the file trees: dots in a straight-lined tree beside the name (they show when zoomed in or pointed at)
+    const order = [];                    // tab / reading order
+    let ext = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const grow = (b) => { ext = { x0: Math.min(ext.x0, b.x0), y0: Math.min(ext.y0, b.y0), x1: Math.max(ext.x1, b.x1), y1: Math.max(ext.y1, b.y1) }; };
+    stages.forEach((n) => {
+      order.push(n);
+      const T = n.tree;
+      if (!T) return;
+      const parents = [];
+      n.items.forEach((it, i) => {
+        const depth = it.depth || 0;
+        const kind = it.piece ? 'piece' : it.kind;
+        const ax = T.sx + T.hx * (13 + depth * 13), ay = T.y0 + T.vy * AP * i;
+        const id = (it.report ? 'r:' + n.sid + ':' : 'a:') + it.path;
+        const m = add({ id, kind: it.kind, pk: kind, path: it.path, x: ax, y: ay, hx: T.hx, label: it.lab, labels: it.labels, exists: it.exists, owner: n.sid, input: !!it.input,
+          report: !!it.report, depth, piece: it.piece || null, frac: it.frac, pieceIndex: it.pieceIndex, slicesRoot: !!it.slicesRoot,
+          count: it.kind === 'folder' ? fileCount(it.path) : 0, time: lastTime(it.path, it.kind === 'file') });
+        order.push(m);
+        parents[depth] = m;
+        const from = depth ? parents[depth - 1] : null;
+        const sx = from ? from.x : T.sx, sy = from ? from.y + T.vy * 3.5 : T.sy;
+        edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, owner: n.sid, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
+          d: `M${r1(sx)} ${r1(sy)} V${r1(ay)} H${r1(ax - T.hx * 4.5)}` });
+        if (it.slicesRoot) n.sliceFolder = m;
+      });
+      grow(T.box);
+    });
+
+    // phases: a small name in spaced capitals near the start of each phase's stretch, on the inner side when it
+    // fits there (the names of the steps take the outer side)
+    stages.filter((n, i) => !i || stages[i - 1].phase !== n.phase).forEach((f) => {
+      const ph = f.phase, index = CAT.phases.indexOf(ph);
+      const w = measure(String(index + 1).padStart(2, '0'), `500 10px ${font}`) + 9 + measure(ph.title.toUpperCase(), PF) + ph.title.length * 1.6, h = 12;
+      const back = K.at(f.s - 34);                       // a little before the phase's first step
+      let best = null;
+      [[-1, 0], [1, 8]].forEach(([sgn, sc0]) => [0, 30, -30, 60, -60].forEach((ang) => [30, 46, 64].forEach((dd) => {
+        const o = K.outward(f.s - 34);
+        const uu = rot([o[0] * sgn, o[1] * sgn], ang * DEG);
+        const b = lean(back.x + uu[0] * dd, back.y + uu[1] * dd, uu[0], uu[1], w, h, PS_MAX);
+        const c = sc0 + Math.abs(ang) / 30 + (dd - 30) / 16 + cost(b, null) + Math.hypot((b.x0 + b.x1) / 2 - f.x, (b.y0 + b.y1) / 2 - f.y) / 40;
+        if (!best || c < best.c) best = { c, b };
+      })));
+      hard.push(best.b);
+      regions.push({ ph, index, lx: best.b.tx, ly: best.b.ty + 9.5, ox: best.b.ox, oy: best.b.oy, anchor: best.b.anchor, box: best.b });
+    });
+    // a quiet label near a point (the loops' notes), placed by the same rule
+    function note(x, y, text, dirs, extra = 0) {
+      const w = measure(text, EF) + text.length * 0.3, h = 12;
+      let best = null;
+      dirs.forEach(([ux, uy], k) => [0, 10, 22].forEach((dd) => {
+        const b = lean(x + ux * dd, y + uy * dd, ux, uy, w, h, PS_MAX);
+        const c = k * 1.5 + dd / 10 + cost(b, null) + extra;
+        if (!best || c < best.c) best = { c, b };
+      }));
+      hard.push(best.b);
+      return best.b;
+    }
+
+    // ── the flow: the stroke itself — light grey ahead, ink where the project has been ──
+    const past = (n) => ['done', 'partial', 'skipped', 'missing'].includes(n.vis) || n.frac > 0;
+    const reached = (n) => past(n) || n.vis === 'current' || n.vis === 'waiting';
+    let front = -1;
+    stages.forEach((n, i) => { if (reached(n)) front = i; });
+    const last = stages[stages.length - 1];
+    const sEnd = front < 0 ? 0 : front === stages.length - 1 && past(last) ? K.L : stages[front].s;
+    edges.push({ id: 'e:stroke', a: '', b: '', cls: 'e-flow e-stroke', d: K.d(0, K.L) });
+    if (sEnd > 0) edges.push({ id: 'e:trail', a: '', b: '', cls: 'e-flow e-stroke is-trail', d: K.d(0, sEnd) });
+    // each step's own stretch of the line (from the step before to the step after), drawn while it is pointed at
+    stages.forEach((n, i) => {
+      const s0 = i ? stages[i - 1].s : 0, s1 = stages[i + 1] ? stages[i + 1].s : K.L;
+      edges.push({ id: `e:seg:${n.id}`, a: n.id, b: n.id, cls: 'e-seg', d: K.d(s0, s1) });
+    });
+
+    // ── loops: no curves of their own — the belly and the curl of the stroke are the loops ──
+    // per piece: a quiet straight return across the belly, last step of the loop → its first, with its count inside
+    const loopNodes = stages.filter((n) => n.stage.per_slice);
     if (loopNodes.length > 1) {
       const a = loopNodes[loopNodes.length - 1], b = loopNodes[0];
-      const topY = Math.min(...loopNodes.map((n) => n.y)) - 42;
       const piecesDone = sl.filter((x) => x.done).length;
-      const ph = CAT.phases.find((p) => p.id === b.stage.phase) || {};
+      const ph = b.phase || {};
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      const qa = (coreR(a.vis, a.R) + 6) / l, qb = (coreR(b.vis, b.R) + 8) / l;
+      // the label sits in the belly, near the middle of the loop's steps
+      const cx = loopNodes.reduce((t, n) => t + n.x, 0) / loopNodes.length, cy = loopNodes.reduce((t, n) => t + n.y, 0) / loopNodes.length;
+      const mx = (cx + (a.x + b.x) / 2) / 2, my = (cy + (a.y + b.y) / 2) / 2;
+      const text = sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece';
+      const lb = note(mx, my - 10, text, [[0, -1], [0, 1], [-1, 0], [1, 0]]);
       edges.push({ id: `e:loop:${a.id}>${b.id}`, a: a.id, b: b.id, cls: `e-loop${piecesDone ? ' is-trail' : ''}`, arrow: true,
-        d: `M${r1(a.x)} ${r1(a.y - a.R - 6)} V${r1(topY)} H${r1(b.x)} V${r1(b.y - b.R - 6)}`,
-        label: sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece', lx: (a.x + b.x) / 2, ly: topY - 6, always: true, tip: ph.loop || 'Repeats for every piece' });
+        d: `M${r1(a.x + dx * qa)} ${r1(a.y + dy * qa)} L${r1(b.x - dx * qb)} ${r1(b.y - dy * qb)}`,
+        label: text, lx: lb.tx, ly: lb.ty + 9, anchor: lb.anchor, ox: lb.ox, oy: lb.oy, always: true, tip: ph.loop || 'Repeats for every piece' });
+      grow(lb);
     }
-    // the iteration loop: a short note at the last step; the ways back appear while you point at it
-    const last = stages[stages.length - 1];
-    const rets = (last.stage.returns || []).map((r) => ({ r, b: stageNode.get(r.to) })).filter((x) => x.b);
-    if (rets.length) {
-      const X = sideMax + 18;
-      rets.forEach(({ r, b }, k) => {
-        const lane = b.y - 50 + k * 6;
-        edges.push({ id: `e:iter:${last.id}>${b.id}`, a: last.id, b: b.id, cls: 'e-ret e-iter', arrow: true,
-          d: `M${r1(last.x)} ${r1(last.y - last.R - 6)} V${r1(last.y - 30)} H${r1(X + k * 6)} V${r1(lane)} H${r1(b.x)} V${r1(b.y - b.R - 6)}`,
-          label: `if ${r.when}`, lx: b.x + 6, ly: lane - 6, anchor: 'start', hover: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
-      });
-      edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', d: `M${r1(last.x)} ${r1(last.y - last.R - 6)} V${r1(last.y - 30)} H${r1(last.x + 26)}`,
-        label: '↺ then the next change', lx: last.x + 31, ly: last.y - 26.5, anchor: 'start', always: true });
-      sideMax = Math.max(sideMax, X + 6 * rets.length + 4, last.x + 31 + measure('↺ then the next change', `500 10px ${font}`));
-    }
-    // other ways back (shown while you point at one of the two ends): a straight bracket above
+    // the iteration loop: the curl at the end of the stroke, with its note; the ways back appear while you point
+    const curl = K.at(K.L), curl2 = K.at(K.L - 60);
+    const cxl = (curl.x + curl2.x) / 2, cyl = (curl.y + curl2.y) / 2;
+    const nb = note(cxl, cyl, '↺ then the next change', [[1, 0], [0, -1], [-1, 0], [0, 1]]);
+    edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', label: '↺ then the next change', lx: nb.tx, ly: nb.ty + 9, anchor: nb.anchor, ox: nb.ox, oy: nb.oy, always: true });
+    grow(nb);
+    // the ways back (shown while you point at one of the two ends): straight dashed lines, a little inside the bend
     stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
-      if (a === last) return;
       const b = stageNode.get(r.to);
       if (!b) return;
-      const topY = Math.min(a.y, b.y) - 34;
-      edges.push({ id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls: 'e-ret', arrow: true,
-        d: `M${r1(a.x - 3)} ${r1(a.y - a.R - 6)} V${r1(topY)} H${r1(b.x + 3)} V${r1(b.y - b.R - 6)}`,
-        label: `if ${r.when}`, lx: (a.x + b.x) / 2, ly: topY - 6, hover: true });
+      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+      const mid = K.outward((a.s + b.s) / 2), off = Math.min(14, l * 0.12);
+      const ox = -mid[0] * off, oy = -mid[1] * off;
+      const qa = (coreR(a.vis, a.R) + 6) / l, qb = (coreR(b.vis, b.R) + 8) / l;
+      const x0 = a.x + dx * qa + ox, y0 = a.y + dy * qa + oy, x1 = b.x - dx * qb + ox, y1 = b.y - dy * qb + oy;
+      edges.push({ id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls: 'e-ret', arrow: true, d: `M${r1(x0)} ${r1(y0)} L${r1(x1)} ${r1(y1)}`,
+        label: `if ${r.when}`, lx: x0 + (x1 - x0) * 0.62 + ox * 0.8, ly: y0 + (y1 - y0) * 0.62 + oy * 0.8, anchor: 'middle', hover: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
     }));
+
+    /* ── relations: what a step reads, and who reads what it makes (stages.json `uses`: the output globs each step
+     * reads, from the pipeline docs' "Reads" lines). Drawn only while you point at a step (or a file): straight thin
+     * lines, inputs solid ink, consumers dotted grey, each with a small arrowhead at the reading end. Neighbours on
+     * the line need none — their stretch of the stroke already joins them. ── */
+    const makers = new Map();
+    CAT.stages.forEach((s) => (s.outputs || []).forEach((o) => { if (!makers.has(o.glob)) makers.set(o.glob, []); makers.get(o.glob).push({ sid: s.id, label: o.label }); }));
+    stages.forEach((n) => { n.ins = []; n.outs = []; n.reads = []; });
+    stages.forEach((n) => (n.stage.uses || []).forEach((g) => (makers.get(g) || []).forEach(({ sid, label }) => {
+      const p = stageNode.get(sid);
+      if (!p || p === n) return;
+      if (!n.reads.includes(label)) n.reads.push(label);
+      if (!n.ins.includes(p)) n.ins.push(p);
+      if (!p.outs.includes(n)) p.outs.push(n);
+    })));
+    const line = (p, q, rp, rq) => { const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1; return `M${r1(p.x + dx * rp / l)} ${r1(p.y + dy * rp / l)} L${r1(q.x - dx * rq / l)} ${r1(q.y - dy * rq / l)}`; };
+    stages.forEach((n) => n.ins.forEach((p) => {
+      if (Math.abs(p.idx - n.idx) === 1) return;
+      edges.push({ id: `e:rel:${p.id}>${n.id}`, a: p.id, b: n.id, cls: 'e-rel', arrow: true, d: line(p, n, coreR(p.vis, p.R) + 5, coreR(n.vis, n.R) + 7) });
+    }));
+    // a file or folder: the steps that read it (its maker is its own step)
+    const reads = (g, m) => {
+      const gs = sub(g);
+      if (m.kind === 'file') return gs === m.path || (/[*?]/.test(gs) && globRe(gs).test(m.path));
+      if (gs.startsWith(m.path)) return true;
+      const slices = `specs/${feature}/slices/`;
+      return (m.piece || m.slicesRoot) && gs.startsWith(`${slices}{slice}/`);
+    };
+    nodes.filter((m) => m.kind !== 'stage' && !m.input).forEach((m) => {
+      m.readers = stages.filter((n) => n.sid !== m.owner && (n.stage.uses || []).some((g) => reads(g, m)));
+      m.readers.forEach((n) => edges.push({ id: `e:frel:${m.id}>${n.id}`, a: m.id, b: n.id, cls: 'e-frel', arrow: true, d: line(m, n, 5, coreR(n.vis, n.R) + 7) }));
+    });
 
     // neighbourhoods (hover / focus highlights these)
     const adj = new Map(nodes.map((n) => [n.id, new Set([n.id])]));
     const link = (p, q) => { if (adj.has(p) && adj.has(q)) { adj.get(p).add(q); adj.get(q).add(p); } };
-    edges.forEach((e) => link(e.a, e.b));
+    edges.forEach((e) => { if (!/^e:(seg|stroke|trail)/.test(e.id)) link(e.a, e.b); });
+    stages.forEach((n, i) => { if (stages[i - 1]) link(n.id, stages[i - 1].id); });
     // every step of the loop works in the piece folders
     const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
     if (sf) writers.forEach((s) => link('s:' + s.id, sf.id));
 
-    const minX = Math.min(...stages.map((n) => n.x - n.R * 3.2)) - 30;
-    const maxX = sideMax + 24;
-    const maxY = rowBox.length ? rowBox[rowBox.length - 1].bottom + 16 : 400;
-    const bounds = { x: minX, y: 0, w: maxX - minX, h: maxY };
-    return { nodes: order, edges, regions, adj, byId, stageNode, bounds };
+    // bounds: the fitted view frames the whole stroke with its names and notes; the file trees only widen how
+    // far the map may be panned
+    let fit = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    const fgrow = (b) => { fit = { x0: Math.min(fit.x0, b.x0), y0: Math.min(fit.y0, b.y0), x1: Math.max(fit.x1, b.x1), y1: Math.max(fit.y1, b.y1) }; };
+    strokePts.forEach((p) => fgrow({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }));
+    stages.forEach((n) => {
+      const r = n.R * 2.4;
+      fgrow({ x0: n.x - r, y0: n.y - r, x1: n.x + r, y1: n.y + r });
+      fgrow(n.lab);
+      n.box = { x0: Math.min(n.x - n.R * 3.6, n.lab.x0), y0: Math.min(n.y - n.R * 3.6, n.lab.y0), x1: Math.max(n.x + n.R * 3.6, n.lab.x1), y1: Math.max(n.y + n.R * 3.6, n.lab.y1) };
+    });
+    hard.forEach(fgrow);
+    const M = 14;
+    const bounds = { x: fit.x0 - M, y: fit.y0 - M, w: fit.x1 - fit.x0 + 2 * M, h: fit.y1 - fit.y0 + 2 * M };
+    grow(fit);
+    const extent = { x: ext.x0 - M, y: ext.y0 - M, w: ext.x1 - ext.x0 + 2 * M, h: ext.y1 - ext.y0 + 2 * M };
+    return { nodes: order, edges, regions, adj, byId, stageNode, bounds, extent };
   }
 
   // ───────── drawing ─────────
@@ -576,13 +763,31 @@
       const a = -Math.PI / 4, q = coreR(v, R) + 5.2;
       mark = `<circle class="dmark dm-${esc(n.gate)}" cx="${r1(Math.cos(a) * q)}" cy="${r1(Math.sin(a) * q)}" r="2.3"/>`;
     }
-    const lines = `<g class="sl" style="transform-origin:${r1(R + 7)}px 4px">${n.lines.map((l, i) => `<text class="slabel" x="${r1(R + 7)}" y="${r1(17 + i * 14)}">${esc(l)}</text>`).join('')}</g>`;
-    const lw = Math.max(...n.lines.map((l) => measure(l, `500 12px ${FONT()}`)), 20);
-    const aria = api.aria(n) + (n.gate ? ` You decide something here: ${GATE_TXT[n.gate] || n.gate}.` : '') + motionText(n, ' ');
+    // the name: beside the circle on the outer side of the bend (placed in buildGraph); it grows about the point
+    // nearest the circle when zoomed out
+    const L = n.lab, ox = L.ox - n.x, oy = L.oy - n.y, tx = L.tx - n.x, ty = L.ty - n.y;
+    const lines = `<g class="sl" style="transform-origin:${r1(ox)}px ${r1(oy)}px">${n.lines.map((l, i) => `<text class="slabel" x="${r1(tx)}" y="${r1(ty + 11 + i * 14)}" text-anchor="${L.anchor}">${esc(l)}</text>`).join('')}</g>`;
+    const lw = Math.max(...n.lines.map((l) => measure(l, `500 12px ${FONT()}`)), 20), lh = n.lines.length * 14 + 2;
+    const lx0 = L.anchor === 'start' ? tx : tx - lw;
+    const aria = api.aria(n) + (n.gate ? ` You decide something here: ${GATE_TXT[n.gate] || n.gate}.` : '') + motionText(n, ' ') + relText(n, ' ');
     return `<g class="gn gs v-${esc(v)}" data-id="${esc(n.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(aria)}">
-      ${halo}<rect class="hit" x="${r1(-R - 5)}" y="${r1(-R - 5)}" width="${r1(2 * R + 12 + lw)}" height="${r1(R + 5 + 23 + (n.lines.length - 1) * 14)}" rx="8"/>
+      ${halo}<rect class="hit" x="${r1(-R - 5)}" y="${r1(-R - 5)}" width="${r1(2 * R + 10)}" height="${r1(2 * R + 10)}" rx="8"/><rect class="hit" x="${r1(lx0 - 3)}" y="${r1(ty - 2)}" width="${r1(lw + 6)}" height="${r1(lh + 3)}" rx="4"/>
       <circle class="fr" r="${r1(R + 4.5)}"/>${core}${mark}${lines}</g>`;
   }
+  // what a step reads and feeds, or who reads a file (tooltip, aria) — from stages.json `uses`
+  const names = (list, max = 4) => { const t = list.slice(0, max); return t.join(', ') + (list.length > max ? ` and ${list.length - max} more` : ''); };
+  const soft = (t) => String(t).replace(/\s*\(.*?\)\s*/g, ' ').trim();
+  const lc = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+  function relParts(n) {
+    if (n.kind === 'stage') {
+      const out = [];
+      if (n.reads && n.reads.length) out.push(['Reads', names(n.reads.map((t, i) => (i ? lc(soft(t)) : soft(t))), 5)]);
+      if (n.outs && n.outs.length) out.push(['Feeds', names(n.outs.map((m) => m.stage.title))]);
+      return out;
+    }
+    return n.readers && n.readers.length ? [['Read by', names(n.readers.map((m) => m.stage.title))]] : [];
+  }
+  const relText = (n, pre = '') => relParts(n).map(([k, v]) => `${pre}${k}: ${v}.`).join('');
   // why a node moves (tooltip, aria)
   const motionText = (n, pre = '') => (n.alert ? `${pre}Needs attention: ${n.alert.text}.` : '') + (n.parallel ? `${pre}Helpers are working here in parallel.` : '');
   const GATE_TXT = { waiting: 'waiting for your answer', done: 'answered', skipped: 'not needed', open: 'coming up', future: 'later' };
@@ -597,11 +802,12 @@
       ring = `<circle class="pring" r="${r1(r + 2.6)}"/>${f > 0 ? `<circle class="pprog pf-${esc(st)}" r="${r1(r + 2.6)}" stroke-dasharray="${r1(c * f)} ${r1(c)}" transform="rotate(-90)"/>` : ''}`;
     }
     const lw = measure(n.label, `400 10.5px ${FONT()}`);
-    return `<g class="gn ga ${n.exists ? 'is-real' : 'is-plan'} k-${esc(n.pk)}${n.input ? ' is-input' : ''}" data-id="${esc(n.id)}" data-owner="${esc(n.owner)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n))}">
-      <rect class="hit" x="-7" y="-8" width="${r1(lw + 18)}" height="16" rx="5"/>
-      <rect class="fr" x="-8" y="-8.5" width="${r1(lw + 20)}" height="17" rx="6"/>
+    const L = n.hx < 0;      // the tree reaches left: the name sits left of the dot
+    return `<g class="gn ga ${n.exists ? 'is-real' : 'is-plan'} k-${esc(n.pk)}${n.input ? ' is-input' : ''}" data-id="${esc(n.id)}" data-owner="${esc(n.owner)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${esc(api.aria(n) + relText(n, ' '))}">
+      <rect class="hit" x="${L ? r1(-lw - 11) : -7}" y="-8" width="${r1(lw + 18)}" height="16" rx="5"/>
+      <rect class="fr" x="${L ? r1(-lw - 12) : -8}" y="-8.5" width="${r1(lw + 20)}" height="17" rx="6"/>
       ${ring}<circle class="dot" r="${r}"/>
-      <text class="alabel" x="${r1(r + 5)}" y="3.6">${esc(n.label)}</text></g>`;
+      <text class="alabel" x="${r1(L ? -(r + 5) : r + 5)}" y="3.6"${L ? ' text-anchor="end"' : ''}>${esc(n.label)}</text></g>`;
   }
 
   const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : artSvg(n, api));
@@ -655,6 +861,9 @@
         <span class="lg-mo">${lgState('partial', 0.5, { alert: { kind: 'block', level: 0.75, live: true } })}trembles · needs attention</span>
         <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
         <span class="lg-mo">still · the rest</span>
+        <span class="lg-mo lg-mo-k">Point at a step</span>
+        <span class="lg-mo lg-rel">${LEG('<path class="lg-in" d="M-11 0 H8" marker-end="url(#g-arr)"/>', '-12 -6 24 12')}what it reads</span>
+        <span class="lg-mo lg-rel">${LEG('<path class="lg-out" d="M-11 0 H8" marker-end="url(#g-arr)"/>', '-12 -6 24 12')}who reads it</span>
         <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files (zoom in)</span>
       </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
@@ -676,7 +885,7 @@
     // keep at least a part of the map on screen
     function clampView(v) {
       if (!G) return v;
-      const b = G.bounds, m = 90;
+      const b = G.extent, m = 90;
       const x = Math.min(visW() - m - b.x * v.k, Math.max(m - (b.x + b.w) * v.k, v.x));
       const y = Math.min(H - m - b.y * v.k, Math.max(m - (b.y + b.h) * v.k, v.y));
       return { k: v.k, x, y };
@@ -686,8 +895,8 @@
       vp.setAttribute('transform', `translate(${r1(view.x)} ${r1(view.y)}) scale(${Math.round(view.k * 1000) / 1000})`);
       svg.classList.toggle('lod-1', view.k >= LOD);
       svg.classList.toggle('lod-0', view.k < 0.42);
-      svg.style.setProperty('--ls', Math.min(1.36, Math.max(1, 0.8 / view.k)).toFixed(3));
-      svg.style.setProperty('--ps', Math.min(1.7, Math.max(1, 0.85 / view.k)).toFixed(3));
+      svg.style.setProperty('--ls', Math.min(LS_MAX, Math.max(1, 0.8 / view.k)).toFixed(3));
+      svg.style.setProperty('--ps', Math.min(PS_MAX, Math.max(1, 0.85 / view.k)).toFixed(3));
       svg.style.setProperty('--hw', Math.min(0.75, Math.max(0.4, 0.62 * view.k)).toFixed(2));   // halo strands: finer when far away
       if (tipFor) placeTip(tipFor);
       if (popId) placePop();
@@ -729,7 +938,7 @@
     }
     // as close to a target as possible without showing empty space past the map's edges
     function contain(v) {
-      const b = G.bounds, w = visW(), h = H - PADB;
+      const b = G.extent, w = visW(), h = H - PADB;
       const ax = (lo, hi, val) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, val)));
       return { k: v.k, x: ax(w - (b.x + b.w) * v.k, -b.x * v.k, v.x), y: ax(h - (b.y + b.h) * v.k, -b.y * v.k, v.y) };
     }
@@ -760,9 +969,9 @@
       G = buildGraph(api.data());
       gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
-        return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" style="transform-origin:${r1(r.lx)}px ${r1(r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.ph.title)}</tspan></text></g>`;
+        return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.ph.title)}</tspan></text></g>`;
       }).join('');
-      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}">${esc(e.label)}</text>` : ''}</g>`).join('');
+      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${esc(e.label)}</text>` : ''}</g>`).join('');
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
@@ -807,7 +1016,14 @@
       if (nb && hlOwner) { nb.add('s:' + hlOwner); G.nodes.forEach((m) => { if (m.owner === hlOwner) nb.add(m.id); }); }
       svg.classList.toggle('is-hl', !!nb);
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', !!nb && nb.has(el.dataset.id)));
-      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', !!nb && (el.dataset.a === id || el.dataset.b === id || (!!hlOwner && el.dataset.owner === hlOwner))));
+      gE.querySelectorAll('.ge').forEach((el) => {
+        const a = el.dataset.a === id, b = el.dataset.b === id;
+        // relation lines: a step's inputs (it reads) and consumers (they read it); a file's readers only from the file
+        const rel = el.classList.contains('e-rel'), frel = el.classList.contains('e-frel');
+        const on = !!nb && (frel ? a : a || b || (!rel && !!hlOwner && el.dataset.owner === hlOwner));
+        el.classList.toggle('on', on);
+        if (rel || frel) { el.classList.toggle('as-in', on && b && !frel); el.classList.toggle('as-out', on && a); }
+      });
       showTrees();
     }
     let tipFor = null, tipTimer = null;
@@ -818,7 +1034,8 @@
         if (!n || popId === id) return;
         tip.innerHTML = api.tipHtml(n) + (n.gate ? `<span class='g-tip-st g-tip-you dm-${esc(n.gate)}'>You decide here · ${esc(GATE_TXT[n.gate] || n.gate)}</span>` : '')
           + (n.alert ? `<span class='g-tip-st g-tip-alert tk-${esc(n.alert.kind)}'>${esc(n.alert.text)}</span>` : '')
-          + (n.parallel ? `<span class='g-tip-st'>Helpers working here in parallel</span>` : '');
+          + (n.parallel ? `<span class='g-tip-st'>Helpers working here in parallel</span>` : '')
+          + relParts(n).map(([k, v]) => `<span class='g-tip-rel g-tip-${k === 'Reads' ? 'in' : 'out'}'><b>${esc(k)}</b> ${esc(v)}</span>`).join('');
         tip.hidden = false;
         tipFor = id;
         placeTip(id);
@@ -1285,8 +1502,11 @@
       const ns = phaseNodes(pid);
       const w = visW(), h = H - PADB;
       const narrow = w < 720;
-      const x0 = Math.min(...ns.map((n) => n.x - n.R * 3.6)), x1 = Math.max(...ns.map((n) => Math.max(n.right + 6, n.x + n.R * 3.6)));
-      const y0 = Math.min(...ns.map((n) => n.y)) - 80, y1 = Math.max(...ns.map((n) => n.y + 48));
+      // the phase's steps with their names and the phase's own name
+      const rg = G.regions.find((r) => r.ph.id === pid);
+      const bx = ns.map((n) => n.box).concat(rg ? [rg.box] : []);
+      const x0 = Math.min(...bx.map((b) => b.x0)) - 6, x1 = Math.max(...bx.map((b) => b.x1)) + 6;
+      const y0 = Math.min(...bx.map((b) => b.y0)) - 6, y1 = Math.max(...bx.map((b) => b.y1)) + 6;
       const bw = x1 - x0, bh = y1 - y0;
       const anchor = { x: x0, y: y0, R: 0, id: 'phase:' + pid };
       if (narrow) {
@@ -1309,7 +1529,7 @@
       hlOwner = null;
       svg.classList.add('is-hl');
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.id)));
-      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.a) && ids.has(el.dataset.b) && !el.classList.contains('is-hover')));
+      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.a) && ids.has(el.dataset.b) && !el.matches('.is-hover, .e-rel, .e-frel')));
       showTrees();
     }
     function fillPhase(pid) {

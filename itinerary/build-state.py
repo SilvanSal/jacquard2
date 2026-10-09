@@ -1111,6 +1111,28 @@ def check(pipeline_root: Path) -> int:
         for d in s.get("reads", []):
             if not isinstance(d, str) or not d.endswith("/") or d.startswith("/") or ".." in d.split("/"):
                 problems.append(f"stage {s['id']}: reads {d!r} must be a relative folder ending in /")
+    # the graph's hover relations: every glob a stage `uses` must be another stage's output glob
+    made = {}
+    for s in cat["stages"]:
+        for o in s.get("outputs", []):
+            if isinstance(o, dict) and o.get("glob"):
+                made.setdefault(o["glob"], set()).add(s["id"])
+    for s in cat["stages"]:
+        for g in s.get("uses", []):
+            if not isinstance(g, str) or g not in made:
+                problems.append(f"stage {s['id']}: uses {g!r} is no stage's output glob")
+            elif made[g] == {s["id"]}:
+                problems.append(f"stage {s['id']}: uses {g!r}, its own output")
+    # the flow line is the owner's stroke: graph.js carries the same points as owner-spline.json
+    spline, gjs = Path(__file__).with_name("owner-spline.json"), Path(__file__).with_name("graph.js")
+    if spline.is_file() and gjs.is_file():
+        try:
+            pts = json.loads(read(spline))["points"]
+            m = re.search(r"const OWNER = (\[\[.*?\]\]);", read(gjs))
+            if not m or [[round(v, 5) for v in p] for p in json.loads(m.group(1))] != [[round(v, 5) for v in p] for p in pts]:
+                problems.append("graph.js OWNER points differ from owner-spline.json (the flow line must be the owner's stroke)")
+        except (ValueError, KeyError) as e:
+            problems.append(f"owner-spline.json unreadable: {e}")
     for slug, a in cat["agents"].items():
         w = a.get("writes")
         if w is not None and (not isinstance(w, str) or not w.endswith("/") or w.startswith("/") or ".." in w.split("/")):
