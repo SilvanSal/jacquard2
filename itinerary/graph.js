@@ -455,6 +455,36 @@
   const coreSvg = (v, R) => `<circle class="core" r="${r1(coreR(v, R))}"/>` + (v === 'done' ? `<circle class="bk-in" r="${r1(R * 0.52)}"/>` : '');
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
+  /* The veil as a reusable drawing (the Document lens lays it under its own content, in its own SVG): organic white
+   * dust from the halos' contour family — fully opaque under the given boxes (rounded, lightly softened), then
+   * seeded puffs along every box's edge pushed outwards in three ever softer layers. Never a plain rectangle or a
+   * radial gradient. Needs the map's blur filters (g-blur-*, g-v30) in the document, so only while a map exists. */
+  function veilMarkup(rects, seedKey) {
+    const seed = hash(seedKey);
+    const rnd = rng(seed + 991);
+    const puff = (x, y, r, i, o) => `<path d="${contour(r, harmonics(seed + i * 13, 0.16), x, y, 0, 12)}" fill-opacity="${o.toFixed(3)}"/>`;
+    let core = '';
+    rects.forEach((r) => { core += `<rect x="${r1(r.x)}" y="${r1(r.y)}" width="${r1(r.w)}" height="${r1(r.h)}" rx="18"/>`; });
+    const pts = [];
+    rects.forEach((r) => {
+      const per = 2 * (r.w + r.h), k = Math.max(4, Math.round(per / 60));
+      for (let i = 0; i < k; i++) {
+        let t = (i + rnd() * 0.6) / k * per, x, y;
+        if (t < r.w) { x = r.x + t; y = r.y; } else if ((t -= r.w) < r.h) { x = r.x + r.w; y = r.y + t; }
+        else if ((t -= r.h) < r.w) { x = r.x + r.w - t; y = r.y + r.h; } else { t -= r.w; x = r.x; y = r.y + r.h - t; }
+        const cx = r.x + r.w / 2, cy = r.y + r.h / 2, d = Math.hypot(x - cx, y - cy) || 1;
+        pts.push({ x, y, ux: (x - cx) / d, uy: (y - cy) / d });
+      }
+    });
+    let lay = '';
+    [[0, 30, 0.95, 9], [20, 52, 0.6, 18], [46, 86, 0.3, 'v30']].forEach(([push, r0, o0, blur], li) => {
+      let s = '';
+      pts.forEach((q, i) => { s += puff(q.x + q.ux * push, q.y + q.uy * push, r0 * (0.8 + rnd() * 0.5), li * 997 + i, o0); });
+      lay += `<g filter="url(#${typeof blur === 'string' ? 'g-' + blur : 'g-blur-' + blur})">${s}</g>`;
+    });
+    return `${lay}<g filter="url(#g-blur-4)">${core}</g>`;
+  }
+
   // ───────── model + layout ─────────
   function buildGraph(d, layout, need, kd) {
     const { CAT } = d;
@@ -1426,6 +1456,7 @@
       </svg>
       <div class="g-cellwrap" hidden><div class="g-cellbody"></div><div class="g-cell-link" aria-hidden="true"></div>
         <div class="g-cellcard" role="dialog" aria-modal="false" aria-labelledby="g-cell-title"></div></div>
+      <div class="g-lenswrap" hidden><div class="g-lenshost"></div></div>
       <div class="g-tip" role="tooltip" id="g-tip" hidden></div>
       <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
       <div class="g-legend">
@@ -1466,6 +1497,7 @@
     const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes'), gL = host.querySelector('.g-rails');
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
     const cellWrap = host.querySelector('.g-cellwrap'), cellBody = host.querySelector('.g-cellbody'), cellCard = host.querySelector('.g-cellcard'), cellLink = host.querySelector('.g-cell-link');
+    const lensWrap = host.querySelector('.g-lenswrap'), lensHost = host.querySelector('.g-lenshost');
 
     // ── view transform ──
     const visW = () => Math.max(120, W - inset);
@@ -1565,6 +1597,7 @@
 
     // ── render ──
     function render() {
+      if (lens && lensFrom) lens.refresh();
       const data = api.data();
       if (layout === 'linear') {
         // the gutters are made as tall as the most lanes any hover needs (routing depends only on the x layout); the
@@ -2167,6 +2200,8 @@
       if (!n) return;
       hideTip();
       if (n.kind === 'stage') { closePop(); openCell(id); return; }
+      // an existing file opens the Document lens (what it draws on, what builds on it); right-click keeps the card
+      if (how !== 'menu' && n.kind === 'file' && n.exists && openLens(n.path, { kind: 'map', nodeId: id })) return;
       if (how !== 'menu' && n.exists) api.reveal(n);
       openPop(id);
       if (how === 'key') { const b = pop.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
@@ -2274,8 +2309,9 @@
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const inPop = e.target.closest && e.target.closest('.g-pop');
       if (e.key === 'Escape' && (popId || !tip.hidden)) { e.preventDefault(); e.stopPropagation(); const sat = popAnchor; closePop(!sat); hideTip(); if (sat && sat.isConnected) sat.focus({ preventScroll: true }); return; }
+      if (e.key === 'Escape' && lensFrom) { e.preventDefault(); e.stopPropagation(); closeLens(); return; }
       if (e.key === 'Escape' && cellId) { e.preventDefault(); e.stopPropagation(); closeCell(); return; }
-      if (inPop || (e.target.closest && e.target.closest('.g-cellwrap'))) return;
+      if (inPop || (e.target.closest && e.target.closest('.g-cellwrap, .g-lenswrap'))) return;
       const g = e.target.closest && e.target.closest('.gn');
       if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(g.dataset.id, 'key'); return; }
       if (e.target.closest && e.target.closest('button')) return;
@@ -2309,6 +2345,7 @@
         const keep = cellPhase ? { phase: cellPhase } : cellId ? { id: cellId } : null;
         if (anim) { cancelAnimationFrame(anim); anim = null; }
         clearTimeout(cellTimer);
+        closeLens({ silent: true });
         if (cellId) closeCell({ instant: true, focus: false, restore: false });
         closePop(); hideTip();
         fitted = false; fitSnap = null; saved = null;
@@ -2570,7 +2607,7 @@
       }
     }
     cellWrap.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-cell],[data-sat],[data-cellstage]');
+      const b = e.target.closest('[data-cell],[data-sat],[data-cellstage],[data-celllens]');
       if (!b) return;
       if (b.dataset.cell === 'close') { closeCell(); return; }
       if (b.dataset.cell === 'more') {
@@ -2580,9 +2617,11 @@
         return;
       }
       if (b.dataset.cellstage) { openCell(b.dataset.cellstage); return; }
+      if (b.dataset.celllens) { openLens(b.dataset.celllens, { kind: 'phase', pid: cellPhase }); return; }
       if (b.dataset.sat) {
         const it = G.byId.get(b.dataset.sat);
         if (!it) return;
+        if (it.kind === 'file' && it.exists && openLens(it.path, { kind: 'cell', satId: it.id })) return;
         if (it.exists) api.reveal(it);
         openPopAt(it, b);
       }
@@ -2670,6 +2709,63 @@
       if (t) t.focus({ preventScroll: true });
     }
 
+    /* The Document lens over the map: a clicked file (a cell's satellite, a phase card's file row, a file on the map,
+     * the reader's "Connections") opens in place of the cell, on the same organic white veil; Back / × / Esc return
+     * to exactly where it was opened (the cell or phase card stays open underneath). lens.js draws it. */
+    let lens = null, lensFrom = null;
+    function lensBackLabel() {
+      const f = lensFrom || {};
+      if (f.kind === 'cell' && cellId && G.byId.get(cellId)) return 'Back to ' + G.byId.get(cellId).stage.title;
+      if (f.kind === 'phase' && cellPhase) return 'Back to the phase';
+      if (f.kind === 'reader') return 'Back to ' + (f.label || 'the document');
+      return 'Back to the map';
+    }
+    function openLens(path, from) {
+      if (!window.ItineraryLens || !api.lens || !path) return false;
+      if (!W || !H) { deferred = () => openLens(path, from); return true; }
+      hideTip(); closePop();
+      lensFrom = Object.assign({ path }, from || {});
+      if (cellId) cellWrap.classList.add('is-lensed');
+      else { svg.classList.add('is-cellmode'); highlight(null); }
+      svg.classList.add('is-lensmode');
+      if (!lens) {
+        lens = window.ItineraryLens.create(lensHost, Object.assign({}, api.lens, {
+          back: () => closeLens(),
+          backLabel: () => lensBackLabel(),
+          veil: (el, rects, seed) => { el.innerHTML = veilMarkup(rects, seed); },
+        }));
+      }
+      lensWrap.hidden = false;
+      lens.open(path);
+      if (reduced()) lensWrap.classList.add('is-open');
+      else requestAnimationFrame(() => lensWrap.classList.add('is-open'));
+      return true;
+    }
+    function closeLens(opts = {}) {
+      if (!lensFrom) return;
+      const f = lensFrom;
+      lensFrom = null;
+      lensWrap.classList.remove('is-open');
+      lensWrap.hidden = true;
+      if (lens) lens.close();
+      svg.classList.remove('is-lensmode');
+      // a ?lens= deep link has been used: closing must not reopen it on the next reload
+      if (/[?&]lens=/.test(location.search)) {
+        const p = new URLSearchParams(location.search);
+        p.delete('lens');
+        const q = p.toString().replace(/%2F/gi, '/');
+        history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
+      }
+      if (cellId) cellWrap.classList.remove('is-lensed');
+      else { svg.classList.remove('is-cellmode'); highlight(hoverId || null); }
+      if (opts.silent) return;
+      if (f.kind === 'reader' && f.back) { f.back(); return; }
+      const el = f.kind === 'cell' ? cellWrap.querySelector(`[data-sat="${CSS.escape(f.satId || '')}"]`)
+        : f.kind === 'phase' ? cellWrap.querySelector(`[data-celllens="${CSS.escape(f.path)}"]`)
+          : f.nodeId ? gN.querySelector(`[data-id="${CSS.escape(f.nodeId)}"]`) : null;
+      if (el) el.focus({ preventScroll: true });
+    }
+
     function ensureVisible(n) {
       if (!n) return;
       const p = screenOf(n), m = 50;
@@ -2699,6 +2795,7 @@
       panel(open, px, nodeId) {
         hideTip();
         closePop();
+        if (open) closeLens({ silent: true });
         if (cellId) closeCell({ instant: true, focus: false });
         if (open) {
           if (!saved) saved = Object.assign({}, view);
@@ -2718,6 +2815,11 @@
       closePop,
       closeCell,
       openPhase,
+      openLens(path, from) { return openLens(path, from); },
+      closeLens,
+      refreshLens() { if (lens && lensFrom) lens.refresh(); },
+      get lensOpen() { return !!lensFrom; },
+      get lens() { return lensFrom ? lens : null; },
       openStep(sid) { if (!W || !H) { deferred = () => this.openStep(sid); return; } if (G && G.byId.get('s:' + sid)) openCell('s:' + sid); },
       get popOpen() { return !!popId; },
       get cellOpen() { return !!cellId; },
@@ -2727,5 +2829,5 @@
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon, layoutPref };
+  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup };
 })();

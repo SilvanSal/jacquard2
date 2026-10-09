@@ -20,6 +20,12 @@
     }
   },
   "x-assumptions": [
-    "A-02"
-  ]
+    "A-02",
+    "A-03"
+  ],
+  "x-eval": [
+    "E-01.1",
+    "E-02.1"
+  ],
+  "$comment": "best_before drives the expiry list (E-02.1); expired items are kept until thrown away (A-02); recipes are fetched, never stored, so there is no recipe contract (A-03)."
 }

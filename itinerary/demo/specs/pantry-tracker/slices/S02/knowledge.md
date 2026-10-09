@@ -17,4 +17,4 @@ ISO-8601 text dates compare correctly as strings: `WHERE best_before <= date(?, 
 
 ## Reuse from earlier slices
 
-- S01 knowledge: date storage as ISO text (reused, not re-researched).
+- [S01 knowledge](../S01/knowledge.md): date storage as ISO text (reused, not re-researched).

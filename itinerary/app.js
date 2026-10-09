@@ -98,6 +98,7 @@
   // ───────── icons (one consistent 24-grid stroke set) ─────────
   const svg = (body, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
   const ICON = {
+    lens: svg('<rect x="9" y="8" width="6" height="8" rx="1"/><path d="M3 7h3.5v5H9M21 17h-3.5v-5H15"/>'),
     back: svg('<path d="M15 18l-6-6 6-6"/>'),
     chevron: svg('<path d="M6 9l6 6 6-6"/>', 'ic chev'),
     next: svg('<path d="M9 6l6 6-6 6"/>'),
@@ -264,8 +265,12 @@
     // the map measures its labels: once the self-hosted face has loaded, it is drawn again with the real widths
     if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Geist"').then(() => { graphKey = null; renderGraph(); }, () => {});
     await Promise.all([poll(), loadConfig()]);
-    const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase');
-    if ((qs || qph) && !qp && graphMode()) pendingMapOpen = qs ? { type: 'stage', id: qs } : { type: 'phase', id: qph };
+    const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens');
+    if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
+      // ?lens=<project path>: the Document lens on that file (on the map, or in the list view's pane)
+      if (graphMode()) pendingMapOpen = { type: 'lens', id: ql };
+      else { stack = [{ lens: { path: ql } }]; autoSel = false; history.replaceState({ d: 1, pushed: false }, ''); }
+    } else if ((qs || qph) && !qp && graphMode()) pendingMapOpen = qs ? { type: 'stage', id: qs } : { type: 'phase', id: qph };
     else if (qs || qp || qph) {
       stack = [{ sel: qs ? { type: 'stage', id: qs } : qp ? { type: 'piece', id: qp } : { type: 'phase', id: qph } }];
       autoSel = false;
@@ -423,7 +428,8 @@
     // (redrawn at most every 10 min while nothing changes, so a long wait trembles harder as it goes on)
     const key = stateKey + '|' + (CAT ? CAT.version : '') + '|' + Math.floor(Date.now() / 600000);
     if (key !== graphKey) { graphKey = key; GRAPH.render(); }
-    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => (o.type === 'phase' ? GRAPH.openPhase(o.id) : GRAPH.openStep(o.id))); }
+    else GRAPH.refreshLens();
+    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => (o.type === 'phase' ? GRAPH.openPhase(o.id) : o.type === 'lens' ? GRAPH.openLens(o.id, { kind: 'map' }) : GRAPH.openStep(o.id))); }
     const t = viewedSel();
     GRAPH.select(viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null);
   }
@@ -490,7 +496,58 @@
       ? `Not there — “${t}” is finished without it` : `Not made yet — will be created at “${t}”`;
   };
   const GATE_STATE = { waiting: 'waiting for your answer', done: 'answered', skipped: 'not needed', open: 'coming up', future: 'later' };
+  /* The Document lens (lens.js) — data and actions it needs from the page; graph.js adds Back and the veil when it
+   * lays the lens over the map, the list view's detail pane adds Back through the navigation stack. */
+  const lensApi = {
+    state: () => STATE,
+    fileInfo: (path) => { const f = fileInfo(path); return { title: f.title ? plain(f.title) : null, abs: f.abs || absPath({ path }) }; },
+    local: () => !!CONFIG,
+    revealLabel: () => revealLabel(),
+    act: (a, abs, btn) => {
+      if (a === 'copy') copy(abs).then((ok) => toast(ok ? `Copied: ${abs}` : 'Could not copy the path'));
+      else localAction(a, abs, btn);
+    },
+    read: (path) => {
+      if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true });
+      openReader(path);
+    },
+  };
+  function openReader(path) {
+    const f = fileInfo(path);
+    const entry = { file: { path, base: 'root', title: f.title ? plain(f.title) : path.split('/').pop() } };
+    if (graphMode() && !stack.length) { stack = [entry]; history.pushState({ d: 1, pushed: true }, ''); afterNav(true); return; }
+    push(entry);
+  }
+  // the reader's "Connections": the lens on the map (graph view; Back returns to the reader) or in the pane (list)
+  function openLensFor(path) {
+    if (graphMode() && GRAPH) {
+      const cur = top();
+      const label = cur && cur.file ? cur.file.title : null;
+      stack = [];
+      history.replaceState({ d: 0, pushed: false }, '');
+      afterNav(false);
+      GRAPH.openLens(path, { kind: 'reader', label, back: () => openReader(path) });
+      return;
+    }
+    push({ lens: { path } });
+  }
+  let LENS_PANE = null;
+  function renderLensPane(t, opts) {
+    const el = $('detail');
+    if (LENS_PANE) { LENS_PANE.destroy(); LENS_PANE = null; }
+    if (!window.ItineraryLens) { el.innerHTML = detailBar() + '<article class="detail-inner"><p class="muted">The lens is not available.</p></article>'; return; }
+    el.innerHTML = detailBar() + '<article class="detail-inner lens-pane"><p class="eyebrow">Connections</p><div id="lz-pane" class="lz-host"></div></article>';
+    LENS_PANE = window.ItineraryLens.create($('lz-pane'), Object.assign({}, lensApi, {
+      inline: true,
+      back: () => back(),
+      onChange: (c, tr) => { t.lens.path = c; t.lens.trail = tr; },
+    }));
+    LENS_PANE.open(t.lens.path, { trail: t.lens.trail, instant: true, focus: opts.focus ? undefined : false });
+    drawSpans();
+  }
+
   const graphApi = {
+    get lens() { return lensApi; },
     data: () => ({
       CAT, feature: STATE && STATE.project.feature, files: graphFiles(), folders: new Set((STATE && STATE.folders) || []), slices: slices(),
       status: (id) => (STATE ? stageStatus(id) : 'later'),
@@ -603,7 +660,7 @@
       h += sec('Who worked on it', `<p class="muted">${(s.agents || []).length ? 'No helper runs were recorded.' : 'Handled directly in the chat.'}</p>`);
     }
     const files = e.files || [];
-    if (files.length) h += sec('Files', `<p class="muted">${esc(plural(files.length, 'file'))} — the dots around the cell; click one to show it on your computer.</p>`);
+    if (files.length) h += sec('Files', `<p class="muted">${esc(plural(files.length, 'file'))} — the dots around the cell; click one to see what it draws on and what builds on it.</p>`);
     return h;
   }
 
@@ -645,7 +702,11 @@
       if (asks.length) h += sec('What you will be asked', `<ul class="gc-list">${asks.map((g) => `<li><strong>${esc(gateTitle(g))}</strong>${g.optional ? ' <span class="muted">· only if needed</span>' : ''}<span>${esc(g.what)}</span></li>`).join('')}</ul>`);
     }
     const nf = p.stages.reduce((a, s) => a + (stState(s.id).files || []).length, 0);
-    h += sec('Files', `<p class="muted">${nf ? esc(plural(nf, 'file')) + ' so far' : 'None yet'} — open a step to see its files around it.</p>`);
+    const pf = [...new Map(p.stages.flatMap((s) => stState(s.id).files || []).map((f) => [f.path, f])).values()];
+    const FMAX = 12;
+    const frows = pf.slice(0, FMAX).map((f) => `<li><button type="button" class="gc-file" data-celllens="${esc(f.path)}" title="${esc(`Connections of ${f.path}`)}">${ICON[fileKind(f.path)]}<span class="gc-file-t">${esc(fileTitle(f, false))}</span><span class="gc-file-n">${esc((f.slice ? f.slice + ' · ' : '') + f.path.split('/').pop())}</span></button></li>`).join('');
+    h += sec('Files', nf ? `<ul class="gc-files">${frows}</ul><p class="muted">${pf.length > FMAX ? esc(`+${pf.length - FMAX} more — open a step to see them around it. `) : ''}Click a file to see what it draws on and what builds on it.</p>`
+      : '<p class="muted">None yet — open a step to see its files around it.</p>');
     return h;
   }
 
@@ -759,7 +820,7 @@
   // Up to the level right below is simply Back.
   function moveTo(sel, mode, key) {
     const below = stack[stack.length - 2];
-    if (mode === 'up' && below && !below.file && below.sel.type === sel.type && below.sel.id === sel.id) { back(); return; }
+    if (mode === 'up' && below && below.sel && !below.file && below.sel.type === sel.type && below.sel.id === sel.id) { back(); return; }
     if (!stack.length) { openFromList(sel, null); return; }
     autoSel = false;
     stack[stack.length - 1] = { sel };
@@ -809,7 +870,8 @@
     renderHeader();
     renderMaster();
     const t = top();
-    if (!(t && t.file && opts.keepReader !== false && $('reader-body'))) renderDetail({ scroll: opts.restore ? (t && t.scroll) || 0 : null });
+    if (t && t.lens && LENS_PANE && $('lz-pane') && !opts.restore) LENS_PANE.refresh();
+    else if (!(t && t.file && opts.keepReader !== false && $('reader-body'))) renderDetail({ scroll: opts.restore ? (t && t.scroll) || 0 : null });
     renderGraph();
     if (focusKey && (inMaster || inDetail)) {
       const el = document.querySelector(`#${inMaster ? 'master' : 'detail'} [data-key="${CSS.escape(focusKey)}"]`);
@@ -1474,6 +1536,8 @@
       el.innerHTML = isWide() ? '<div class="detail-empty"><p>Choose a step on the left to see what happened there.</p></div>' : '';
       return;
     }
+    if (LENS_PANE && !t.lens) { LENS_PANE.destroy(); LENS_PANE = null; }
+    if (t.lens) { renderLensPane(t, opts); return; }
     if (t.file) { renderReader(t.file); if (opts.focus) focusTitle(); return; }
     const body = t.sel.type === 'piece' ? pieceDetail(t.sel.id) : t.sel.type === 'phase' ? phaseDetail(t.sel.id) : stageDetail(t.sel.id);
     el.innerHTML = detailBar() + `<article class="detail-inner">${navTop(t.sel)}${body}${pagerBottom(t.sel)}</article>`;
@@ -1490,7 +1554,7 @@
   function detailBar() {
     const prev = stack[stack.length - 2];
     let label = null;
-    if (prev) label = prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id })
+    if (prev) label = prev.lens ? 'Connections' : prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id })
       : prev.sel.type === 'phase' ? (phaseById(prev.sel.id) || {}).title : (stageById(prev.sel.id) || {}).title;
     else if (graphMode()) label = 'Map';
     else if (!isWide()) label = 'Overview';
@@ -1976,6 +2040,13 @@
   }
 
   // ───────── file reader ─────────
+  // "Connections · 9": opens the Document lens on this file (what it draws on, what builds on it)
+  function lensButton(v) {
+    if (v.base === 'pipeline' || !window.ItineraryLens || !STATE || !STATE.connections) return '';
+    const c = window.ItineraryLens.countFor(STATE, v.path);
+    if (!c.configured) return '';
+    return `<button type="button" class="act act-lens" data-lens="${esc(v.path)}" title="What this file draws on and what builds on it" aria-label="${esc(`Connections: draws on ${c.out}, built on by ${c.in}`)}">${ICON.lens}<span class="act-label">Connections${c.total ? ` · ${c.total}` : ''}</span></button>`;
+  }
   async function renderReader(v) {
     const el = $('detail');
     const href = fileHref(v.path, v.base);
@@ -1989,6 +2060,7 @@
         ${updated ? `<span class="meta">${esc(updated)}</span>` : ''}
       </div>
       <div class="reader-actions">
+        ${lensButton(v)}
         ${fileActions(v.path, fi.abs || absPath(v), v.title || v.path, { cls: 'file-actions-lg' })}
         <a class="act" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(v.path)}">${ICON.read}<span class="act-label">View as plain text</span></a>
       </div>
@@ -2051,7 +2123,7 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-back],[data-look],[data-viewmode],[data-maplayout],#reader-body a[href]');
+    const t = ev.target.closest('[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-back],[data-look],[data-viewmode],[data-maplayout],#reader-body a[href]');
     if (!t) return;
     if (t.dataset.viewmode) { setMode(t.dataset.viewmode); return; }
     if (t.dataset.maplayout) {
@@ -2077,6 +2149,7 @@
       return;
     }
     if (t.dataset.back !== undefined) { back(); return; }
+    if (t.dataset.lens) { openLensFor(t.dataset.lens); return; }
     if (t.dataset.act) { localAction(t.dataset.act, t.dataset.path, t); return; }
     if (t.dataset.copy !== undefined) {
       copy(t.dataset.copy).then((ok) => toast(ok ? `Copied: ${t.dataset.copy}` : 'Could not copy the path'));
@@ -2091,7 +2164,7 @@
       if (graphMode() && GRAPH && !$('detail').contains(t) && (sel.type === 'phase' || sel.type === 'stage')) { openOnMap(sel); return; }
       if ($('master').contains(t)) { openFromList(sel, t.dataset.key || t.dataset.go); return; }
       const cur = top();
-      if (cur && !cur.file && cur.sel.type === sel.type && cur.sel.id === sel.id) { scroller().scrollTop = 0; focusTitle(); return; }   // already shown
+      if (cur && cur.sel && !cur.file && cur.sel.type === sel.type && cur.sel.id === sel.id) { scroller().scrollTop = 0; focusTitle(); return; }   // already shown
       if (t.dataset.move) moveTo(sel, t.dataset.move, t.dataset.key);
       else push({ sel });
     }

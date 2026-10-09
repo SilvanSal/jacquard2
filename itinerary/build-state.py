@@ -419,11 +419,415 @@ def parse_constitution(text: str) -> dict:
     return out
 
 
+# ───────────────────────────── connections (the Document lens) ─────────────────────────────
+# connections.json declares connection TYPES (Links, Traceability, …) with detection rules; this section turns
+# them into a `references` index: per file, what it points at (file, type, via, line, snippet). Deterministic,
+# regex only, no network, no LLM. Nothing here knows about Jacquard: every pipeline-specific word lives in the
+# JSON (see README "connections.json").
+
+CONNECTIONS = HERE / "connections.json"
+LINE_STYLES = ("solid", "dotted", "dashed", "double")
+COLOURS = ("ink", "accent", "warm", "muted", "green", "violet")
+DETECT_KINDS = ("links", "ids", "urls")
+SNIPPET_CHARS = 160
+MAX_REFS_PER_FILE = 600
+_GLOB_RX: dict[str, re.Pattern] = {}
+
+
+def glob_rx(pattern: str) -> re.Pattern:
+    """A path glob as a regex over posix relative paths: ** = any depth (also none), * and ? stay in one segment."""
+    rx = _GLOB_RX.get(pattern)
+    if rx is None:
+        out, i = "", 0
+        while i < len(pattern):
+            c = pattern[i]
+            if pattern.startswith("**/", i):
+                out += "(?:.*/)?"; i += 3; continue
+            if pattern.startswith("**", i):
+                out += ".*"; i += 2; continue
+            out += "[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c)
+            i += 1
+        rx = _GLOB_RX[pattern] = re.compile(out + r"\Z")
+    return rx
+
+
+def glob_any(rel: str, patterns) -> bool:
+    return any(glob_rx(p).match(rel) for p in patterns or [])
+
+
+def load_connections(path: Path | None = None) -> dict | None:
+    p = path or CONNECTIONS
+    if not p.is_file():
+        return None
+    return json.loads(read(p))
+
+
+def validate_connections(cfg) -> list[str]:
+    """Shape errors in connections.json (empty list = well-formed)."""
+    errs = []
+    if not isinstance(cfg, dict):
+        return ["connections.json: top level must be an object"]
+    scan = cfg.get("scan", {})
+    if not isinstance(scan, dict) or not isinstance(scan.get("include", []), list):
+        errs.append("connections.json: scan.include must be a list of globs")
+    types = cfg.get("types")
+    if not isinstance(types, list) or not types:
+        return errs + ["connections.json: `types` must be a non-empty list"]
+    seen = set()
+    for t in types:
+        tid = t.get("id") if isinstance(t, dict) else None
+        if not isinstance(tid, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", tid):
+            errs.append(f"connections.json: type id {tid!r} must be a lower-case slug")
+            if not isinstance(t, dict):
+                continue
+            tid = str(tid)
+        if tid in seen:
+            errs.append(f"connections.json: duplicate type id {tid!r}")
+        seen.add(tid)
+        if not isinstance(t.get("label"), str) or not t["label"].strip():
+            errs.append(f"type {tid}: needs a label")
+        st = t.get("style") or {}
+        if st.get("line") not in LINE_STYLES:
+            errs.append(f"type {tid}: style.line must be one of {', '.join(LINE_STYLES)}")
+        if st.get("colour") not in COLOURS:
+            errs.append(f"type {tid}: style.colour must be one of {', '.join(COLOURS)}")
+        det = t.get("detect")
+        if not isinstance(det, list) or not det:
+            errs.append(f"type {tid}: `detect` must be a non-empty list"); continue
+        for i, r in enumerate(det):
+            where = f"type {tid} detect[{i}]"
+            if not isinstance(r, dict) or r.get("kind") not in DETECT_KINDS:
+                errs.append(f"{where}: kind must be one of {', '.join(DETECT_KINDS)}"); continue
+            for key in ("pattern", "exclude_pattern"):
+                if key in r:
+                    try:
+                        re.compile(r[key])
+                    except (re.error, TypeError) as e:
+                        errs.append(f"{where}: {key} does not compile ({e})")
+            if r["kind"] == "ids":
+                if not isinstance(r.get("pattern"), str):
+                    errs.append(f"{where}: an `ids` rule needs a `pattern`")
+                dfs = r.get("defined_in")
+                if not isinstance(dfs, list) or not dfs:
+                    errs.append(f"{where}: an `ids` rule needs `defined_in` (glob + anchor)")
+                for d in dfs or []:
+                    if not isinstance(d, dict) or not isinstance(d.get("glob"), str):
+                        errs.append(f"{where}: defined_in entries need a `glob`"); continue
+                    for key in ("anchor", "note"):
+                        if key in d and d[key] != "filename":
+                            try:
+                                re.compile(d[key], re.M)
+                            except (re.error, TypeError) as e:
+                                errs.append(f"{where}: defined_in {key} {d[key]!r} does not compile ({e})")
+            for key in ("referenced_in", "extensions"):
+                if key in r and not isinstance(r[key], list):
+                    errs.append(f"{where}: {key} must be a list")
+    return errs
+
+
+def snippet_of(line: str, pos: int = 0) -> str:
+    s = re.sub(r"\s+", " ", line.strip())
+    if len(s) <= SNIPPET_CHARS:
+        return s
+    lead = len(line) - len(line.lstrip())
+    p = max(0, min(len(s), pos - lead))
+    a = max(0, min(p - 60, len(s) - (SNIPPET_CHARS - 2)))
+    cut = s[a:a + SNIPPET_CHARS - 2]
+    return ("…" if a else "") + cut + ("…" if a + len(cut) < len(s) else "")
+
+
+def file_title(p: Path, text: str) -> str | None:
+    if p.suffix.lower() == ".md":
+        t = first_heading(text)
+        return re.sub(r"[*_`]", "", t).strip()[:140] if t else None
+    if p.suffix.lower() == ".json":
+        try:
+            j = json.loads(text)
+            if isinstance(j, dict) and isinstance(j.get("title"), str):
+                return j["title"][:140]
+        except ValueError:
+            return None
+    return None
+
+
+class RefIndex:
+    """Builds the references index for one project from connections.json."""
+
+    def __init__(self, project: Project, cfg: dict):
+        self.p = project
+        self.root = project.root.resolve()
+        self.cfg = cfg
+        self.warnings: list[str] = []
+        self.texts: dict[str, list[str]] = {}
+        self.meta: dict[str, dict] = {}
+
+    def rel_ok(self, rel: str) -> bool:
+        return bool(rel) and not any(part.startswith(".") or part == ".." for part in rel.split("/"))
+
+    def scan_set(self) -> list[str]:
+        scan = self.cfg.get("scan") or {}
+        inc = scan.get("include") or ["**/*.md"]
+        exc = scan.get("exclude") or []
+        cap = int(scan.get("max_files") or 1500)
+        out: set[str] = set()
+        for g in inc:
+            try:
+                for h in self.root.glob(g):
+                    if h.is_file():
+                        rel = h.relative_to(self.root).as_posix()
+                        if self.rel_ok(rel) and not glob_any(rel, exc):
+                            out.add(rel)
+            except (OSError, ValueError):
+                continue
+        files = sorted(out)
+        if len(files) > cap:
+            self.warnings.append(f"connections: {len(files)} files match scan.include, only the first {cap} are read")
+            files = files[:cap]
+        return files
+
+    def lines(self, rel: str) -> list[str]:
+        if rel not in self.texts:
+            limit = int((self.cfg.get("scan") or {}).get("max_bytes") or 300_000)
+            self.texts[rel] = read(self.root / rel, limit).splitlines()
+        return self.texts[rel]
+
+    def info(self, rel: str) -> dict:
+        m = self.meta.get(rel)
+        if m is None:
+            p = self.root / rel
+            m = {"title": file_title(p, "\n".join(self.lines(rel)[:200])) if p.is_file() else None,
+                 "abs": str(p), "exists": p.is_file()}
+            self.meta[rel] = m
+        return m
+
+    # ---- ids: where each ID is defined ----
+    def definitions(self, rule: dict) -> dict[str, list[dict]]:
+        pat = re.compile(rule["pattern"])
+        defs: dict[str, list[dict]] = {}
+        for d in rule.get("defined_in") or []:
+            try:
+                hits = sorted(h for h in self.root.glob(d["glob"]) if h.is_file())
+            except (OSError, ValueError):
+                continue
+            note_rx = re.compile(d["note"]) if d.get("note") else None
+            for h in hits:
+                rel = h.relative_to(self.root).as_posix()
+                if not self.rel_ok(rel):
+                    continue
+                lines = self.lines(rel)
+                if d.get("anchor", "filename") == "filename":
+                    m = pat.search(h.name)
+                    if not m:
+                        continue
+                    note = None
+                    if note_rx:
+                        for ln in lines[:60]:
+                            n = note_rx.search(ln)
+                            if n:
+                                note = (n.group(1) if n.groups() else n.group(0)).strip()
+                                break
+                    defs.setdefault(m.group(0), []).append({"file": rel, "line": 1, "note": note})
+                    continue
+                anchor = re.compile(d["anchor"])
+                found = []
+                for i, ln in enumerate(lines):
+                    m = anchor.search(ln)
+                    if m:
+                        found.append((i, m.group(1) if m.groups() else m.group(0)))
+                for k, (i, did) in enumerate(found):
+                    note = None
+                    if note_rx:
+                        end = found[k + 1][0] if k + 1 < len(found) else min(len(lines), i + 40)
+                        for ln in lines[i:end]:
+                            n = note_rx.search(ln)
+                            if n:
+                                note = (n.group(1) if n.groups() else n.group(0)).strip()
+                                break
+                    defs.setdefault(did, []).append({"file": rel, "line": i + 1, "note": note})
+        for v in defs.values():
+            for x in v:
+                if x["note"]:
+                    x["note"] = re.sub(r"[*_`]", "", x["note"]).strip()[:140] or None
+        return defs
+
+    @staticmethod
+    def closest(defs: list[dict], rel: str) -> dict:
+        """Several files define the ID (e.g. one assumptions.md per feature): the one nearest the citing file."""
+        if len(defs) == 1:
+            return defs[0]
+        mine = rel.split("/")[:-1]
+
+        def common(d):
+            n = 0
+            for a, b in zip(mine, d["file"].split("/")[:-1]):
+                if a != b:
+                    break
+                n += 1
+            return n
+        return max(defs, key=common)
+
+    # ---- links: resolve a written path to an existing project file ----
+    def resolve(self, src: str, target: str, suffix_ok: bool, known: dict[str, list[str]]) -> str | None:
+        t = target.strip().strip("<>").split("#", 1)[0].split("?", 1)[0]
+        t = re.sub(r"%20", " ", t).strip()
+        if not t or re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I) or t.startswith("//"):
+            return None
+        cands = []
+        base = (self.root / src).parent
+        if t.startswith("/"):
+            cands.append(self.root / t.lstrip("/"))
+        else:
+            cands += [base / t, self.root / t]
+        for c in cands:
+            try:
+                r = c.resolve()
+                rel = r.relative_to(self.root).as_posix()
+            except (OSError, ValueError):
+                continue
+            if r.is_file() and self.rel_ok(rel):
+                return rel
+        if suffix_ok and not t.startswith(("/", "../", "./")):
+            hits = known.get(t.split("/")[-1], [])
+            hits = [h for h in hits if h == t or h.endswith("/" + t)]
+            if len(hits) == 1:
+                return hits[0]
+        return None
+
+    def build(self) -> dict:
+        types = [t for t in self.cfg.get("types", []) if isinstance(t, dict) and t.get("enabled", True) is not False]
+        files = self.scan_set()
+        # every project file a written path could name (for suffix resolution: "landscape/x.md" from anywhere)
+        known: dict[str, list[str]] = {}
+        for rel in files:
+            known.setdefault(rel.split("/")[-1], []).append(rel)
+        refs: dict[str, list[dict]] = {}
+        ids_out: dict[str, list[dict]] = {}
+        compiled = []
+        for t in types:
+            for r in t.get("detect") or []:
+                kind = r.get("kind")
+                item = {"type": t["id"], "rule": r, "kind": kind,
+                        "scope": r.get("referenced_in"), "name": r.get("name") or t["label"]}
+                if kind == "ids":
+                    item["rx"] = re.compile(r"(?<![\w-])(?:" + r["pattern"] + r")(?![\w])")
+                    item["defs"] = self.definitions(r)
+                    for did, dl in item["defs"].items():
+                        for d in dl:
+                            ids_out.setdefault(did, []).append(dict(d, kind=item["name"], type=t["id"]))
+                elif kind == "links":
+                    ext = "|".join(re.escape(e.lstrip(".")) for e in (r.get("extensions") or ["md", "json", "txt", "yaml", "yml"]))
+                    item["md_rx"] = re.compile(r"\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)") if r.get("markdown", True) else None
+                    item["path_rx"] = re.compile(r"(?<![\w/.:@-])((?:\.{1,2}/)*[\w][\w.\-]*(?:/[\w.\-]+)*\.(?:" + ext + r"))(?![\w/-])") if r.get("paths", True) else None
+                elif kind == "urls":
+                    item["url_rx"] = re.compile(r"https?://[^\s)<>\]\"'`|]+")
+                if r.get("exclude_pattern"):
+                    item["skip_rx"] = re.compile(r["exclude_pattern"])
+                compiled.append(item)
+        total = 0
+        for src in files:
+            lines = self.lines(src)
+            out: list[dict] = []
+            seen = set()
+
+            def add(entry, key):
+                if key in seen or len(out) >= MAX_REFS_PER_FILE:
+                    return
+                seen.add(key)
+                out.append(entry)
+            for it in compiled:
+                if it["scope"] and not glob_any(src, it["scope"]):
+                    continue
+                for i, ln in enumerate(lines):
+                    if len(out) >= MAX_REFS_PER_FILE:
+                        break
+                    if it.get("skip_rx") and it["skip_rx"].search(ln):
+                        continue
+                    if it["kind"] == "ids":
+                        for m in it["rx"].finditer(ln):
+                            dl = it["defs"].get(m.group(0))
+                            if not dl:
+                                continue
+                            d = self.closest(dl, src)
+                            if d["file"] == src:
+                                continue                # a file citing its own ID is no connection
+                            add({"to_file": d["file"], "type": it["type"], "via": m.group(0), "kind": it["name"],
+                                 "line": i + 1, "snippet": snippet_of(ln, m.start())},
+                                (d["file"], it["type"], m.group(0), i))
+                    elif it["kind"] == "links":
+                        spans = []
+                        if it["md_rx"]:
+                            for m in it["md_rx"].finditer(ln):
+                                spans.append(m.span())
+                                to = self.resolve(src, m.group(2), it["rule"].get("resolve_suffix", True), known)
+                                if to and to != src:
+                                    via = (m.group(1).strip() or m.group(2))[:60]
+                                    add({"to_file": to, "type": it["type"], "via": via, "kind": it["name"],
+                                         "line": i + 1, "snippet": snippet_of(ln, m.start())}, (to, it["type"], i))
+                        if it["path_rx"]:
+                            for m in it["path_rx"].finditer(ln):
+                                if any(a <= m.start() < b for a, b in spans):
+                                    continue
+                                to = self.resolve(src, m.group(1), it["rule"].get("resolve_suffix", True), known)
+                                if to and to != src:
+                                    add({"to_file": to, "type": it["type"], "via": m.group(1)[:60], "kind": it["name"],
+                                         "line": i + 1, "snippet": snippet_of(ln, m.start())}, (to, it["type"], i))
+                    elif it["kind"] == "urls":
+                        for m in it["url_rx"].finditer(ln):
+                            url = m.group(0).rstrip(".,;:!?*_")
+                            host = re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
+                            add({"to_url": url, "type": it["type"], "via": host, "kind": it["name"],
+                                 "line": i + 1, "snippet": snippet_of(ln, m.start())}, (url, it["type"], i))
+            if out:
+                refs[src] = out
+                total += len(out)
+        files_meta = {}
+        for src, lst in refs.items():
+            files_meta[src] = self.info(src)
+            for r in lst:
+                if r.get("to_file"):
+                    files_meta.setdefault(r["to_file"], self.info(r["to_file"]))
+        for rel in files:            # files with no connection at all can still be centred
+            files_meta.setdefault(rel, self.info(rel))
+        return {
+            "references": refs,
+            "connections": {
+                "types": [{"id": t["id"], "label": t["label"], "description": t.get("description", ""),
+                           "style": t.get("style", {}), "default_on": t.get("default_on", True) is not False,
+                           "kinds": sorted({r.get("name") or t["label"] for r in t.get("detect", []) if isinstance(r, dict)})}
+                          for t in types],
+                "files": files_meta,
+                "ids": ids_out,
+                # (no timing in here: state.json must not change while the project does not — the page compares it)
+                "stats": {"files_scanned": len(files), "references": total},
+                "warnings": self.warnings,
+            },
+        }
+
+
+def build_connections(project: Project, cfg_path: Path | None = None) -> dict:
+    """The references index for state.json (empty when there is no connections.json; never raises)."""
+    empty = {"references": {}, "connections": None}
+    try:
+        cfg = load_connections(cfg_path)
+    except ValueError as e:
+        return dict(empty, connections={"types": [], "files": {}, "ids": {}, "warnings": [f"connections.json unreadable: {e}"]})
+    if cfg is None:
+        return empty
+    errs = validate_connections(cfg)
+    if errs:
+        return dict(empty, connections={"types": [], "files": {}, "ids": {}, "warnings": errs[:10]})
+    try:
+        return RefIndex(project, cfg).build()
+    except Exception as e:      # an extractor bug must never stop the page from updating
+        return dict(empty, connections={"types": [], "files": {}, "ids": {}, "warnings": [f"references failed: {type(e).__name__}: {e}"]})
+
+
 # ───────────────────────────── the build ─────────────────────────────
 
 class Builder:
     def __init__(self, repo: Path, out: Path, catalogue: dict, now: float | None = None,
-                 time_overrides: dict | None = None):
+                 time_overrides: dict | None = None, connections: Path | None = None):
+        self.conn_path = connections
         self.frozen = now is not None
         self.now = now or time.time()
         self.p = Project(repo, use_git=time_overrides is None, time_overrides=time_overrides)
@@ -777,6 +1181,7 @@ class Builder:
             waiting_since = iso(max(ts)) if ts else None
 
         resume_file = p.state_dir / "continue.md"
+        conn = build_connections(p, self.conn_path)
         return {
             "generated_at": iso(time.time()),
             "now": iso(self.now),
@@ -803,6 +1208,9 @@ class Builder:
             "other_files": other_files,
             "folders": self.folders(),
             "warnings": self.warnings,
+            # the Document lens: per file, what it points at (connections.json declares the types)
+            "connections": conn["connections"],
+            "references": conn["references"],
         }
 
     # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
@@ -1068,8 +1476,8 @@ def demo_clock(repo: Path) -> float | None:
     return parse_ts(read(repo / "demo-clock.txt").strip())
 
 
-def build(repo: Path, out: Path, clock: float | None = None) -> dict:
-    data = Builder(repo, out, load_catalogue(), clock or demo_clock(repo), demo_times(repo)).build()
+def build(repo: Path, out: Path, clock: float | None = None, connections: Path | None = None) -> dict:
+    data = Builder(repo, out, load_catalogue(), clock or demo_clock(repo), demo_times(repo), connections).build()
     write_atomic(out, data)
     return data
 
@@ -1160,6 +1568,28 @@ def check(pipeline_root: Path) -> int:
             for l in sorted(mine - labels):
                 problems.append(f"stages.json ladder label '{l}' is not in validate-state.py")
             break
+    # the Document lens: connections.json must be well-formed; every place an ID is defined should exist in the demo
+    warns = []
+    try:
+        ccfg = load_connections()
+    except ValueError as e:
+        ccfg = None
+        problems.append(f"connections.json is not valid JSON: {e}")
+    if ccfg is not None:
+        problems += validate_connections(ccfg)
+        demo = HERE / "demo"
+        if demo.is_dir() and not validate_connections(ccfg):
+            for t in ccfg["types"]:
+                for r in t.get("detect", []):
+                    for d in r.get("defined_in", []) if r.get("kind") == "ids" else []:
+                        try:
+                            n = sum(1 for h in demo.glob(d["glob"]) if h.is_file())
+                        except (OSError, ValueError):
+                            n = 0
+                        if not n:
+                            warns.append(f"connections.json: {t['id']} / {r.get('name', 'ids')}: defined_in {d['glob']!r} matches no file in the demo")
+    for w in warns:
+        print(f"WARN {w}")
     for pr in problems:
         print(f"DRIFT {pr}")
     print(f"itinerary check: {'ok' if not problems else str(len(problems)) + ' problem(s)'}")
@@ -1173,13 +1603,14 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="drift check stages.json against the pipeline files")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--clock", default=None, help="evaluate as of this ISO time (demo/testing)")
+    ap.add_argument("--connections", default=None, help="connection types file (default: itinerary/connections.json)")
     args = ap.parse_args()
     repo = Path(args.repo).resolve() if args.repo else HERE.parent
     if args.check:
         return check(repo)
     out = Path(args.out).resolve() if args.out else HERE / "state.json"
     try:
-        data = build(repo, out, parse_ts(args.clock))
+        data = build(repo, out, parse_ts(args.clock), Path(args.connections).resolve() if args.connections else None)
     except Exception as e:
         if not args.quiet:
             print(f"build-state: failed: {e!r}", file=sys.stderr)
@@ -1188,7 +1619,9 @@ def main() -> int:
         c = data["current"]
         print(f"build-state: wrote {out} - current: {c['stage']} ({c['source']})"
               + (f", waiting for: {c['waiting_for']}" if c["waiting_for"] else "")
-              + (f", running: {len(data['running'])}" if data["running"] else ""))
+              + (f", running: {len(data['running'])}" if data["running"] else "")
+              + (f", references: {data['connections']['stats']['references']}"
+                 if data.get("connections") and data["connections"].get("stats") else ""))
     return 0
 
 

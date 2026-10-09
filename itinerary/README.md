@@ -187,7 +187,8 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
 - **Clicks** — a step grows into a **cell**: the map zooms so the step sits left of centre, the circle is redrawn
   large with its own seeded halo (alive if it is the current step), growing from its size on screen. Its files and
   folders orbit it as satellite dots (wide: two arcs on the left, clear of the flow line; narrow, < 720 px: an arc
-  over the top, names on hover / focus) — click one to show it in the file manager (with the small card below). Its
+  over the top, names on hover / focus) — click a file to open its **Document lens** (below; right-click keeps the
+  small card: Show in folder / Open / Read here / Copy path / its step), a folder to show it in the file manager. Its
   essentials (what happened, what the step does, who worked on it, your decisions) sit beside it (wide: right of
   the cell, under the flow line so the next step stays visible; narrow: underneath), with "All details →" for the
   full panel. The neighbours stay visible, smaller and faded. Behind it lies a **veil**: organic white dust built
@@ -196,15 +197,15 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   seeded, blurred puffs in three ever softer layers; never a rectangle or a plain radial gradient, so no text sits
   on a line or label of the map. Esc, a click on empty canvas or × shrink it back to the exact former view (and
   focus returns to the step); Tab moves through the card and satellites; with "reduce motion" it opens and closes
-  without animation. A file or folder that exists is shown in the file manager (folders open in it) through
-  `serve.py`'s `/__open`, and a small card offers Open / Read here / Copy path / its step; under a plain static server
-  the path is copied instead. A dashed one says which step will create it.
+  without animation. A file that exists opens the Document lens; a folder is shown in the file manager (through
+  `serve.py`'s `/__open`; under a plain static server the path is copied instead). A dashed one says which step will
+  create it. A file on the map itself (zoomed in) opens the lens too; right-click gives the small card.
 
 - **Phases open on the map too**: a click on a phase in the header bar (or any phase link outside a panel, or
   `?view=graph&phase=…`) frames that phase's steps on the map — the rest steps back, as around a cell — and its
   essentials sit beside them on the same organic white veil: name, state, its steps drawn small in their map states
   (click one, there or on the map, and it grows into its own cell), the pieces, your decisions (or what you will be
-  asked), files. Steps work the same way: a step link outside a panel (the header's "Waiting for your answer", or
+  asked), files (each row opens that file's Document lens; Back returns to the phase card). Steps work the same way: a step link outside a panel (the header's "Waiting for your answer", or
   `?view=graph&stage=…`) opens the step's cell. Esc / × / empty canvas return to the exact former view.
 
 "All details →" opens the full detail over the map's right side; Back / Esc returns to the map exactly as it was.
@@ -215,6 +216,141 @@ neutral token set — white surfaces, the map's ink and greys (done in ink, like
 (the living halo), one warm amber (the waiting halo) — with Geist type and no theme ground, texture or print effect
 (`theme.js` flags graph mode before the first paint, so there is no dark flash). The list view keeps its theme and
 mode.
+
+## Document lens — what a file draws on, what builds on it
+
+A file, in the middle of its own neighbourhood. Click a file anywhere — a cell's satellite, a phase card's file row,
+a file on the map, or **Connections · N** in the reader's header (List view too) — and the lens opens **in place of
+the cell**, on the same organic white veil (`graph.js` `veilMarkup`, the cell's puff family; in the List view it sits
+in the detail pane on the theme's surface). `?lens=<project path>` links straight to it. `lens.js` draws it; nothing in
+it knows about Jacquard: the connection types, their names and their line styles come from `connections.json`
+(below) through `state.json`.
+
+- **Layout: an ego network, read left → right.** The file in the centre (a document glyph — braces for data files —,
+  its title from its first heading or a JSON `title`, its path in a muted mono line, "Draws on N · Built on by N",
+  Open / Show in folder / Read here / Copy path). **Left: what it draws on** (the files it references). **Right: what
+  builds on it** (the files that reference it). One hop by default; **2nd hop** adds a column on each side, faded
+  ("Further back": what the left files draw on; "Further on": what builds on the right files; never a file already
+  shown), ordered by the mean position of their parents so lines cross as little as possible.
+- **Neighbours** are calm cards: title (full path on hover), a small badge per connection type (its line sample and
+  name), the number of references, and the IDs / link texts in a muted mono line ("A-02 · A-03"). At most **8** per
+  column; the rest fold into **+N more**, a compact expandable list with one shared connector. Empty columns say so
+  ("Draws on no other file", "Nothing references this yet", "(on the layers shown)", "All layers are off").
+- **Connectors** are the map's linear connectors: orthogonal, rounded right angles, one per neighbour and type, every
+  one flowing left → right with a small arrowhead at the citing end. Each leaves its card level, runs in its **own
+  lane** in the gutter and enters a **port** on the centre's edge; ports keep the neighbours' order and sit level with
+  them where the centre is tall enough (a straight line). Lanes are **nested** (of what rises to the centre, the
+  lowest port takes the lane farthest out; of what falls, the highest), so connectors of one side never cross; the
+  second hop uses the same nesting, ordered by port, sharing a lane only where vertical runs do not overlap. Gutters
+  are as wide as their lanes need (≥ 7 px apart); a narrow pane shrinks every part proportionally towards its minimum
+  and only then scrolls sideways (below ≈ 620 px the columns stack: the file, what it draws on, further back, what
+  builds on it, further on — no lines). One **line style per type** (`style` in `connections.json`).
+- **Layer chips** at the top (here "Links · Traceability", each with its line sample) toggle a type; the choice and
+  the 2nd hop are remembered per browser (`localStorage`, guarded).
+- **Hover or focus** a line or a card: the related connectors ink, the rest recede, and a chip shows the **exact
+  lines**: the ID or link text, "line N", the trimmed line itself, and — for an ID — what it is ("A-02 · what happens
+  to items that are already past their date", from the definition's `note`).
+- **Walk the trace:** click (Enter) a neighbour and the lens re-centres on it; the **breadcrumb** keeps the files you
+  walked through (click one to go back to it; a long walk keeps its start and last three). **Back** (and Esc, ×)
+  leaves the lens to exactly where it was opened: the cell, the phase card, the map or the reader.
+- **Keyboard:** Up / Down move within a column, Left / Right across columns (to the nearest card), Home / End, Enter
+  re-centres, Esc leaves; focusing a card shows its chip. Reduced motion: no fades.
+- **Measured** (`ItineraryLens.check()` in the console — cards overlapping, connectors through a card, connectors
+  sharing a run, perpendicular crossings, the smallest gap between lanes): every one of the 34 demo files centred in
+  turn, with and without the 2nd hop, at 800 × 600 and at 1400 × 860 (68 views each, 275 connectors) — **0 overlaps,
+  0 through a card, 0 shared runs, 0 crossings, lanes ≥ 9 px apart, no sideways scrolling**; the List view's pane and
+  the stacked phone layout checked by eye.
+
+## connections.json — connection types (the spec)
+
+`build-state.py` reads `itinerary/connections.json` (or `--connections FILE`) and writes two things into `state.json`:
+`references` — **per file, the list of what it points at**: `{to_file | to_url, type, via, kind, line, snippet}`
+(`via` = the ID or the link text, `snippet` = the trimmed line, ≤ 160 chars, centred on the match) — and
+`connections` — the types (id, label, description, style), `files` (title, absolute path) and `ids` (where each ID is
+defined, with its note). Standard library only, regex only, deterministic, no network, no LLM (the demo: 34 files,
+75 references, ≈ 50 ms). A file citing itself is no connection; IDs defined in several files (one
+`assumptions.md` per feature) resolve to the definition nearest the citing file (longest common folder). An invalid
+file never stops the page: its problems land in `connections.warnings`, and `--check` fails on them.
+
+```jsonc
+{
+  "version": 1,
+  "scan": {                                // which files are read (globs from the project root; ** = any depth)
+    "include": ["specs/**/*.md", "specs/**/*.json", "tech-stack.md"],
+    "exclude": ["specs/.pipeline-state/**"],
+    "max_files": 1500, "max_bytes": 300000
+  },
+  "types": [
+    {
+      "id": "trace",                       // lower-case slug
+      "label": "Traceability",             // the layer chip and the badge
+      "description": "…",                  // the chip's tooltip
+      "style": { "line": "dashed",         // solid | dotted | dashed | double
+                 "colour": "accent" },     // ink | accent | warm | muted | green | violet (the page's tokens)
+      "default_on": true,                  // optional
+      "enabled": true,                     // optional: false = ignored
+      "detect": [                          // one or more rules, of three kinds:
+        { "kind": "links",                 // a markdown link [..](path), or a path in backticks / plain text,
+          "markdown": true, "paths": true, //   that resolves to an existing project file — from the citing file's
+          "extensions": ["md", "json"],    //   folder, from the root, or (resolve_suffix) as the one file whose path
+          "resolve_suffix": true },        //   ends with it ("landscape/x.md" from anywhere)
+        { "kind": "ids", "name": "Assumption",       // the ID's kind (shown in the chip)
+          "pattern": "A-\\d{2}",                     // how a use looks (matched as a whole word)
+          "defined_in": [{ "glob": "specs/*/assumptions.md",
+                           "anchor": "^###\\s+(A-\\d{2})\\b",   // where it is DEFINED (group 1 = the ID), or "filename"
+                           "note": "\\*\\*Brief is silent on:\\*\\*\\s*(.+)" }],   // optional: a short note, searched
+          "referenced_in": ["specs/**"] },                       //   from the anchor to the next one
+        { "kind": "urls", "name": "Source" }          // every http(s) URL: an external neighbour (opens in a new tab)
+      ]
+    }
+  ]
+}
+```
+
+Every rule may also carry `referenced_in` (globs: only these files are scanned for it) and `exclude_pattern` (lines
+matching it are skipped). **Shipped for Jacquard:** **Links** (solid ink) and **Traceability** (dashed accent):
+assumptions `A-NN` (defined by `### A-NN` in `specs/*/assumptions.md`, note = what the brief is silent on), decision
+records `ADR-NNN` (by file name in `specs/architecture/adr/`), drivers `D-NN` (rows of `drivers.md`), requirements
+`REQ-NN`, evaluation criteria `E-NN.N` (rows of `eval-spec.md`), pieces `SNN` (headings of `slice-plan.md`) and
+contracts (`*.schema.json` by file name in `specs/*/contracts/`). The demo files carry a few cross-references so the
+trace walks: assumption A-02 → the PantryItem contract (cites A-02, A-03, E-01.1, E-02.1) → eval-spec (cites REQ-NN
+and A-NN) → slice plan → the pieces' step specs and handoffs.
+
+`--check` validates the file (shape, slugs, styles, every regex compiles; a problem fails the check) and warns when a
+`defined_in` glob matches no file in the bundled demo.
+
+## Use it as a blueprint (another pipeline, e.g. Caramel)
+
+The itinerary is meant to be lifted into other agentic pipelines. What is pipeline-specific lives in data —
+`stages.json` (the steps), `connections.json` (what a reference is) — and the lens and the extractor stay as they are.
+For **Caramel** (a context compiler: `knowledge/` holds atomic, verified findings cited to sources and gated by
+`applies_when`; compiled contexts cite findings or flag what they cannot), a `connections.json` like this one is all
+it takes — **zero code changes**:
+
+```json
+{
+  "version": 1,
+  "scan": { "include": ["knowledge/**/*.md", "compiled/**/*.md", "*.md"] },
+  "types": [
+    { "id": "links", "label": "Links", "style": { "line": "solid", "colour": "ink" },
+      "detect": [{ "kind": "links" }] },
+    { "id": "findings", "label": "Findings", "style": { "line": "double", "colour": "green" },
+      "description": "A compiled context cites an atomic, verified finding by its ID.",
+      "detect": [{ "kind": "ids", "name": "Finding", "pattern": "F-\\d{3}",
+                   "defined_in": [{ "glob": "knowledge/**/*.md", "anchor": "^##\\s+(F-\\d{3})\\b",
+                                    "note": "^applies_when:\\s*(.+)" }],
+                   "referenced_in": ["compiled/**", "*.md"] }] },
+    { "id": "sources", "label": "Sources", "style": { "line": "dotted", "colour": "muted" },
+      "detect": [{ "kind": "urls", "name": "Source", "referenced_in": ["knowledge/**"] }] }
+  ]
+}
+```
+
+Centred on a knowledge file, the lens then shows its **sources** (URLs) on the left and the **compiled contexts that
+cite its findings** on the right; hovering a line reads e.g. "F-001 · line 3 · ‘Use F-001 when retrying …’ ·
+F-001 · the client retries POST requests" — the finding's `applies_when` gate is its note. (Verified with exactly
+this file on a small scratch project: `build-state.py --repo <caramel> --connections <that file>`.) A flag for
+"cite-or-flag" is one more `ids` type (e.g. `UNVERIFIED-\d+` defined in a flags file) with its own line style.
 
 ## Type and the span (the precise chrome around the organic map)
 
@@ -345,6 +481,7 @@ made-up project ("Pantry Pal") frozen mid-build (see `demo/README.md`).
 | `specs/.pipeline-state/events.jsonl` | Which helper ran when: one JSON line per `SubagentStart` / `SubagentStop`, written by the hook `.claude/hooks/itinerary-events.sh` (agent type + id, active slice, first 600 chars of its final message). **Tracked in git** — it is history a person continuing the project cannot recreate. |
 | `specs/.pipeline-state/active-slice`, `current-stage` | Which piece is being built; whether a builder run was the walking skeleton. |
 | `git log` (one call) | File dates that survive a clone; commits made while a helper ran. |
+| `connections.json` + the files it names | The Document lens: per file, what it references (links, IDs, URLs) — see "connections.json". |
 
 `build-state.py` combines them into `state.json` (derived, git-ignored). "Where we are" is, in order:
 a helper running right now (events log) → the resume note → the first step whose files are missing. If the
@@ -355,6 +492,7 @@ older than 12 h is shown as "no finish recorded".
 python itinerary/build-state.py                                   # rebuild itinerary/state.json
 python itinerary/build-state.py --repo itinerary/demo --out itinerary/demo/state.json
 python itinerary/build-state.py --check                           # drift check (also run by hooks/test-hooks.sh)
+python itinerary/build-state.py --connections other.json          # another pipeline's connection types
 ```
 
 **Keeping it in sync with the pipeline.** After changing a stage, an agent or the ladder in
@@ -366,7 +504,8 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 ## Files
 
-`index.html` · `app.js` · `graph.js` · `style.css` · `theme.js` (the page) · `fonts/` (Geist + Geist Mono, OFL) · `stages.json` (catalogue) · `build-state.py` (state builder,
+`index.html` · `app.js` · `graph.js` · `lens.js` (the Document lens) · `style.css` · `theme.js` (the page) ·
+`connections.json` (connection types) · `fonts/` (Geist + Geist Mono, OFL) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two
 `settings.json` entries (`SubagentStart`, second `SubagentStop` group), see

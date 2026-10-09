@@ -1,0 +1,72 @@
+{
+  "_doc": "Connection types for the itinerary's Document lens. build-state.py reads this file (stdlib regex, no LLM) and writes a `references` index into state.json; the lens draws one line style per type. Nothing about a particular pipeline is hard-coded in the extractor or the lens: another pipeline adds or changes a type here, with zero code changes. Spec: itinerary/README.md, section 'connections.json'.",
+  "version": 1,
+  "scan": {
+    "_doc": "Which files are read for references (globs relative to the project root; ** = any depth). Targets of a link may be any existing project file.",
+    "include": ["specs/**/*.md", "specs/**/*.json", "specs/**/*.txt", "specs/**/*.yaml", "specs/**/*.yml",
+                "reports/**/*.md", "PIPELINE_IMPROVEMENT_CRITIQUE/**/*.md", "tech-stack.md"],
+    "exclude": ["specs/.pipeline-state/**"],
+    "max_files": 1500,
+    "max_bytes": 300000
+  },
+  "types": [
+    {
+      "id": "links",
+      "label": "Links",
+      "description": "A file names another file: a markdown link, or a path (in backticks or plain) that resolves to an existing file.",
+      "style": { "line": "solid", "colour": "ink" },
+      "detect": [
+        {
+          "kind": "links",
+          "markdown": true,
+          "paths": true,
+          "extensions": ["md", "json", "txt", "yaml", "yml", "csv", "py", "js", "ts", "toml", "html", "sql"],
+          "resolve_suffix": true
+        }
+      ]
+    },
+    {
+      "id": "trace",
+      "label": "Traceability",
+      "description": "A file cites an ID that another file defines: assumptions, decision records, requirements, drivers, evaluation criteria, pieces and contracts.",
+      "style": { "line": "dashed", "colour": "accent" },
+      "detect": [
+        {
+          "kind": "ids", "name": "Assumption",
+          "pattern": "A-\\d{2}",
+          "defined_in": [{ "glob": "specs/*/assumptions.md", "anchor": "^###\\s+(A-\\d{2})\\b", "note": "\\*\\*Brief is silent on:\\*\\*\\s*(.+)" }]
+        },
+        {
+          "kind": "ids", "name": "Decision record",
+          "pattern": "ADR-\\d{3}",
+          "defined_in": [{ "glob": "specs/architecture/adr/*.md", "anchor": "filename", "note": "^#\\s+ADR-\\d{3}:\\s*(.+)" }]
+        },
+        {
+          "kind": "ids", "name": "Driver",
+          "pattern": "D-\\d{2}",
+          "defined_in": [{ "glob": "specs/architecture/drivers.md", "anchor": "^\\|\\s*(D-\\d{2})\\s*\\|", "note": "^\\|\\s*D-\\d{2}\\s*\\|[^|]*\\|\\s*([^|]+?)\\s*\\|" }]
+        },
+        {
+          "kind": "ids", "name": "Requirement",
+          "pattern": "REQ-\\d{2}",
+          "defined_in": [{ "glob": "specs/*/requirements.md", "anchor": "^\\s*[-*]\\s+\\**(REQ-\\d{2})\\**", "note": "REQ-\\d{2}\\**\\s*(.+?)(?:\\s*_\\(.*)?$" }]
+        },
+        {
+          "kind": "ids", "name": "Eval criterion",
+          "pattern": "E-\\d{2}(?:\\.\\d+)?",
+          "defined_in": [{ "glob": "specs/*/eval-spec.md", "anchor": "^\\s*(?:[-*]|\\|)\\s*\\**(E-\\d{2}(?:\\.\\d+)?)\\**", "note": "E-\\d{2}(?:\\.\\d+)?\\**\\s*(.+?)\\s*$" }]
+        },
+        {
+          "kind": "ids", "name": "Piece",
+          "pattern": "S\\d{2}[a-z]?",
+          "defined_in": [{ "glob": "specs/*/slice-plan.md", "anchor": "^###\\s+(S\\d{2}[a-z]?)\\b", "note": "^###\\s+S\\d{2}[a-z]?\\s*:\\s*(.+)" }]
+        },
+        {
+          "kind": "ids", "name": "Contract",
+          "pattern": "[a-z0-9][a-z0-9_-]*\\.schema\\.json",
+          "defined_in": [{ "glob": "specs/*/contracts/**/*", "anchor": "filename" }]
+        }
+      ]
+    }
+  ]
+}

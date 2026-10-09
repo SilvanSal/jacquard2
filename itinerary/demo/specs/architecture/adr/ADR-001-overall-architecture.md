@@ -17,6 +17,11 @@ One household tracks pantry items locally and wants recipe suggestions (schema P
 
 Chosen: **Option 1**, because SQLite is transactional (D-01) and Spoonacular searches several ingredients at once (P-3).
 
+## Evidence
+
+- [Candidates compared](../candidates.md) — the weighted matrix behind this choice
+- Research: [recipe API](../landscape/recipe-api.md) · [data store](../landscape/data-store.md) · [web framework](../landscape/web-framework.md)
+
 ## Consequences
 
 - **Good:** crash-safe data; trivial backup (one file).
