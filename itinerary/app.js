@@ -264,6 +264,8 @@
     WIDE.addEventListener('change', () => { ensureSelection(); renderAll(); });
     // the map measures its labels: once the self-hosted face has loaded, it is drawn again with the real widths
     if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Geist"').then(() => { graphKey = null; renderGraph(); }, () => {});
+    // Ask & Brief (actions-ui.js): the context basket, its tray and the composer
+    if (window.ItineraryActions) window.ItineraryActions.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, copy });
     await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens');
     if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
@@ -346,7 +348,7 @@
     fetchedAt = Date.now();
     const key = JSON.stringify(Object.assign({}, next, { generated_at: 0, now: 0 }));
     STATE = next;
-    if (key !== stateKey) { stateKey = key; if (booted) renderAll(); }
+    if (key !== stateKey) { stateKey = key; if (booted) renderAll(); if (window.ItineraryActions) window.ItineraryActions.update(); }
     setLive();
     tick();
   }
@@ -627,7 +629,7 @@
     const happened = ['done', 'current', 'blocked', 'missing'].includes(st) || (st === 'notneeded' && !s.per_slice);
     const runs = allRuns().filter((r) => r.stage === sid).sort((a, b) => Date.parse(a.start || a.end) - Date.parse(b.start || b.end));
     let h = `<p class="gc-phase">Phase ${CAT.phases.indexOf(ph) + 1} · ${esc(ph.title || '')}</p>
-      <h2 id="g-cell-title" class="gc-title" tabindex="-1">${esc(s.title)}</h2>
+      <h2 id="g-cell-title" class="gc-title" tabindex="-1" data-el="stage:${esc(sid)}">${esc(s.title)}</h2>
       <div class="meta-row">${chip(st)}${datesText(st, e)}</div>`;
     h += nowBox(sid);
     const sec = (t, inner) => (inner ? `<section class="gc-sec"><h3>${esc(t)}</h3>${inner}</section>` : '');
@@ -648,7 +650,7 @@
         const r = open || d.kind === 'adr' ? null : resolveAnswer(d);
         const ans = open ? '<span class="status-blocked">Waiting for your answer — reply in the chat.</span>'
           : r && r.chosen ? `<span>${md(cap(r.chosen))}</span>` : '';
-        return `<li class="${open ? 'is-open' : ''}"><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
+        return `<li class="${open ? 'is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
       }).join('')}</ul>`);
     }
     if (runs.length) {
@@ -672,7 +674,7 @@
     const st = p.view;
     const fin = st === 'done' ? phaseFinished(p) : null;
     let h = `<p class="gc-phase">Phase ${p.index + 1} of ${CAT.phases.length}</p>
-      <h2 id="g-cell-title" class="gc-title" tabindex="-1">${esc(p.ph.title)}</h2>
+      <h2 id="g-cell-title" class="gc-title" tabindex="-1" data-el="phase:${esc(id)}">${esc(p.ph.title)}</h2>
       <div class="meta-row">${chip(st)}${fin ? `<span class="meta">${esc(fmtDay(fin))}</span>` : ''}</div>`;
     const c = STATE && STATE.current;
     if (c && (p.status === 'current' || p.status === 'blocked')) h += nowBox(c.stage);
@@ -683,7 +685,7 @@
       const pv = { done: 'done', current: 'current', blocked: 'waiting', missing: 'missing', next: 'next' };
       h += sec('Pieces', `<ul class="gc-steps gc-pieces">${p.items.map((it) => {
         const icon = window.ItineraryGraph ? window.ItineraryGraph.stateIcon({ id: 'pc-' + it.id, vis: pv[it.status] || 'future' }) : '';
-        return `<li><button type="button" class="gc-step" data-go="piece:${esc(it.id)}">${icon}<span class="gc-step-t">Piece ${it.index + 1} · ${esc(pieceTitle(it.piece))}</span><span class="gc-step-s">${esc(STATUS[it.status] || it.status)}</span></button></li>`;
+        return `<li><button type="button" class="gc-step" data-go="piece:${esc(it.id)}" data-el="piece:${esc(it.id)}">${icon}<span class="gc-step-t">Piece ${it.index + 1} · ${esc(pieceTitle(it.piece))}</span><span class="gc-step-s">${esc(STATUS[it.status] || it.status)}</span></button></li>`;
       }).join('')}</ul>`);
     }
     const decs = [];
@@ -695,7 +697,7 @@
         if (d.kind === 'choice' && /^which architecture/i.test(title)) title = 'How to build it';
         const r = open || d.kind === 'adr' ? null : resolveAnswer(d);
         const ans = open ? '<span class="status-blocked">Waiting for your answer — reply in the chat.</span>' : r && r.chosen ? `<span>${md(cap(r.chosen))}</span>` : '';
-        return `<li class="${open ? 'is-open' : ''}"><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
+        return `<li class="${open ? 'is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
       }).join('')}</ul>`);
     } else {
       const asks = p.stages.flatMap((s) => s.gates || []);
@@ -704,7 +706,7 @@
     const nf = p.stages.reduce((a, s) => a + (stState(s.id).files || []).length, 0);
     const pf = [...new Map(p.stages.flatMap((s) => stState(s.id).files || []).map((f) => [f.path, f])).values()];
     const FMAX = 12;
-    const frows = pf.slice(0, FMAX).map((f) => `<li><button type="button" class="gc-file" data-celllens="${esc(f.path)}" title="${esc(`Connections of ${f.path}`)}">${ICON[fileKind(f.path)]}<span class="gc-file-t">${esc(fileTitle(f, false))}</span><span class="gc-file-n">${esc((f.slice ? f.slice + ' · ' : '') + f.path.split('/').pop())}</span></button></li>`).join('');
+    const frows = pf.slice(0, FMAX).map((f) => `<li><button type="button" class="gc-file" data-celllens="${esc(f.path)}" data-el="${esc('file:' + f.path)}" title="${esc(`Connections of ${f.path}`)}">${ICON[fileKind(f.path)]}<span class="gc-file-t">${esc(fileTitle(f, false))}</span><span class="gc-file-n">${esc((f.slice ? f.slice + ' · ' : '') + f.path.split('/').pop())}</span></button></li>`).join('');
     h += sec('Files', nf ? `<ul class="gc-files">${frows}</ul><p class="muted">${pf.length > FMAX ? esc(`+${pf.length - FMAX} more — open a step to see them around it. `) : ''}Click a file to see what it draws on and what builds on it.</p>`
       : '<p class="muted">None yet — open a step to see its files around it.</p>');
     return h;
@@ -1454,7 +1456,7 @@
           : it.piece && it.piece.steps && (stg.id === 'drift' ? Object.values(it.piece.steps).some(Boolean) : it.piece.steps[stg.id]) ? 'done' : it.status === 'missing' ? 'missing' : 'later';
         return { k, f: k === 'done' ? 1 : 0, s: stg };
       });
-      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}" data-arc data-st="${esc(it.status)}" data-f="${f3(pf)}" data-n="${loop.length}" data-steps="${esc(stepsAttr(ps))}" data-names="${esc(namesAttr(ps))}" data-rib-pre="${esc(`Piece ${it.index + 1}`)}"></button>`;
+      return `<button type="button" class="tseg tseg-${esc(markKey(it.status))}" data-go="piece:${esc(it.id)}" data-el="piece:${esc(it.id)}" data-key="tseg:${esc(it.id)}" data-tip="${esc(label)}" aria-label="${esc(label)}" data-arc data-st="${esc(it.status)}" data-f="${f3(pf)}" data-n="${loop.length}" data-steps="${esc(stepsAttr(ps))}" data-names="${esc(namesAttr(ps))}" data-rib-pre="${esc(`Piece ${it.index + 1}`)}"></button>`;
     }).join('');
     return `<div class="focus-track"><span class="track spanbox" data-span="track" role="group" aria-label="Pieces"><svg class="span" aria-hidden="true" focusable="false"></svg>${segs}</span><span class="track-cap">${esc(caption)}</span></div>`;
   }
@@ -1482,7 +1484,7 @@
       else body += whoLine(s.id) + waitLines(s.id);
     }
     return `<div class="focus${wait ? ' is-waiting' : ''}${sel ? ' is-selected' : ''}">
-        <button type="button" class="focus-main" data-go="${esc(target)}" data-key="focus" data-nav><span class="focus-head">${head}</span>${ICON.next}</button>
+        <button type="button" class="focus-main" data-go="${esc(target)}" data-el="${esc(target)}" data-key="focus" data-nav><span class="focus-head">${head}</span>${ICON.next}</button>
         ${body}
       </div>`;
   }
@@ -1498,7 +1500,7 @@
       const sel = isSelected('phase', p.ph.id);
       const fin = st === 'done' ? phaseFinished(p) : null;
       h += `<li class="phase phase-${esc(markKey(st))}">
-        <button type="button" class="prow${sel ? ' is-selected' : ''}" data-go="${esc(key)}" data-key="${esc(key)}" data-nav${active ? ' aria-current="step"' : ''}>
+        <button type="button" class="prow${sel ? ' is-selected' : ''}" data-go="${esc(key)}" data-el="${esc(key)}" data-key="${esc(key)}" data-nav${active ? ' aria-current="step"' : ''}>
           ${mark(st, 'node')}<span class="prow-title">${esc(p.ph.title)}</span><span class="sr-only">: ${esc(STATUS[st] || st)}${fin ? ', ' + esc(fmtDay(fin)) : ''}</span>
           <span class="prow-meta" aria-hidden="true">${esc(phaseMetaText(st, fin))}</span>${ICON.next}
         </button>${active ? focusCard(p) : ''}</li>`;
@@ -1660,7 +1662,7 @@
     const st = stageStatus(id);
     const happened = ['done', 'current', 'blocked', 'missing'].includes(st) || (st === 'notneeded' && !s.per_slice);
     const runs = allRuns().filter((r) => r.stage === id).sort((a, b) => Date.parse(a.start || a.end) - Date.parse(b.start || b.end));
-    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1">${esc(s.title)}</h2>
+    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1" data-el="stage:${esc(id)}">${esc(s.title)}</h2>
       <div class="meta-row">${chip(st)}${datesText(st, e)}</div>`;
     h += nowBox(id);
     (e.warnings || []).forEach((w) => { h += `<p class="note">${ICON.info}<span>${esc(w)}</span></p>`; });
@@ -1798,7 +1800,7 @@
     const important = d.impact === 'high' && statusText ? 'Important · ' : '';
     let title = cap(plain(d.title || ''));
     if (d.kind === 'choice' && /^which architecture/i.test(title)) title = 'How to build it';
-    let h = `<article class="decision${open ? ' is-open' : ''}">
+    let h = `<article class="decision${open ? ' is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}>
       <p class="decision-kind">${esc(kind)}${statusText ? ` <span aria-hidden="true">·</span> <span class="${open ? 'status-blocked' : ''}">${esc(important + statusText)}</span>` : ''}</p>
       <h4 class="decision-title">${esc(title)}</h4>`;
     if (d.context) h += `<p class="decision-q">${md(d.context)}</p>`;
@@ -1904,7 +1906,7 @@
   function fileButton(f, multi, compact) {
     const title = fileTitle(f, multi);
     const meta = f.time && !compact ? `<span class="file-meta">${esc(fmtDay(f.time))}</span>` : '';
-    const btn = `<button type="button" class="file" data-file="${esc(f.path)}" data-title="${esc(title)}" title="${esc(`Read here: ${title}`)}">
+    const btn = `<button type="button" class="file" data-file="${esc(f.path)}" data-el="${esc('file:' + f.path)}" data-title="${esc(title)}" title="${esc(`Read here: ${title}`)}">
       <span class="file-ic">${ICON[fileKind(f.path)]}</span><span class="file-title">${esc(title)}</span>${meta}</button>`;
     if (compact) return btn;
     return `<div class="file-row">${btn}${fileActions(f.path, fileAbs(f), title)}</div>`;
@@ -1977,14 +1979,14 @@
   // ───────── phase detail ─────────
   // a phase's own page: its steps (or, for the building phase, its pieces and the steps every piece goes through)
   function miniRow(go, st, title, sub, right) {
-    return `<li><button type="button" class="mini-row" data-go="${esc(go)}">${mark(st, 'mark-sm')}<span class="mini-main"><span class="mini-title">${esc(title)}</span>${sub ? `<span class="mini-sum">${esc(sub)}</span>` : ''}</span><span class="mini-st">${esc(right || STATUS[st] || st)}</span></button></li>`;
+    return `<li><button type="button" class="mini-row" data-go="${esc(go)}" data-el="${esc(go)}">${mark(st, 'mark-sm')}<span class="mini-main"><span class="mini-title">${esc(title)}</span>${sub ? `<span class="mini-sum">${esc(sub)}</span>` : ''}</span><span class="mini-st">${esc(right || STATUS[st] || st)}</span></button></li>`;
   }
   function phaseDetail(id) {
     const p = M.phases.find((x) => x.ph.id === id);
     if (!p) return '<h2 id="detail-title" tabindex="-1">Unknown phase</h2>';
     const st = p.view;
     const fin = st === 'done' ? phaseFinished(p) : null;
-    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1">${esc(p.ph.title)}</h2>
+    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1" data-el="phase:${esc(id)}">${esc(p.ph.title)}</h2>
       <div class="meta-row">${chip(st)}${fin ? `<span class="meta">${esc(fmtDay(fin))}</span>` : ''}</div>`;
     const c = STATE && STATE.current;
     if (c && (p.status === 'current' || p.status === 'blocked')) h += nowBox(c.stage);
@@ -2015,7 +2017,7 @@
     const x = sl[i];
     if (!x) return '<h2 id="detail-title" tabindex="-1">Unknown piece</h2>';
     const st = pieceStatusOf(id);
-    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1" title="${esc('Called ' + x.id + ' in the project files')}">${esc(pieceTitle(x))}</h2>
+    let h = `<h2 id="detail-title" class="detail-title" tabindex="-1" data-el="piece:${esc(id)}" title="${esc('Called ' + x.id + ' in the project files')}">${esc(pieceTitle(x))}</h2>
       <div class="meta-row">${chip(st)}${st === 'done' && pieceFinished(id) ? `<span class="meta">${esc(fmtDay(pieceFinished(id)))}</span>` : ''}</div>`;
     h += nowBox(null, id);
     if (x.outcome) h += section('What it delivers', `<p class="lead">${md(cap(x.outcome))}</p>`);
@@ -2027,7 +2029,7 @@
       else if (M.curSlice && M.curSlice.id === id) ss = stageStatus(s.id);
       else if (s.id === 'drift') ss = Object.values(x.steps || {}).some(Boolean) ? 'done' : 'later';
       else ss = x.steps && x.steps[s.id] ? 'done' : 'later';
-      return `<li><button type="button" class="mini-row" data-go="stage:${esc(s.id)}">${mark(ss, 'mark-xs')}<span class="mini-title">${esc(s.title)}</span><span class="mini-st">${esc(STATUS[ss])}</span></button></li>`;
+      return `<li><button type="button" class="mini-row" data-go="stage:${esc(s.id)}" data-el="stage:${esc(s.id)}">${mark(ss, 'mark-xs')}<span class="mini-title">${esc(s.title)}</span><span class="mini-st">${esc(STATUS[ss])}</span></button></li>`;
     }).join('')}</ul>`);
     const v = Object.entries(x.verdicts || {});
     if (v.length) h += section('Review results', `<dl class="facts">${v.map(([k, val]) => `<div class="fact"><dt>${esc(/security/i.test(k) ? 'Security review' : /code/i.test(k) ? 'Code review' : human(k))}</dt><dd>${esc(humanValue(val))}</dd></div>`).join('')}</dl>`);
@@ -2057,13 +2059,14 @@
     const updated = fi.time ? `Last changed ${fmtDay(fi.time)}` : '';
     el.innerHTML = detailBar() + `<article class="detail-inner reader">
       <p class="eyebrow">${esc(kind)}</p>
-      <h2 id="detail-title" class="detail-title" tabindex="-1">${esc(v.title || v.path.split('/').pop())}</h2>
+      <h2 id="detail-title" class="detail-title" tabindex="-1"${v.base === 'pipeline' ? '' : ` data-el="${esc('file:' + v.path)}"`}>${esc(v.title || v.path.split('/').pop())}</h2>
       <div class="reader-meta">
         ${updated ? `<span class="meta">${esc(updated)}</span>` : ''}
       </div>
       <div class="reader-actions">
         ${lensButton(v)}
         ${fileActions(v.path, fi.abs || absPath(v), v.title || v.path, { cls: 'file-actions-lg' })}
+        ${v.base !== 'pipeline' && window.ItineraryActions ? window.ItineraryActions.button('file:' + v.path) : ''}
         <a class="act" href="${esc(href)}" target="_blank" rel="noopener" title="${esc(v.path)}">${ICON.read}<span class="act-label">View as plain text</span></a>
       </div>
       ${CONFIG ? '' : '<p class="reader-hint">To open it on your computer, copy its path or ask Claude in the chat to show it to you. (Started with <code>python itinerary/serve.py</code>, this page can also show it in its folder or open it.)</p>'}

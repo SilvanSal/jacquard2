@@ -244,6 +244,8 @@
       const act = n.group ? 'Enter shows them one by one.' : n.url ? 'Opens the web page in a new tab.' : (fi.exists ? 'Enter centres the lens on it.' : 'Not in this checkout. Enter centres the lens on it.');
       return `${titleOf(n)}. ${kind}. ${rel}. ${n.count} reference${n.count === 1 ? '' : 's'} (${what}). ${act}`;
     }
+    // what a neighbour is in the model, for the context basket (actions-ui.js; a domain group maps to nothing)
+    const elRef = (n) => (n.path ? 'file:' + n.path : n.url ? 'source:' + n.url : '');
     function cardHtml(n, col, i) {
       const hop = col.length === 2 ? 2 : 1;
       const badges = n.types.map((t) => `<span class="lz-badge">${sample(I(), t, hop === 1 ? 18 : 14)}${hop === 1 ? `<span>${esc(typeLabel(t))}</span>` : ''}</span>`).join('');
@@ -252,7 +254,7 @@
       const glyph = web ? GLYPH.web : code ? GLYPH.code : '';
       const lang = code && hop === 1 ? `<span class="lz-lang">${esc(fi.lang)}</span>` : '';
       const tip = n.group ? n.members.map((m) => m.url).join('\n') : n.path ? n.path + (miss ? ' (not in this checkout)' : '') : n.url;
-      return `<button type="button" class="lz-card h${hop}${web ? ' is-url' : ''}${code ? ' is-code' : ''}${miss ? ' is-missing' : ''}" data-key="${esc(n.key)}" data-col="${col}" data-i="${i}"
+      return `<button type="button" class="lz-card h${hop}${web ? ' is-url' : ''}${code ? ' is-code' : ''}${miss ? ' is-missing' : ''}" data-key="${esc(n.key)}" data-el="${esc(elRef(n))}" data-col="${col}" data-i="${i}"
           aria-label="${esc(cardAria(n, col))}" title="${esc(tip)}">
         <span class="lz-card-t">${glyph}<span class="lz-card-tt">${esc(titleOf(n))}</span>${lang}</span>
         <span class="lz-card-m">${badges}<span class="lz-n" aria-hidden="true">${n.count}</span></span>
@@ -261,7 +263,7 @@
     function moreHtml(c) {
       if (!c.more.length) return '';
       const open = !!expanded[c.side];
-      const rows = open ? `<ul class="lz-more-list">${c.more.map((n, i) => `<li><button type="button" class="lz-row" data-key="${esc(n.key)}" data-col="${c.side}" data-i="m${i}" aria-label="${esc(cardAria(n, c.side))}" title="${esc(n.path || n.url || n.group)}"><span class="lz-row-t">${n.url || n.group ? GLYPH.web : n.path && info(n.path).lang ? GLYPH.code : ''}${esc(titleOf(n))}</span><span class="lz-row-s">${n.types.map((t) => sample(I(), t, 12)).join('')}</span><span class="lz-n">${n.count}</span></button></li>`).join('')}</ul>` : '';
+      const rows = open ? `<ul class="lz-more-list">${c.more.map((n, i) => `<li><button type="button" class="lz-row" data-key="${esc(n.key)}" data-el="${esc(elRef(n))}" data-col="${c.side}" data-i="m${i}" aria-label="${esc(cardAria(n, c.side))}" title="${esc(n.path || n.url || n.group)}"><span class="lz-row-t">${n.url || n.group ? GLYPH.web : n.path && info(n.path).lang ? GLYPH.code : ''}${esc(titleOf(n))}</span><span class="lz-row-s">${n.types.map((t) => sample(I(), t, 12)).join('')}</span><span class="lz-n">${n.count}</span></button></li>`).join('')}</ul>` : '';
       return `<div class="lz-more${open ? ' is-open' : ''}"><button type="button" class="lz-more-b" data-lz-more="${c.side}" aria-expanded="${open}">${open ? 'Show fewer' : `+${c.more.length} more`}</button>${rows}</div>`;
     }
     const many = (list) => list.reduce((s, n) => s + (n.group ? n.members.length : 1), 0);   // a domain card counts its pages
@@ -287,7 +289,8 @@
       if (fi.exists && api.local && api.local()) acts += b('open', 'Open') + b('reveal', api.revealLabel ? api.revealLabel() : 'Show in folder');
       if (fi.exists && api.read && (fi.lang || /\.(md|txt|json|ya?ml|csv|toml|html|sql)$/i.test(centre))) acts += b('read', 'Read here');
       acts += b('copy', 'Copy path', ` title="${esc(fi.abs)}"`);
-      return `<div class="lz-centre${fi.exists ? '' : ' is-missing'}" data-col="C">${DOC(kind, !fi.exists)}
+      if (window.ItineraryActions) acts += window.ItineraryActions.button('file:' + centre, 'lz-act');
+      return `<div class="lz-centre${fi.exists ? '' : ' is-missing'}" data-col="C" data-el="${esc('file:' + centre)}">${DOC(kind, !fi.exists)}
         <h2 class="lz-title" id="lz-title-${uid}" tabindex="-1">${esc(fi.title)}</h2>
         <p class="lz-path" title="${esc(fi.abs)}">${esc(centre)}${fi.lang ? ` <span class="lz-lang">${esc(fi.lang)}</span>` : ''}</p>
         ${fi.exists ? '' : '<p class="lz-miss">Not in this checkout: listed, but not on disk here</p>'}
