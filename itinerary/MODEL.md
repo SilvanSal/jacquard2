@@ -62,3 +62,10 @@ plus stale (`time` older than what references it) or contradicting elements.
 1. `build-state.py` emits `model` alongside the current fields (no view changes).
 2. The lens and the action primitive read `model` first.
 3. Map/top bar move over; the old stage-oriented fields are removed once nothing reads them.
+
+### Model contract — implementation notes
+`build-state.py` (section "the model") implements §1–§2; its header comment holds the full status-to-`state` mapping and
+the ambiguities it resolved. In short: `progress` only for `partial`; `attention.level` is bucketed so the model stays
+deterministic; `writes`/`reads`/`loop` cite `itinerary/stages.json` as evidence (path relative to the pipeline repo);
+`flow`/`contains` have `weight` 0; an ID defined in several files becomes `<kind>:<ID>@<defining path>`.
+`python itinerary/build-state.py --check` validates the demo's and this repo's model (and that two builds are identical).

@@ -1335,6 +1335,18 @@ class Builder:
 
         resume_file = p.state_dir / "continue.md"
         conn = build_connections(p, self.conn_path)
+        slices_out = [dict(s, current=(s["id"] == cur_slice and in_loop), step=slice_step(s) if not s["done"] else None)
+                      for s in slices]
+        current_out = {"stage": current, "source": source, "slice": cur_slice if (in_loop or current in loop_ids) else None,
+                       "frontier": frontier, "waiting_for": waiting_for, "waiting_since": waiting_since, "note": note,
+                       "session_log_last": self.session_log_last(feature)}
+        try:       # the model (itinerary/MODEL.md); like every extractor, it must never stop the page from updating
+            model = ModelBuilder(self, stages_out, slices_out, out_runs, current_out, conn, other_files, feature,
+                                 next((s for s in slices_out if s["id"] == cur_slice), None)).build()
+        except Exception as e:
+            model = {"version": MODEL_VERSION, "profile": "jacquard", "elements": [], "relations": [],
+                     "index": {"by_path": {}, "by_ref": {}}, "error": f"{type(e).__name__}: {e}"}
+            self.warnings.append(f"model failed: {type(e).__name__}: {e}")
         return {
             "generated_at": iso(time.time()),
             "now": iso(self.now),
@@ -1349,12 +1361,9 @@ class Builder:
             "project": {"name": const.get("name"), "operator_profile": const.get("operator_profile"),
                         "feature": feature, "features": feats},
             "resume": dict(resume, file=p.rel(resume_file) if resume_file.exists() else None),
-            "current": {"stage": current, "source": source, "slice": cur_slice if (in_loop or current in loop_ids) else None,
-                        "frontier": frontier, "waiting_for": waiting_for, "waiting_since": waiting_since, "note": note,
-                        "session_log_last": self.session_log_last(feature)},
+            "current": current_out,
             "stages": stages_out,
-            "slices": [dict(s, current=(s["id"] == cur_slice and in_loop), step=slice_step(s) if not s["done"] else None)
-                       for s in slices],
+            "slices": slices_out,
             "runs": out_runs,
             "running": [r["id"] for r in running],
             "events": {"file": "specs/.pipeline-state/events.jsonl", "count": getattr(self, "events_count", 0)},
@@ -1364,6 +1373,8 @@ class Builder:
             # the Document lens: per file, what it points at (connections.json declares the types)
             "connections": conn["connections"],
             "references": conn["references"],
+            # the element/relation graph every view and the action primitive builds on (itinerary/MODEL.md)
+            "model": model,
         }
 
     # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
@@ -1586,6 +1597,674 @@ class Builder:
             entry["warnings"].append(f"Could not read the details of this step ({type(e).__name__}); the files are linked instead.")
 
 
+# ───────────────────────────── the model (itinerary/MODEL.md) ─────────────────────────────
+# `model` in state.json = the contract views and the action primitive build on: elements (phase · stage · piece ·
+# file · decision · criterion · source · run) joined by typed relations that each carry their evidence. It is
+# emitted ALONGSIDE the older stage-oriented fields (which stay untouched until the views have moved over).
+#
+# Everything here is derived from data build() already has: stages.json, the filesystem, connections.json's
+# references index, the events log. Nothing is invented: a relation without a file/line it came from is not
+# emitted (flow / contains are the only structural exceptions, per MODEL.md §1).
+#
+# STATE MAPPING  (existing status  ->  contract `state`, MODEL.md §1 / DESIGN.md §5)
+#   stage    done                        -> done            (inferred-done too)
+#            current                     -> current         (a helper runs now / the resume note says so)
+#            blocked  (waiting for you)  -> waiting         (+ attention)
+#            skipped                     -> skipped
+#            missing  (looks skipped)    -> looks-skipped   (+ attention)
+#            pending, first one after the current step -> next
+#            pending, per-piece step with some pieces already through it -> partial  (progress = pieces through / all)
+#            done per-piece step reached by position but not every piece is through -> partial
+#            any other pending           -> later
+#   piece    done (handoff written)      -> done;  the piece being built -> current (waiting while its step waits);
+#            some steps done            -> partial (progress = steps done / steps);
+#            first untouched piece after the current one -> next;  the rest -> later
+#   phase    derived from its steps: all done/skipped -> done; any waiting -> waiting; any current -> current;
+#            something finished or partial -> partial (progress = steps done / steps); a `next` step -> next; else later
+#   decision answered -> done; unanswered -> waiting (later while its step has not started);
+#            IDs only defined in a file (D-NN, REQ-NN) have no lifecycle -> null
+#   run      running -> current; finished -> done; no finish recorded (stale) -> null
+#   file, criterion, source -> null (no lifecycle of their own)
+# `progress` is set for `partial` only. `attention` mirrors the page's alerts (app.js stageAlerts): waiting for you,
+# review blocked, helper running unusually long, step that looks skipped; one per element (the most urgent).
+# Because the model must be identical for identical input, time-dependent levels are bucketed (MODEL_WAIT_STEPS).
+#
+# AMBIGUITIES RESOLVED
+#   * piece.parent = the per-piece build step (stage `execute`); the phase `contains` the piece (MODEL.md: "piece -> build stage").
+#   * file.parent = the stage that lists it (declared outputs first, else the heuristic placement of "More files").
+#     `writes` is emitted only for DECLARED outputs (evidence = the output glob in stages.json); heuristically
+#     placed files get a parent but no relation (no evidence, no relation).
+#   * profile-declared relations (writes / reads / loop) cite stages.json: evidence.path is relative to the pipeline
+#     repo (`itinerary/stages.json`), not to the inspected project.
+#   * an ID defined in several files (one assumptions.md per feature) becomes `<kind>:<ID>@<defining path>`.
+#   * flow / contains have weight 0 (weight = number of evidence items).
+
+MODEL_VERSION = 1
+MODEL_STATES = ("done", "current", "waiting", "next", "partial", "later", "skipped", "looks-skipped")
+MODEL_BUILTIN_RELATIONS = ("flow", "contains", "writes", "reads", "loop")
+MODEL_NO_EVIDENCE = ("flow", "contains")
+# connections.json ids-rule name -> element kind; a rule may say so itself with an `"element": "decision"` key
+MODEL_ID_RULES = {"Assumption": "decision", "Decision record": "decision", "Driver": "decision",
+                  "Requirement": "decision", "Eval criterion": "criterion", "Piece": "piece"}
+# waiting for the person: (hours, level, wording) — the level the page's curve has at the lower edge (app.js)
+MODEL_WAIT_STEPS = ((24, 1.0, "1 day"), (8, 0.65, "8 h"), (3, 0.55, "3 h"), (1, 0.25, "1 h"), (0.5, 0.18, "30 min"))
+
+
+def _dur_s(a, b) -> int | None:
+    a, b = parse_ts(a), parse_ts(b)
+    return int(round(b - a)) if a is not None and b is not None and b >= a else None
+
+
+def _time(started, finished, duration=True) -> dict | None:
+    if not started and not finished:
+        return None
+    return {"started": started, "finished": finished, "duration_s": _dur_s(started, finished) if duration else None}
+
+
+class ProfileLines:
+    """stages.json as lines: where a stage's output / uses / returns entry is written (evidence for profile relations)."""
+    HDR = re.compile(r'^\s*"id":\s*"([^"]+)",\s*"number"')
+
+    def __init__(self, path: Path):
+        self.rel = f"{path.resolve().parent.name}/{path.name}"
+        self.lines = read(path).splitlines()
+        self.hdr = [(m.group(1), i) for i, ln in enumerate(self.lines) for m in [self.HDR.match(ln)] if m]
+
+    def block(self, sid: str) -> tuple[int, int]:
+        for k, (s, i) in enumerate(self.hdr):
+            if s == sid:
+                return i, (self.hdr[k + 1][1] if k + 1 < len(self.hdr) else len(self.lines))
+        return 0, 0
+
+    def find(self, sid: str, rx: str, after_key: str | None = None, bounded: bool = False) -> dict:
+        a, b = self.block(sid)
+        start = a
+        if after_key:
+            for i in range(a, b):
+                if re.search(r'"' + after_key + r'"\s*:', self.lines[i]):
+                    start = i
+                    break
+        pat = re.compile(rx)
+        for i in range(start, b):
+            if pat.search(self.lines[i]):
+                return {"path": self.rel, "line": i + 1, "snippet": snippet_of(self.lines[i])}
+            if bounded and "]" in self.lines[i]:
+                break
+        return {"path": self.rel, "line": a + 1, "snippet": snippet_of(self.lines[a]) if a < len(self.lines) else ""}
+
+
+class ModelBuilder:
+    def __init__(self, b: "Builder", stages_out: dict, slices: list, runs: list, current: dict, conn: dict,
+                 other_files: list, feature: str | None, cur_sl: dict | None):
+        self.b, self.p, self.cat = b, b.p, b.cat
+        self.root = b.p.root.resolve()
+        self.so, self.slices, self.runs = stages_out, slices, runs
+        self.cur, self.conn, self.other, self.feature = current, conn, other_files, feature
+        self.cur_sl = cur_sl
+        self.els: dict[str, dict] = {}
+        self.rels: dict[tuple, list] = {}
+        self.alert: dict[str, tuple] = {}          # element id -> (score, level, reason)
+        self.reg: dict[str, dict] = {}             # file path -> what is known about it
+        self.id_lookup: dict[tuple, str] = {}      # (written ID, defining file) -> element id
+        self.by_ref: dict[str, str] = {}
+        self.wait = None
+        self.prof = ProfileLines(CATALOGUE)
+        self.loop_ids = [s["id"] for s in b.stages if s.get("per_slice")]
+        self.build_stage = None
+
+    # ---- element / relation helpers ----
+    def el(self, eid, kind, label, state=None, progress=None, parent=None, path=None, defined_at=None, time=None, facts=None):
+        e = {"id": eid, "kind": kind, "label": label, "state": state,
+             "progress": round(progress, 2) if progress is not None else None,
+             "attention": None, "parent": parent, "path": path, "abs": str(self.root / path) if path else None,
+             "defined_at": defined_at, "time": time, "facts": facts or []}
+        self.els[eid] = e
+        return e
+
+    def rel(self, a, b, typ, ev=None):
+        lst = self.rels.setdefault((a, b, typ), [])
+        if ev:
+            lst.append({"path": ev["path"], "line": int(ev["line"]), "snippet": ev.get("snippet") or "", "via": ev.get("via") or ""})
+
+    def alert_put(self, eid, score, level, reason):
+        if eid not in self.alert or self.alert[eid][0] < score:
+            self.alert[eid] = (score, round(level, 2), reason)
+
+    def locate(self, path: str, did: str) -> int:
+        """Line where a decision is written down (heading / table row / list item naming its ID); 1 when unsure."""
+        for i, ln in enumerate(read(self.root / path, 400_000).splitlines()):
+            if re.match(r"^\s*(?:#{1,6}\s+|\|\s*|[-*]\s+\**)" + re.escape(did) + r"\b", ln):
+                return i + 1
+        return 1
+
+    # ---- the build ----
+    def build(self) -> dict:
+        self.alerts()
+        self.stage_states()
+        self.collect_files()
+        self.make_phases_stages()
+        self.make_pieces()
+        self.make_ids()
+        self.make_runs()
+        self.make_files()
+        self.make_relations()
+        self.finish_phases()
+        for eid, (_, level, reason) in self.alert.items():
+            if eid in self.els:
+                self.els[eid]["attention"] = {"level": level, "reason": reason}
+        elements = [self.els[k] for k in sorted(self.els)]
+        relations = []
+        for (a, b, t) in sorted(self.rels):
+            ev = sorted({(e["path"], e["line"], e["via"], e["snippet"]) for e in self.rels[(a, b, t)]})
+            evidence = [{"path": x[0], "line": x[1], "snippet": x[3], "via": x[2]} for x in ev]
+            relations.append({"from": a, "to": b, "type": t, "evidence": evidence, "weight": len(evidence)})
+        by_path = {e["path"]: e["id"] for e in elements if e["kind"] == "file"}
+        return {"version": MODEL_VERSION, "profile": self.cat.get("profile") or self.cat.get("name") or "jacquard",
+                "elements": elements, "relations": relations,
+                "index": {"by_path": dict(sorted(by_path.items())), "by_ref": dict(sorted(self.by_ref.items()))}}
+
+    # ---- attention (mirrors app.js stageAlerts; one per element, the most urgent) ----
+    def alerts(self):
+        b, c = self.b, self.cur
+        if c.get("stage") and c.get("waiting_for"):
+            since = parse_ts(c.get("waiting_since"))
+            h = max(0.0, (b.now - since) / 3600) if since else 0.0
+            level, reason = 0.18, "Waiting for you"
+            for hrs, lv, txt in MODEL_WAIT_STEPS:
+                if h >= hrs:
+                    level, reason = lv, f"Waiting for you for over {txt}"
+                    break
+            self.wait = (level, reason)
+            self.alert_put("stage:" + c["stage"], 2 + level, level, reason)
+        cs = self.cur_sl
+        blocked = lambda v: bool(re.match(r"block", str(v or ""), re.I))
+        if cs and not cs["done"] and (any(blocked(v) for v in cs["verdicts"].values())
+                                      or any(r["stage"] == "review" and r["slice"] == cs["id"] and blocked(r["outcome"]) for r in self.runs)):
+            reason = f"Review blocked ({cs['id']})"
+            self.alert_put("stage:review", 3, 0.7, reason)
+            self.alert_put("piece:" + cs["id"], 3, 0.7, reason)
+        for r in self.runs:
+            if r["status"] != "running" or not r["start"]:
+                continue
+            elapsed = b.now - parse_ts(r["start"])
+            durs = sorted(parse_ts(x["end"]) - parse_ts(x["start"]) for x in self.runs
+                          if x["agent"] == r["agent"] and x["status"] == "done" and x["start"] and x["end"])
+            med = durs[(len(durs) - 1) // 2] if durs else None
+            limit = max(3 * med, 15 * 60) if med else 45 * 60
+            if elapsed > limit:
+                level = round(min(1.0, 0.45 + 0.35 * (elapsed / limit - 1)) * 20) / 20     # bucketed: stable between builds
+                reason = f"{r['agent_title']} running unusually long" + (f" (usually {int(round(med / 60))} min)" if med else "")
+                if r["stage"]:
+                    self.alert_put("stage:" + r["stage"], 2.5, level, reason)
+                self.alert_put("run:" + r["id"], 2.5, level, reason)
+        for sid, e in self.so.items():
+            if e["status"] == "missing":
+                self.alert_put("stage:" + sid, 1, 0.4, "Looks skipped: a later step has results, this one has none")
+
+    # ---- stage states ----
+    def stage_states(self):
+        b, so, total = self.b, self.so, len(self.slices)
+        ci = b.order.index(self.cur["stage"])
+        self.st_state, self.st_progress = {}, {}
+        next_set = False
+        for i, sid in enumerate(b.order):
+            st, status = b.by_id[sid], so[sid]["status"]
+            state = {"done": "done", "current": "current", "blocked": "waiting", "skipped": "skipped",
+                     "missing": "looks-skipped"}.get(status, "later")
+            prog = None
+            count = sum(1 for s in self.slices if s["steps"].get(sid)) if st.get("per_slice") else 0
+            if st.get("per_slice") and total:
+                if state == "done" and 0 < count < total:
+                    state, prog = "partial", count / total
+                elif status == "pending" and count > 0:
+                    state, prog = "partial", count / total
+            if status == "pending" and i > ci and not next_set:
+                next_set = True
+                if state == "later":
+                    state = "next"
+            self.st_state[sid], self.st_progress[sid] = state, prog
+
+    def make_phases_stages(self):
+        b, so = self.b, self.so
+        for ph in self.cat["phases"]:
+            self.el("phase:" + ph["id"], "phase", ph["title"],
+                    facts=[{"label": "Short name", "value": ph.get("short") or ph["title"]}]
+                          + ([{"label": "Repeats", "value": ph["loop"]}] if ph.get("loop") else []))
+        for sid in b.order:
+            st, e = b.by_id[sid], so[sid]
+            facts = [{"label": str(f["label"]), "value": str(f["value"])} for f in e["facts"]]
+            if st.get("per_slice") and self.slices:
+                facts.append({"label": "Pieces through this step",
+                              "value": f"{sum(1 for s in self.slices if s['steps'].get(sid))} of {len(self.slices)}"})
+            if self.cur.get("waiting_for") and sid == self.cur["stage"]:
+                facts.append({"label": "Waiting for", "value": str(self.cur["waiting_for"])})
+            fin = e.get("finished") if self.st_state[sid] == "done" else None
+            self.el("stage:" + sid, "stage", st["title"], self.st_state[sid], self.st_progress[sid], "phase:" + st["phase"],
+                    time=_time(e.get("started"), fin), facts=facts)
+        self.build_stage = next((s["id"] for s in b.stages if s["id"] == "execute" and s.get("per_slice")),
+                                self.loop_ids[0] if self.loop_ids else None)
+
+    # ---- pieces ----
+    def make_pieces(self):
+        if not self.slices:
+            return
+        plan = f"specs/{self.feature}/slice-plan.md"
+        plan_ok = (self.root / plan).is_file()
+        cur_i = next((i for i, s in enumerate(self.slices) if s.get("current")), -1)
+        next_set = False
+        waiting = self.cur.get("waiting_for") and self.cur["stage"] in self.loop_ids
+        for i, s in enumerate(self.slices):
+            steps = s["steps"]
+            ndone = sum(1 for v in steps.values() if v)
+            prog = None
+            if s["done"]:
+                state = "done"
+            elif s.get("current"):
+                state = "waiting" if waiting else "current"
+                if waiting and self.wait:
+                    self.alert_put("piece:" + s["id"], 2 + self.wait[0], self.wait[0], self.wait[1])
+            elif ndone:
+                state, prog = "partial", ndone / max(1, len(steps))
+            elif i > cur_i and not next_set:
+                state, next_set = "next", True
+            else:
+                state = "later"
+            files = [f for e in self.so.values() for f in e["files"] if f.get("slice") == s["id"] and f.get("time")]
+            runs = [r for r in self.runs if r["slice"] == s["id"]]
+            ts = [parse_ts(f["time"]) for f in files] + [parse_ts(r["start"]) for r in runs if r["start"]] + \
+                 [parse_ts(r["end"]) for r in runs if r["end"]]
+            ts = [t for t in ts if t]
+            started = iso(min(ts)) if ts and state not in ("later", "next") else None
+            finished = iso(max(ts)) if ts and state == "done" else None
+            facts = []
+            if s.get("outcome"):
+                facts.append({"label": "Outcome", "value": s["outcome"]})
+            for who, v in sorted(s["verdicts"].items()):
+                facts.append({"label": who, "value": v})
+            if s.get("step") and s["step"] in self.b.by_id:
+                facts.append({"label": "Working on", "value": self.b.by_id[s["step"]]["title"]})
+            facts.append({"label": "Steps done", "value": f"{ndone} of {len(steps)}"})
+            eid = "piece:" + s["id"]
+            defined = {"path": plan, "line": self.locate(plan, s["id"])} if plan_ok else None
+            self.el(eid, "piece", s["title"] or s["id"], state, prog, ("stage:" + self.build_stage) if self.build_stage else None,
+                    path=plan if plan_ok else None, defined_at=defined, time=_time(started, finished), facts=facts)
+            self.by_ref[s["id"]] = eid
+            if plan_ok:
+                self.id_lookup[(s["id"], plan)] = eid
+
+    # ---- decisions and criteria ----
+    def rule_elements(self) -> dict:
+        out = dict(MODEL_ID_RULES)
+        try:
+            cfg = load_connections(self.b.conn_path) or {}
+        except ValueError:
+            cfg = {}
+        for t in cfg.get("types") or []:
+            for r in (t.get("detect") or []) if isinstance(t, dict) else []:
+                if isinstance(r, dict) and r.get("kind") == "ids" and r.get("name") and r.get("element"):
+                    out[r["name"]] = r["element"]
+        return out
+
+    def make_ids(self):
+        ids = ((self.conn.get("connections") or {}).get("ids")) or {}
+        kinds = self.rule_elements()
+        for did in sorted(ids):
+            defs = ids[did]
+            files = sorted({d["file"] for d in defs})
+            for d in sorted(defs, key=lambda d: (d["file"], d["line"])):
+                ek = kinds.get(d["kind"])
+                if not ek or (did, d["file"]) in self.id_lookup:
+                    continue
+                eid = f"{ek}:{did}" + (f"@{d['file']}" if len(files) > 1 else "")
+                if eid in self.els:
+                    eid = f"{ek}:{did}@{d['file']}"
+                self.el(eid, ek, d.get("note") or did, None, None, self.file_parent(d["file"]), d["file"],
+                        {"path": d["file"], "line": d["line"]})
+                self.id_lookup[(did, d["file"])] = eid
+                self.by_ref.setdefault(did, eid)
+        # decisions the stage parsers already understand (answers, status): enrich, or add when no rule defines them
+        wait = self.wait
+        for sid in self.b.order:
+            e = self.so[sid]
+            for dec in e["decisions"]:
+                did, f = dec["id"], dec["file"]
+                key = (did, f)
+                eid = self.id_lookup.get(key)
+                if dec.get("answered"):
+                    state = "done"
+                else:
+                    state = "later" if e["status"] == "pending" else "waiting"
+                facts = [{"label": "Status", "value": str(dec["status"])}] if dec.get("status") else []
+                if dec.get("answer"):
+                    facts.append({"label": "Answer", "value": str(dec["answer"])[:200]})
+                if dec.get("impact"):
+                    facts.append({"label": "Impact", "value": str(dec["impact"])})
+                if not eid:
+                    eid = "decision:" + re.sub(r"\s+", "-", did).upper()
+                    if eid in self.els:
+                        eid += "@" + f
+                    self.el(eid, "decision", dec.get("title") or did, path=f,
+                            defined_at={"path": f, "line": self.locate(f, did)})
+                    self.id_lookup[key] = eid
+                    self.by_ref.setdefault(did, eid)
+                x = self.els[eid]
+                x["label"] = dec.get("title") or x["label"]
+                x["state"], x["parent"], x["facts"] = state, "stage:" + sid, facts
+                if (state == "waiting" and e["status"] == "blocked" and wait and sid == self.cur["stage"]
+                        and (dec.get("kind") in ("question", "choice") or dec.get("impact") == "high")):
+                    self.alert_put(eid, 2 + wait[0], wait[0], "Waiting for your answer")
+
+    def file_parent(self, path: str) -> str | None:
+        r = self.reg.get(path)
+        return ("stage:" + r["stage"]) if r and r.get("stage") else None
+
+    # ---- runs ----
+    def make_runs(self):
+        for r in self.runs:
+            state = {"running": "current", "done": "done"}.get(r["status"])
+            label = r["agent_title"] + (f" ({r['slice']})" if r.get("slice") else "")
+            facts = [{"label": "Outcome", "value": r["outcome"]}] if r.get("outcome") else []
+            if r["status"] == "unknown":
+                facts.append({"label": "Note", "value": "no finish recorded"})
+            self.el("run:" + r["id"], "run", label, state, None, ("stage:" + r["stage"]) if r.get("stage") else None,
+                    time=_time(r["start"], r["end"]), facts=facts)
+
+    # ---- files ----
+    def collect_files(self):
+        def note(path, **kw):
+            if not path or path.endswith("/"):
+                return
+            d = self.reg.setdefault(path, {})
+            for k, v in kw.items():
+                if v and not d.get(k):
+                    d[k] = v
+        for sid in self.b.order:
+            for f in self.so[sid]["files"]:
+                note(f["path"], title=f.get("title"), group=f.get("group"), slice=f.get("slice"), stage=sid)
+                if f.get("group") not in (None, "More files"):
+                    w = self.reg[f["path"]].setdefault("writers", [])
+                    if sid not in w:
+                        w.append(sid)
+        for f in self.other:
+            note(f["path"], title=f.get("title"), group=f.get("group"))
+        cf = (self.conn.get("connections") or {}).get("files") or {}
+        for path, m in cf.items():
+            note(path, title=m.get("title"), lang=m.get("lang"))
+        for src, lst in (self.conn.get("references") or {}).items():
+            note(src)
+            for r in lst:
+                note(r.get("to_file"))
+        for r in self.runs:
+            for path in r.get("files_changed") or []:
+                if (self.root / path).is_file():
+                    note(path)
+        for path in self.reg:
+            self.reg[path]["exists"] = (self.root / path).is_file()
+
+    def make_files(self):
+        for path in sorted(self.reg):
+            r = self.reg[path]
+            first = last = None
+            if r["exists"]:
+                a, b = self.p.times(self.root / path)
+                first, last = iso(a), iso(b)
+            facts = []
+            if r.get("lang"):
+                facts.append({"label": "Language", "value": r["lang"]})
+            if r.get("group") and r["group"] != "More files":
+                facts.append({"label": "Produced as", "value": r["group"]})
+            if r.get("slice"):
+                facts.append({"label": "Piece", "value": r["slice"]})
+            if not r["exists"]:
+                facts.append({"label": "Note", "value": "listed, but not in this checkout"})
+            self.el("file:" + path, "file", r.get("title") or path.rsplit("/", 1)[-1], None, None, self.file_parent(path), path,
+                    time=_time(first, last, duration=False), facts=facts)
+
+    # ---- relations ----
+    def make_relations(self):
+        b, prof = self.b, self.prof
+        # flow: phase order, step order, piece order  (structure, no evidence)
+        for x, y in zip(self.cat["phases"], self.cat["phases"][1:]):
+            self.rel("phase:" + x["id"], "phase:" + y["id"], "flow")
+        for x, y in zip(b.order, b.order[1:]):
+            self.rel("stage:" + x, "stage:" + y, "flow")
+        for x, y in zip(self.slices, self.slices[1:]):
+            self.rel("piece:" + x["id"], "piece:" + y["id"], "flow")
+        # contains: phase -> its steps, phase -> its pieces
+        for sid in b.order:
+            self.rel("phase:" + b.by_id[sid]["phase"], "stage:" + sid, "contains")
+        if self.build_stage:
+            for s in self.slices:
+                self.rel("phase:" + b.by_id[self.build_stage]["phase"], "piece:" + s["id"], "contains")
+        # loop: the ways back, as stages.json declares them
+        for sid in b.order:
+            for rt in b.by_id[sid].get("returns", []):
+                if rt["to"] in b.by_id:
+                    ev = prof.find(sid, r'"to"\s*:\s*"' + re.escape(rt["to"]) + '"', "returns")
+                    ev["via"] = rt.get("when") or ""
+                    self.rel("stage:" + sid, "stage:" + rt["to"], "loop", ev)
+
+        def pat(g):
+            if "{feature}" in g:
+                if not self.feature:
+                    return None
+                g = g.replace("{feature}", self.feature)
+            return glob_rx(g.replace("{slice}", "S*"))
+        # writes: step -> the files its declared output globs matched
+        for sid in b.order:
+            outs = [(o["glob"], o.get("label") or "", pat(o["glob"])) for o in b.by_id[sid].get("outputs", []) if isinstance(o, dict)]
+            for path in sorted(self.reg):
+                if sid not in self.reg[path].get("writers", []):
+                    continue
+                for g, label, rx in outs:
+                    if rx and rx.match(path):
+                        ev = prof.find(sid, r'"glob"\s*:\s*"' + re.escape(g) + '"')
+                        ev["via"] = label
+                        self.rel("stage:" + sid, "file:" + path, "writes", ev)
+        # reads: step -> the files its `uses` globs / `reads` folders resolve to
+        for sid in b.order:
+            st = b.by_id[sid]
+            for g in st.get("uses", []):
+                rx = pat(g)
+                if not rx:
+                    continue
+                for path in sorted(self.reg):
+                    if rx.match(path) and self.reg[path]["exists"]:
+                        ev = prof.find(sid, r'"' + re.escape(g) + '"', "uses", True)
+                        ev["via"] = g
+                        self.rel("stage:" + sid, "file:" + path, "reads", ev)
+            for d in st.get("reads", []):
+                for path in sorted(self.reg):
+                    if path.startswith(d) and self.reg[path]["exists"]:
+                        ev = prof.find(sid, r'"' + re.escape(d) + '"', "reads", True)
+                        ev["via"] = d
+                        self.rel("stage:" + sid, "file:" + path, "reads", ev)
+        # every reference connections.json found (typed, with its line) -> a relation from the citing file
+        srcs: dict[str, list] = {}
+        for src, lst in sorted((self.conn.get("references") or {}).items()):
+            frm = "file:" + src
+            for r in lst:
+                if r.get("to_url"):
+                    to = "source:" + r["to_url"]
+                    srcs.setdefault(r["to_url"], []).append(r)
+                else:
+                    to = self.id_lookup.get((r["via"], r["to_file"])) or "file:" + r["to_file"]
+                if to == frm or frm not in self.els:
+                    continue
+                self.rel(frm, to, r["type"], {"path": src, "line": r["line"], "snippet": r["snippet"], "via": r["via"]})
+        for url in sorted(srcs):
+            texts = sorted({r["text"] for r in srcs[url] if r.get("text")})
+            host = srcs[url][0].get("via") or url
+            self.el("source:" + url, "source", texts[0] if texts else host, facts=[{"label": "Host", "value": host}])
+
+    def finish_phases(self):
+        b = self.b
+        for ph in self.cat["phases"]:
+            kids = [s["id"] for s in b.stages if s["phase"] == ph["id"]]
+            states = [self.st_state[k] for k in kids]
+            ndone = sum(1 for s in states if s in ("done", "skipped"))
+            prog = None
+            if not states:
+                state = "later"
+            elif ndone == len(states):
+                state = "done"
+            elif "waiting" in states:
+                state = "waiting"
+            elif "current" in states:
+                state = "current"
+            elif ndone or "partial" in states:
+                state, prog = "partial", ndone / len(states)
+            elif "next" in states:
+                state = "next"
+            else:
+                state = "later"
+            ts = [self.els["stage:" + k]["time"] for k in kids if self.els["stage:" + k]["time"]]
+            starts = [t["started"] for t in ts if t["started"]]
+            ends = [t["finished"] for t in ts if t["finished"]]
+            started = min(starts) if starts else None
+            finished = max(ends) if ends and state == "done" else None
+            e = self.els["phase:" + ph["id"]]
+            e.update({"state": state, "progress": round(prog, 2) if prog is not None else None,
+                      "time": _time(started, finished)})
+            e["facts"].append({"label": "Steps done", "value": f"{ndone} of {len(states)}"})
+            worst = max((self.alert[("stage:" + k)] for k in kids if ("stage:" + k) in self.alert), default=None,
+                        key=lambda a: (a[1], a[0]))
+            if worst:
+                self.alert_put("phase:" + ph["id"], worst[0], worst[1], worst[2])
+
+
+MODEL_REQUIRED = ("id", "kind", "label", "state", "progress", "attention", "parent", "path", "abs", "defined_at", "time", "facts")
+
+
+def validate_model(model: dict, relation_types=()) -> list[str]:
+    """MODEL.md §2.5: unique ids, relation endpoints exist, enums valid, evidence present where required."""
+    errs: list[str] = []
+    if not isinstance(model, dict):
+        return ["model: not an object"]
+    if model.get("version") != MODEL_VERSION:
+        errs.append(f"model.version must be {MODEL_VERSION}")
+    if not isinstance(model.get("profile"), str) or not model.get("profile"):
+        errs.append("model.profile must be a non-empty string")
+    els, rels = model.get("elements"), model.get("relations")
+    if not isinstance(els, list) or not isinstance(rels, list):
+        return errs + ["model.elements and model.relations must be lists"]
+    ids: dict[str, dict] = {}
+    for e in els:
+        eid = e.get("id")
+        if not isinstance(eid, str) or ":" not in eid:
+            errs.append(f"element id {eid!r} must look like <kind>:<key>")
+            continue
+        if eid in ids:
+            errs.append(f"duplicate element id {eid}")
+        ids[eid] = e
+    if [e.get("id") for e in els] != sorted(e.get("id") for e in els if isinstance(e.get("id"), str)):
+        errs.append("elements are not sorted by id")
+    for eid, e in ids.items():
+        miss = [k for k in MODEL_REQUIRED if k not in e]
+        if miss:
+            errs.append(f"{eid}: missing field(s) {', '.join(miss)}")
+            continue
+        if not isinstance(e["kind"], str) or not eid.startswith(e["kind"] + ":"):
+            errs.append(f"{eid}: id does not start with its kind {e['kind']!r}")
+        if not isinstance(e["label"], str) or not e["label"]:
+            errs.append(f"{eid}: label must be a non-empty string")
+        if e["state"] is not None and e["state"] not in MODEL_STATES:
+            errs.append(f"{eid}: state {e['state']!r} is not in the lifecycle vocabulary")
+        pr = e["progress"]
+        if pr is not None and not (isinstance(pr, (int, float)) and 0 <= pr <= 1):
+            errs.append(f"{eid}: progress {pr!r} must be 0..1 or null")
+        if e["state"] == "partial" and pr is None:
+            errs.append(f"{eid}: a partial element needs progress")
+        a = e["attention"]
+        if a is not None and not (isinstance(a, dict) and isinstance(a.get("level"), (int, float)) and 0 <= a["level"] <= 1
+                                  and isinstance(a.get("reason"), str) and a["reason"]):
+            errs.append(f"{eid}: attention must be null or {{level 0..1, reason}}")
+        if e["parent"] is not None and e["parent"] not in ids:
+            errs.append(f"{eid}: parent {e['parent']} is no element")
+        for k in ("path", "abs"):
+            if e[k] is not None and not isinstance(e[k], str):
+                errs.append(f"{eid}: {k} must be a string or null")
+        d = e["defined_at"]
+        if d is not None and not (isinstance(d, dict) and isinstance(d.get("path"), str) and isinstance(d.get("line"), int)):
+            errs.append(f"{eid}: defined_at must be null or {{path, line}}")
+        t = e["time"]
+        if t is not None and not (isinstance(t, dict) and set(t) == {"started", "finished", "duration_s"}):
+            errs.append(f"{eid}: time must be null or {{started, finished, duration_s}}")
+        if not isinstance(e["facts"], list) or not all(isinstance(f, dict) and set(f) == {"label", "value"} and
+                                                      isinstance(f["label"], str) and isinstance(f["value"], str) for f in e["facts"]):
+            errs.append(f"{eid}: facts must be a list of {{label, value}} strings")
+        if e["kind"] == "file" and (not e["path"] or eid != "file:" + e["path"]):
+            errs.append(f"{eid}: a file element's id must be file:<its path>")
+    allowed = set(MODEL_BUILTIN_RELATIONS) | set(relation_types)
+    seen = set()
+    last = None
+    for r in rels:
+        key = (r.get("from"), r.get("to"), r.get("type"))
+        where = "relation %s -> %s [%s]" % key
+        if last is not None and key < last:
+            errs.append("relations are not sorted by (from, to, type)")
+        last = key
+        if key in seen:
+            errs.append(f"duplicate {where}")
+        seen.add(key)
+        if r.get("from") not in ids or r.get("to") not in ids:
+            errs.append(f"{where}: endpoint is no element")
+        if r.get("from") == r.get("to"):
+            errs.append(f"{where}: a relation to itself")
+        if r.get("type") not in allowed:
+            errs.append(f"{where}: unknown relation type")
+        ev = r.get("evidence")
+        if not isinstance(ev, list):
+            errs.append(f"{where}: evidence must be a list")
+            continue
+        if r.get("type") not in MODEL_NO_EVIDENCE and not ev:
+            errs.append(f"{where}: no evidence (no evidence, no relation)")
+        for x in ev:
+            if not (isinstance(x, dict) and isinstance(x.get("path"), str) and x["path"] and isinstance(x.get("line"), int)
+                    and x["line"] >= 1 and isinstance(x.get("snippet"), str) and isinstance(x.get("via"), str)):
+                errs.append(f"{where}: evidence item needs path, line (>=1), snippet, via")
+                break
+        if r.get("weight") != len(ev):
+            errs.append(f"{where}: weight {r.get('weight')} != number of evidence items {len(ev)}")
+        if r.get("type") == "contains" and not (str(r.get("from")).startswith("phase:") and str(r.get("to")).startswith(("stage:", "piece:"))):
+            errs.append(f"{where}: contains must run phase -> stage/piece")
+    idx = model.get("index") or {}
+    for path, eid in (idx.get("by_path") or {}).items():
+        if eid not in ids or ids[eid].get("path") != path:
+            errs.append(f"index.by_path[{path}] -> {eid} does not match an element with that path")
+    for ref, eid in (idx.get("by_ref") or {}).items():
+        if eid not in ids:
+            errs.append(f"index.by_ref[{ref}] -> {eid} is no element")
+    return errs
+
+
+def check_model(root: Path, label: str, now: float) -> tuple[list[str], str]:
+    """Build the model of `root` twice (same clock), validate it, require identical JSON. (problems, summary line)."""
+    try:
+        cfg = load_connections() or {}
+        types = [t["id"] for t in cfg.get("types", []) if isinstance(t, dict) and t.get("id")]
+    except ValueError:
+        types = []
+    models = []
+    for _ in range(2):
+        data = Builder(root, root / ".none", load_catalogue(), now, demo_times(root)).build()
+        models.append(data.get("model"))
+    if not models[0] or models[0].get("error"):
+        return [f"model ({label}): not emitted ({(models[0] or {}).get('error')})"], ""
+    errs = [f"model ({label}): {e}" for e in validate_model(models[0], types)]
+    if json.dumps(models[0], ensure_ascii=False) != json.dumps(models[1], ensure_ascii=False):
+        errs.append(f"model ({label}): not deterministic (two builds with the same input differ)")
+    by_kind: dict[str, int] = {}
+    for e in models[0]["elements"]:
+        by_kind[e["kind"]] = by_kind.get(e["kind"], 0) + 1
+    by_type: dict[str, int] = {}
+    for r in models[0]["relations"]:
+        by_type[r["type"]] = by_type.get(r["type"], 0) + 1
+    fmt = lambda d: ", ".join(f"{k} {v}" for k, v in sorted(d.items())) or "none"
+    return errs, (f"model ({label}): {len(models[0]['elements'])} elements ({fmt(by_kind)}); "
+                  f"{len(models[0]['relations'])} relations ({fmt(by_type)})")
+
+
 # ───────────────────────────── write / check ─────────────────────────────
 
 def write_atomic(path: Path, data: dict):
@@ -1738,6 +2417,19 @@ def check(pipeline_root: Path) -> int:
                         n = sum(1 for _ in root_glob(demo, d["glob"]))
                         if not n:
                             warns.append(f"connections.json: {t['id']} / {r.get('name', 'ids')}: defined_in {d['glob']!r} matches no file in the demo")
+    # the model (MODEL.md): the bundled demo and this repo itself, each built twice with one clock
+    for rootp, lab in [(HERE / "demo", "demo"), (pipeline_root, "repo")]:
+        if lab == "repo" and rootp.resolve() == (HERE / "demo").resolve():
+            continue
+        if not rootp.is_dir():
+            continue
+        try:
+            errs, summary = check_model(rootp, lab, demo_clock(rootp) or time.time())
+        except Exception as e:
+            errs, summary = [f"model ({lab}): build failed: {type(e).__name__}: {e}"], ""
+        problems += errs
+        if summary:
+            print(summary)
     for w in warns:
         print(f"WARN {w}")
     for pr in problems:
