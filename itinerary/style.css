@@ -852,17 +852,24 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .elabel { font-size: 10px; transform: scale(var(--ps, 1)); font-weight: 500; letter-spacing: .03em; fill: var(--g-muted); paint-order: stroke; stroke: var(--g-bg); stroke-width: 3px; stroke-linejoin: round; }
 .ge.is-hover .elabel { opacity: 0; }
 
-/* hover / focus: the node's neighbourhood stays, the rest steps back */
-.gs > * { transition: opacity .2s ease; }
-.g-svg.is-hl .gs:not(.on) > :not(.sl) { opacity: .3; }
-.g-svg.is-hl .gs:not(.on) .slabel { fill: #c4c7cc; font-weight: 500; }
+/* hover / focus: what is affected stays at full strength (the pointed node, the related ones with their rings and
+   bold names, the relation lines, the re-inked stretches); everything else recedes far — the line and other
+   lines to a faint trace, other circles very faint with their halos and motion switched off, other names faintly
+   readable, other files gone, phase names faint. One class on the map (is-hl) drives it: opacity on groups only,
+   a 150 ms fade (none with reduced motion). */
+.gs > *, .ge:not(.e-sat), .g-regions { transition: opacity .15s ease, visibility 0s; }
+.g-svg.is-hl .gs:not(.on) > :not(.sl) { opacity: .15; }
+.g-svg.is-hl .gs:not(.on) > .sl { opacity: .22; }
+.g-svg.is-hl:not(.is-cellmode) .gs:not(.on) > :is(.hk-ink, .hk-now, .hk-wait, .trem) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s; }
+.g-svg.is-hl .gs:not(.on) :is(.spin, .rip, .halo) { animation-play-state: paused; }
+.g-svg.is-hl .gs:not(.on) .slabel { font-weight: 500; }
 .g-svg.is-hl .gs.rel:not(.v-waiting) .slabel { fill: var(--g-ink); }
 .g-svg.is-hl .gs.rel .slabel { font-weight: 600; }
 .g-svg.is-hl .gs.rel-src .slabel { fill: var(--g-ink); font-weight: 700; }
 .g-svg.is-hl .gs.rel-src.v-waiting .slabel { fill: var(--wait); }
 .g-svg.is-hl .ga.rel-src .alabel { fill: var(--g-ink); font-weight: 600; }
-.g-svg.is-hl .ge:not(.on) { opacity: .4; }
-.g-svg.is-hl .g-regions { opacity: .55; transition: opacity .2s ease; }
+.g-svg.is-hl .ge:not(.on) { opacity: .13; }
+.g-svg.is-hl .g-regions { opacity: .25; }
 .g-svg.is-hl .ge.on path { stroke: var(--g-line-2); }
 .g-svg.is-hl .ge.on .elabel { opacity: 1; }
 .g-svg.is-hl .e-stroke.on path { stroke: #cfd2d7; }
@@ -871,7 +878,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-svg.is-hl .e-seg.on path { opacity: 1; stroke: var(--g-ink); }
 .g-svg.is-cellmode .g-rails { display: none; }
 .g-svg.is-hl .ga:not(.on) { opacity: 0; }
-.lod-1.is-hl .ga:not(.on) { opacity: .25; }
+.lod-1.is-hl .ga:not(.on) { opacity: .1; }
 
 /* tooltip, file popover, legend, zoom buttons */
 .g-tip, .g-pop { position: absolute; left: 0; top: 0; z-index: 3; display: flex; flex-direction: column; gap: 2px; max-width: min(300px, calc(100% - 16px));
@@ -912,7 +919,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-pop .act { padding: 4px 7px; font-size: 12.5px; }
 .g-pop .act .ic { width: 15px; height: 15px; }
 .g-pop .act-label { display: inline; }
-.g-legend { position: absolute; left: 10px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 4px 10px; max-width: calc(100% - 276px);
+.g-legend { position: absolute; left: 10px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 4px 10px; max-width: calc(100% - 156px);
   padding: 1px 4px 1px 8px; border-radius: 12px; background: rgba(255, 255, 255, .88); font-size: 11.5px; line-height: 22px; color: var(--g-muted); pointer-events: none; }
 .g-legend .lg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-width: 0; }
 @media (max-width: 860px) { .g-legend { font-size: 11px; gap: 4px 6px; } .g-legend .lg-row { gap: 0 6px; } .g-legend .lg-row svg { width: 18px; height: 18px; } }
@@ -958,11 +965,10 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .g-ctrl button:focus-visible { outline-offset: -1px; border-radius: var(--r-full); }
 .g-ctrl svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
 .g-ctrl .g-fit { padding: 0 10px; }
-/* Organic | Linear: a small segmented control in the same bar, a hairline apart from the zoom buttons */
-.g-lay { display: inline-flex; gap: 1px; }
-.g-ctrl .g-lay button { padding: 0 9px; font-size: 12px; font-weight: 550; color: var(--g-muted); }
-.g-ctrl .g-lay button[aria-pressed="true"] { background: var(--g-ink); color: var(--g-bg); }
-.g-sep { width: 1px; height: 16px; margin: 0 4px; background: #e6e8eb; }
+/* Organic | Linear: a small segmented control at the right of the status line (graph mode) */
+.hero-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.hero-foot .status { margin-right: auto; }
+.ltoggle .vt { padding: 0 10px; font-size: 12px; line-height: 20px; }
 /* switching the layout: a short cross-fade */
 .g-vp { transition: opacity .17s ease; }
 .g-svg.is-swapping .g-vp { opacity: 0; }

@@ -188,7 +188,20 @@
   }
   // the linear layout's measures (world px): stub reach from a step's centre, lane pitch, port spacing, the clearance
   // kept from the flow line, the first lane below a row, the reserve for a step's fan of up-ports, corner radii
-  const LIN = { stub: 40, lane: 16, sp: 16, clr: 28, lane0: 54, fan: 66, rad: 18, crad: 11, minGap: 150, phGap: 34 };
+  const LIN = { rad: 18, minGap: 150, phGap: 34 };
+  /* … sized for the scale the map is fitted at (kd), so that on screen the stubs reach ≥ 15 px, lanes and ports are ≥ 7
+   * px apart and every lane keeps ≥ 13 px from the flow line (never less than the world minimums when zoomed in) */
+  function linScale(kd) {
+    const k = Math.max(0.25, Math.min(0.8, kd || 0.45));
+    LIN.kd = k;
+    LIN.stub = Math.max(40, 15.5 / k);
+    LIN.lane = Math.max(16, 7.4 / k);
+    LIN.sp = Math.max(16, 7.6 / k);
+    LIN.clr = Math.max(28, 13.6 / k);
+    LIN.lane0 = Math.max(LIN.stub + 12, LIN.clr + 4);
+    LIN.crad = Math.max(11, 7 / k);
+  }
+  linScale(0.45);
   const portUp = (n, j) => Math.round(n.R * 0.45) - j * LIN.sp;   // a step's relation ports: up ones fan left from its top
   const portDn = (n, j) => -12 - j * LIN.sp;                     // … down ones left of its file tree's stem
 
@@ -443,8 +456,9 @@
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
   // ───────── model + layout ─────────
-  function buildGraph(d, layout, need) {
+  function buildGraph(d, layout, need, kd) {
     const { CAT } = d;
+    if (layout === 'linear') linScale(kd);
     const feature = d.feature || '[feature]';
     const sub = (g) => g.replace(/\{feature\}/g, feature);
     const nodes = [], edges = [], regions = [];
@@ -695,6 +709,7 @@
       const capW = (t) => measure(t.toUpperCase(), PF) + t.length * 1.6;
       const info = seq.map((q, i) => {
         const a = q.a;
+        a.lines = wrap(a.s.title, 86, SF, 3);
         a.items.forEach((it) => { it.lab = shorten(it.label || baseName(it.path), ALW - (it.depth || 0) * 13, AF); it.lw = measure(it.lab, AF); });
         const lo = Math.max(a.R + 6, ringR(a) + 7);
         const lw = Math.max(...a.lines.map((l) => measure(l, SF)), 20), lh = a.lines.length * LH + 2;
@@ -712,7 +727,10 @@
         }
         const treeW = a.items.length ? Math.max(...a.items.map((it) => 13 + (it.depth || 0) * 13 + 8 + it.lw)) : 0;
         const ty0 = Math.max(a.R + 13, ringR(a) + 10);
-        return { q, a, lo, lw, lh, ph, first, treeW, ty0, treeD: a.items.length ? ty0 + (a.items.length - 1) * AP + 8 : 0, labR: lo + lw * LS * 1.1 };
+        const id = 's:' + a.s.id, nUp = nd.up ? (nd.up[id] || 0) + (a.s.per_slice ? 1 : 0) : 4, nDn = nd.dn ? nd.dn[id] || 0 : 2;
+        // how far its ports reach left of its centre, above and below
+        const fanUp = nUp ? Math.max(0, (nUp - 1) * LIN.sp - Math.round(a.R * 0.45)) + 10 : 0, fanDn = nDn ? 12 + (nDn - 1) * LIN.sp + 8 : 0;
+        return { q, a, lo, lw, lh, ph, first, treeW, ty0, fanUp, fanDn, treeD: a.items.length ? ty0 + (a.items.length - 1) * AP + 8 : 0, labR: lo + lw * LS * 1.06 };
       });
       // x: each gap leaves room for the name (at its largest, semibold when lit) and the next step's fan of up-ports;
       // a little more between phases
@@ -724,8 +742,8 @@
         let x = 0;
         ix.forEach((i, k) => {
           if (k) {
-            const p = info[ix[k - 1]], solo = p.ph && info[i].first ? p.lo + p.ph.w * PSM : 0;
-            x += Math.max(LIN.minGap, p.labR + 12 + LIN.fan, solo + 16 + LIN.fan) + (info[i].first ? LIN.phGap : 0);
+            const p = info[ix[k - 1]], c = info[i], solo = p.ph ? p.lo + p.ph.w * PSM : 0;
+            x += Math.max(LIN.minGap, p.labR + 12 + c.fanUp, solo + 16 + c.fanUp, p.treeW + 10 + c.fanDn) + (c.first ? LIN.phGap : 0);
           }
           info[i].x = x;
         });
@@ -751,12 +769,13 @@
       });
       // x of the returns: out past the row's last name and file tree (and clear of the next row's port fans), back in
       // left of every row's first fan
-      const X0 = -(LIN.fan + 4 + LIN.clr);
+      const fanOf = (i) => Math.max(info[i].fanUp, info[i].fanDn, 12);
+      const X0 = -(Math.max(...rows.map((rw) => fanOf(rw.ix[0]))) + 4 + LIN.clr);
       rows.forEach((rw, r) => {
         const li = info[rw.ix[rw.ix.length - 1]];
         let X1 = li.x + Math.max(li.labR + 14, li.treeW + 14, 60);
         const nx = rows[r + 1];
-        if (nx) for (let k = 0; k < 4; k++) nx.ix.forEach((i) => { const qx = info[i].x; if (X1 > qx - LIN.fan - 4 - LIN.clr && X1 < qx + 12 + LIN.clr) X1 = qx + 12 + LIN.clr; });
+        if (nx) for (let k = 0; k < 4; k++) nx.ix.forEach((i) => { const qx = info[i].x; if (X1 > qx - fanOf(i) - 4 - LIN.clr && X1 < qx + 12 + LIN.clr) X1 = qx + 12 + LIN.clr; });
         rw.X1 = X1; rw.X0 = X0;
       });
       const pts = [[-40, rows[0].y]];
@@ -819,9 +838,9 @@
       }
       // the margins' corridors (relations that cross a whole row may run round its end) and the iteration loop
       const rl = rows[rows.length - 1];
-      const colL = (j) => X0 - 30 - j * LP;
+      const colL = (j) => X0 - LIN.clr - 2 - j * LP;
       let xr = Math.max(...rows.map((rw) => rw.X1), ...hard.map((b) => b.x1));
-      const colR = (j) => xr + 30 + j * LP;
+      const colR = (j) => xr + LIN.clr + 2 + j * LP;
       const Xit = nd.L ? colL(nd.L - 1) - LIN.clr : X0 - LIN.clr;
       const yit = rl.low, itText = '↺ then the next change';
       const ilx = Xit + 26, ibox = { x0: ilx, y0: yit + 4, x1: ilx + noteW(itText) * PSM, y1: yit + 4 + 12 * PSM };
@@ -831,7 +850,7 @@
         label: itText, lx: ilx, ly: yit + 13, anchor: 'start', ox: ilx, oy: yit + 4, always: true });
       // where a relation may cross a row (between its names and fans), per row: the blocked spans
       rows.forEach((rw) => {
-        rw.blocked = rw.ix.map((i) => [stages[i].x - LIN.fan - 8, stages[i].x + 16]);
+        rw.blocked = rw.ix.map((i) => [stages[i].x - fanOf(i) - 8, stages[i].x + 16]);
         hard.forEach((b) => { if (b.y1 > rw.y - rw.aze - 14 && b.y0 < rw.y + 12) rw.blocked.push([b.x0 - 10, b.x1 + 10]); });
       });
       const viaMemo = new Map();
@@ -840,7 +859,7 @@
         if (viaMemo.has(key)) return viaMemo.get(key);
         const bl = [];
         for (let r = ra; r <= rb; r++) bl.push(...rows[r].blocked);
-        for (let r = ra; r < rb; r++) bl.push([rows[r].X1 - 34, rows[r].X1 + 34]);
+        for (let r = ra; r < rb; r++) bl.push([rows[r].X1 - LIN.clr - 4, rows[r].X1 + LIN.clr + 4]);
         const out = [];
         const xmax = Math.min(...rows.slice(ra + 1, rb).map((rw) => rw.X1)) - 34;
         let start = null;
@@ -869,7 +888,7 @@
       grow(fit);
       const extent = { x: ext.x0 - M, y: ext.y0 - M, w: ext.x1 - ext.x0 + 2 * M, h: ext.y1 - ext.y0 + 2 * M };
       const adj = relate(stages);
-      return { layout: 'linear', nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs: hard, tlabs: [], strokePts: K.samples(6), trailEnd: sEnd,
+      return { layout: 'linear', kd: LIN.kd, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs: hard, tlabs: [], strokePts: K.samples(6), trailEnd: sEnd,
         centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 }, routes: new Map(),
         lin: { rows, need: nd, zones: (z) => (z === 't' ? zt : laneN(z)), laneY, colL, colR, vias } };
     }
@@ -1285,7 +1304,14 @@
         for (let i = 0; i < n; i++) {
           const s = list[i], l = perm[i];
           c += (s.eA === 'T' ? l + 1 : n - l) + (s.eB === 'T' ? l + 1 : n - l);
-          for (let j = 0; j < n; j++) if (j !== i) c += 1000 * crossV(s, list[j], l, perm[j]);
+          for (let j = 0; j < n; j++) if (j !== i) {
+            const t = list[j], lt = perm[j];
+            c += 1000 * crossV(s, t, l, lt);
+            // a drop from the upper row and a rise from the lower one in the same column must not overlap
+            [[s.A.x, s.eA], [s.B.x, s.eB]].forEach(([x, e]) => [[t.A.x, t.eA], [t.B.x, t.eB]].forEach(([x2, e2]) => {
+              if (e === 'T' && e2 === 'B' && Math.abs(x - x2) < LIN.lane && lt <= l) c += 50000;
+            }));
+          }
         }
         return c;
       };
@@ -1350,17 +1376,28 @@
   }
   // the lanes and margin columns a layout must reserve: the most any hover needs
   function linNeed(G) {
-    const nd = { L: 0, R: 0 };
+    const nd = { L: 0, R: 0, up: {}, dn: {} };
     G.nodes.forEach((n) => {
       if (n.kind !== 'stage' && !(n.readers && n.readers.length)) return;
       const r = routeLinear(G, n);
       Object.keys(r.need).forEach((z) => { nd[z] = Math.max(nd[z] || 0, r.need[z]); });
       nd.L = Math.max(nd.L, r.nL); nd.R = Math.max(nd.R, r.nR);
+      const c = {};
+      r.ends.forEach((e) => { const k = e.side + e.node.id; c[k] = (c[k] || 0) + 1; });
+      Object.keys(c).forEach((k) => { const t = k.slice(0, 2), id = k.slice(2); nd[t][id] = Math.max(nd[t][id] || 0, c[k]); });
     });
     G.lin.rows.forEach((rw, i) => { if (nd['g' + i] == null) nd['g' + i] = 0; });
     if (nd.t == null) nd.t = 0;
     G.routes = new Map();
     return nd;
+  }
+
+  // Organic | Linear: ?layout= in the URL wins, then the remembered choice, then organic
+  const LAY_KEY = 'itinerary.layout';
+  function layoutPref() {
+    const q = new URLSearchParams(location.search).get('layout');
+    if (q === 'linear' || q === 'organic') return q;
+    try { return localStorage.getItem(LAY_KEY) === 'linear' ? 'linear' : 'organic'; } catch (e) { return 'organic'; }
   }
 
   function create(host, api) {
@@ -1372,13 +1409,7 @@
     let inset = 0;             // px covered by the detail panel on the right
     let saved = null;          // the view before the panel opened
     let anim = null;
-    // Organic | Linear: ?layout= in the URL wins, then the remembered choice, then organic
-    const LAY_KEY = 'itinerary.layout';
-    let layout = (() => {
-      const q = new URLSearchParams(location.search).get('layout');
-      if (q === 'linear' || q === 'organic') return q;
-      try { return localStorage.getItem(LAY_KEY) === 'linear' ? 'linear' : 'organic'; } catch (e) { return 'organic'; }
-    })();
+    let layout = layoutPref();
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -1424,9 +1455,7 @@
           <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files and folders (zoom in, or point at a step)</span>
         </div>
       </div>
-      <div class="g-ctrl" role="group" aria-label="Map layout and zoom">
-        <div class="g-lay" role="group" aria-label="Layout"><button type="button" data-lay="organic" aria-pressed="${layout === 'organic'}" title="Organic: the hand-drawn line">Organic</button><button type="button" data-lay="linear" aria-pressed="${layout === 'linear'}" title="Linear: rows and right angles">Linear</button></div>
-        <span class="g-sep" aria-hidden="true"></span>
+      <div class="g-ctrl" role="group" aria-label="Zoom">
         <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
         <button type="button" data-z="in" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
         <button type="button" data-z="now" aria-label="Centre on where the project is now" title="Where the project is now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg></button>
@@ -1537,9 +1566,18 @@
     // ── render ──
     function render() {
       const data = api.data();
-      G = buildGraph(data, layout);
-      // linear: the gutters are made as tall as the most lanes any hover needs (routing depends only on the x layout)
-      if (layout === 'linear') G = buildGraph(data, layout, linNeed(G));
+      if (layout === 'linear') {
+        // the gutters are made as tall as the most lanes any hover needs (routing depends only on the x layout); the
+        // lanes are sized for the scale the map will be fitted at (two rounds: the fit depends a little on them)
+        let kd = G && G.layout === 'linear' ? G.kd : 0.45;
+        for (let it = 0; it < 3; it++) {
+          G = buildGraph(data, layout, null, kd);
+          G = buildGraph(data, layout, linNeed(G), kd);
+          const k = W && H ? fitK() : kd;
+          if (Math.abs(k - kd) / kd < 0.04) break;
+          kd = k;
+        }
+      } else G = buildGraph(data, layout);
       svg.dataset.layout = layout;
       relMemo = new Map(); strokeGrid = null; warmStep = null;
       gR.innerHTML = G.regions.map((r) => {
@@ -2265,9 +2303,12 @@
       if (l === 'linear') p.set('layout', 'linear'); else p.delete('layout');
       const q = p.toString().replace(/%2F/gi, '/');
       history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
-      host.querySelectorAll('[data-lay]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lay === l)));
-      const keep = cellPhase ? { phase: cellPhase } : cellId ? { id: cellId } : null;
+      document.querySelectorAll('[data-maplayout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.maplayout === l)));
       const swap = () => {
+        // what is open at the moment of the swap (a cell or phase card opened during the fade counts too)
+        const keep = cellPhase ? { phase: cellPhase } : cellId ? { id: cellId } : null;
+        if (anim) { cancelAnimationFrame(anim); anim = null; }
+        clearTimeout(cellTimer);
         if (cellId) closeCell({ instant: true, focus: false, restore: false });
         closePop(); hideTip();
         fitted = false; fitSnap = null; saved = null;
@@ -2281,8 +2322,6 @@
       else { svg.classList.add('is-swapping'); swapTimer = setTimeout(swap, 170); }
     }
     host.querySelector('.g-ctrl').addEventListener('click', (e) => {
-      const lb = e.target.closest('[data-lay]');
-      if (lb) { setLayout(lb.dataset.lay); return; }
       const b = e.target.closest('[data-z]');
       if (!b) return;
       if (cellId && (b.dataset.z === 'fit' || b.dataset.z === 'now')) closeCell({ restore: false, instant: true, focus: false });
@@ -2638,7 +2677,9 @@
     const ro = new ResizeObserver(() => {
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
-      if (W && H && G && (!fitted || untouched())) initialView();
+      // linear: a pane that fits the map at a clearly different scale gets its lanes resized
+      if (W && H && G && G.layout === 'linear' && Math.abs(Math.max(0.25, Math.min(0.8, fitK())) - G.kd) / G.kd > 0.08) render();
+      else if (W && H && G && (!fitted || untouched())) initialView();
       else if (W && H && G) {
         if (cellPhase) { cellGeo = phaseLayout(cellPhase); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(null); }
         else if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); }
@@ -2683,5 +2724,5 @@
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon };
+  window.ItineraryGraph = { create, stateIcon, layoutPref };
 })();

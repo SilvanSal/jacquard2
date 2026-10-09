@@ -842,6 +842,14 @@
     return `<div class="vtoggle" role="group" aria-label="View">${btn('list', 'List')}${btn('graph', 'Graph')}</div>`;
   }
 
+  // Organic | Linear (graph mode only): the map's layout — the hand-drawn line, or rows with right angles
+  function layoutToggle() {
+    if (!graphMode()) return '';
+    const cur = GRAPH ? GRAPH.layout : window.ItineraryGraph.layoutPref();
+    const btn = (m, label, title) => `<button type="button" class="vt" data-maplayout="${m}" aria-pressed="${cur === m}" title="${title}">${label}</button>`;
+    return `<div class="vtoggle ltoggle" role="group" aria-label="Map layout">${btn('organic', 'Organic', 'The hand-drawn line')}${btn('linear', 'Linear', 'Rows and right angles')}</div>`;
+  }
+
   function humanWait(w) {
     let t = String(w || '');
     t = t.replace(/\s*\(open:[^)]*\)/i, '');
@@ -865,11 +873,15 @@
       </div>`;
     if (STATE) html += progressBar('');
     const s = statusLine();
+    // graph mode: the status line shares its row with the map's Organic | Linear switch (graph.js keeps the choice)
+    const lay = layoutToggle();
+    if (lay) html += '<div class="hero-foot">';
     html += s.go
       ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
       : s.where
         ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}</p>`
         : `<p class="status">${esc(s.text)}</p>`;
+    if (lay) html += lay + '</div>';
     const c = STATE && STATE.current;
     if (c && c.note) html += `<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`;
     const unknown = allRuns().filter((r) => r.status === 'unknown');
@@ -1881,9 +1893,14 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-back],[data-look],[data-viewmode],#reader-body a[href]');
+    const t = ev.target.closest('[data-go],[data-file],[data-copy],[data-act],[data-back],[data-look],[data-viewmode],[data-maplayout],#reader-body a[href]');
     if (!t) return;
     if (t.dataset.viewmode) { setMode(t.dataset.viewmode); return; }
+    if (t.dataset.maplayout) {
+      if (GRAPH) GRAPH.setLayout(t.dataset.maplayout);
+      document.querySelectorAll('[data-maplayout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.maplayout === t.dataset.maplayout)));
+      return;
+    }
     if (t.dataset.look) {
       if (window.ItineraryTheme) window.ItineraryTheme.set(t.dataset.look);
       document.querySelectorAll('[data-look]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.look === t.dataset.look)));
