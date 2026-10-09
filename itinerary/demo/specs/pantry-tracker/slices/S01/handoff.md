@@ -9,8 +9,8 @@ Built to [the step spec](step-spec.md) with the pinned versions in [knowledge.md
 
 ## Names the next slice will type
 
-- Modules: `pantry/app.py`, `pantry/store.py`
-- Functions: `store.add_item(name, qty, best_before)`, `store.list_items()`
+- Modules: `src/pantry/models.py`, `src/pantry/store.py`
+- Functions: `store.add_item(db, item)`, `store.list_items()`
 
 ## Gotchas the next slice should know
 

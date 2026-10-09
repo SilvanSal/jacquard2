@@ -233,7 +233,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def guess_type(self, path):
         t = super().guess_type(path)
-        if str(path).endswith((".md", ".jsonl", ".txt", ".yaml", ".yml")):
+        # documents and source code are shown as text (a .py / .ts would otherwise download or be run as a script)
+        if str(path).endswith((".md", ".jsonl", ".txt", ".yaml", ".yml", ".py", ".ts", ".tsx", ".jsx", ".go", ".rs",
+                               ".java", ".kt", ".rb", ".cs", ".swift", ".sh", ".toml")):
             return "text/plain; charset=utf-8"
         if str(path).endswith((".woff", ".woff2")):   # the page's self-hosted face (fonts/)
             return "font/woff2" if str(path).endswith(".woff2") else "font/woff"

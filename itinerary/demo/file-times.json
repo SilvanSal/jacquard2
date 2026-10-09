@@ -31,5 +31,9 @@
   "specs/pantry-tracker/slices/S01/handoff.md": "2026-10-05T16:04:00Z",
   "specs/pantry-tracker/session-log.md": "2026-10-05T16:04:00Z",
   "specs/pantry-tracker/slices/S02/*": "2026-10-06T10:05:00Z",
+  "src/pantry/expiry.py": "2026-10-06T10:20:00Z",
+  "tests/test_expiry.py": "2026-10-06T10:14:00Z",
+  "src/*": "2026-10-05T15:30:00Z",
+  "tests/*": "2026-10-05T15:20:00Z",
   "*": "2026-10-01T09:00:00Z"
 }

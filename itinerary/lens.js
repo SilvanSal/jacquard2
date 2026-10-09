@@ -24,6 +24,22 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const baseName = (p) => String(p).split('/').pop();
   const cleanTitle = (t) => String(t || '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+  const hostOf = (u) => String(u).replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#]/)[0];
+  const GROUP_OVER = 3;                  // more than this many sources from one domain fold into one card
+  // a web source's name: "domain · page title" (the markdown link text) or "domain · /the/path" (shortened)
+  function urlName(url, text) {
+    const host = hostOf(url);
+    if (text) return `${host} · ${text}`;
+    let path = String(url).replace(/^https?:\/\/[^/?#]+/i, '').replace(/\/$/, '');
+    try { path = decodeURI(path); } catch (e) { /* as written */ }
+    if (!path) return host;
+    return `${host} · ${path.length > 36 ? '…' + path.slice(-35) : path}`;
+  }
+  const shortUrl = (url) => { const p = String(url).replace(/^https?:\/\/[^/?#]+/i, '').replace(/\/$/, ''); return p ? (p.length > 30 ? '…' + p.slice(-29) : p) : hostOf(url); };
+  const GLYPH = {
+    code: '<svg class="lz-gl" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.6 4.2 2.2 8l3.4 3.8M10.4 4.2 13.8 8l-3.4 3.8"/></svg>',
+    web: '<svg class="lz-gl" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c-2.4 2.3-2.4 9.7 0 12M8 2c2.4 2.3 2.4 9.7 0 12"/></svg>',
+  };
   let UID = 0;
   const LIVE = new Set();      // every lens on the page (for the development checker)
 
@@ -100,20 +116,29 @@
     const uid = ++UID;
     const inline = !!api.inline;
     const p0 = prefs();
-    let trail = [], centre = null, hop2 = !!p0.hop2, expanded = {};
-    let off = new Set(Array.isArray(p0.off) ? p0.off : []);
+    let trail = [], centre = null, hop2 = !!p0.hop2, expanded = {}, ungrouped = new Set();
+    // layers the reader switched (the rest follow each type's `default_on`); an older `off` list still counts
+    const layers = (p0.layers && typeof p0.layers === 'object') ? Object.assign({}, p0.layers) : {};
+    if (Array.isArray(p0.off) && !p0.layers) p0.off.forEach((t) => { layers[t] = false; });
     let M = null, geo = null, lastState = null, raf = 0, tipFor = null;
     host.innerHTML = `<div class="lz${inline ? ' is-inline' : ''}" role="region" aria-label="Connections"></div>`;
     const root = host.firstElementChild;
 
     const I = () => index(api.state());
-    const on = (tid) => !off.has(tid);
+    const on = (tid) => {
+      if (Object.prototype.hasOwnProperty.call(layers, tid)) return !!layers[tid];
+      const t = I().byId.get(tid);
+      return !t || t.default_on !== false;
+    };
+    const anyOff = () => I().types.some((t) => !on(t.id));
     const info = (path) => {
       const a = (api.fileInfo && api.fileInfo(path)) || {};
       const b = I().files[path] || {};
-      return { title: cleanTitle(b.title || a.title) || baseName(path), abs: b.abs || a.abs || path, exists: b.exists !== false };
+      return { title: cleanTitle(b.title || a.title) || baseName(path), abs: b.abs || a.abs || path, exists: b.exists !== false, lang: b.lang || null };
     };
-    const titleOf = (n) => (n.url ? n.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') : info(n.path).title);
+    const urlText = (n) => (n.refs.find((r) => r.text) || {}).text || null;
+    const titleOf = (n) => (n.group ? `${n.group} · ${n.members.length}` : n.url ? urlName(n.url, urlText(n)) : info(n.path).title);
+    const keyName = (k) => (k.startsWith('url:') ? urlName(k.slice(4)) : k.startsWith('dom:') ? k.slice(4) : info(k).title);
     const typeLabel = (tid) => (tid === '__more' ? 'more' : (I().byId.get(tid) || {}).label || tid);
 
     // ── the neighbourhood ──
@@ -131,6 +156,28 @@
         types: [...new Set(n.refs.map((r) => r.type))].sort((a, b) => order.get(a) - order.get(b)),
         count: n.refs.length,
       }));
+    }
+    // more than GROUP_OVER sources from one domain: one card "docs.python.org · 4" (Enter / click shows them one by one)
+    function groupUrls(list) {
+      const by = new Map();
+      list.forEach((n) => { if (n.url) { const h = hostOf(n.url); if (!by.has(h)) by.set(h, []); by.get(h).push(n); } });
+      const out = [], done = new Set();
+      list.forEach((n) => {
+        const h = n.url && hostOf(n.url), ms = h && by.get(h);
+        if (!ms || ms.length <= GROUP_OVER || ungrouped.has(h)) { out.push(n); return; }
+        if (done.has(h)) return;
+        done.add(h);
+        const g = { key: 'dom:' + h, group: h, path: null, url: null, members: ms, refs: ms.flatMap((m) => m.refs) };
+        if (ms[0].parents) {
+          g.parents = new Map();
+          ms.forEach((m) => m.parents.forEach((refs, pi) => g.parents.set(pi, (g.parents.get(pi) || []).concat(refs))));
+        }
+        out.push(g);
+      });
+      const order = I().order;
+      return out.map((n) => (n.group ? Object.assign(n, {
+        types: [...new Set(n.refs.map((r) => r.type))].sort((a, b) => order.get(a) - order.get(b)), count: n.refs.length,
+      }) : n));
     }
     const outsOf = (path) => collect(I().refs[path] || [], (r) => (r.to_file ? r.to_file : r.to_url ? 'url:' + r.to_url : null));
     const insOf = (path) => collect(I().inn.get(path) || [], (r) => r.from);
@@ -155,69 +202,94 @@
         });
       });
       const order = I().order;
-      const list = [...kids.values()].map((n) => Object.assign(n, {
+      const list = groupUrls([...kids.values()]).map((n) => Object.assign(n, {
         types: [...new Set(n.refs.map((r) => r.type))].sort((a, b) => order.get(a) - order.get(b)),
         count: n.refs.length,
         bary: [...n.parents.keys()].reduce((s, v) => s + v, 0) / n.parents.size,
       }));
       list.sort((a, b) => a.bary - b.bary || b.count - a.count || titleOf(a).localeCompare(titleOf(b)));
+      // then adjacent exchanges: swap two neighbours while that removes order inversions against their parents
+      // (two connectors whose parents and cards are in opposite orders must cross in the gutter)
+      list.forEach((n) => { n._w = new Map([...n.parents].map(([pi, refs]) => [pi, new Set(refs.map((r) => r.type)).size])); });
+      const inv = (a, b) => { let c = 0; a._w.forEach((wa, pa) => b._w.forEach((wb, pb) => { if (pa > pb) c += wa * wb; })); return c; };
+      for (let pass = 0; pass < 30; pass++) {
+        let changed = false;
+        for (let i = 0; i + 1 < list.length; i++) {
+          if (inv(list[i + 1], list[i]) < inv(list[i], list[i + 1])) { [list[i], list[i + 1]] = [list[i + 1], list[i]]; changed = true; }
+        }
+        if (!changed) break;
+      }
       return split(list, side + '2');
     }
     function model() {
-      const L = split(outsOf(centre).sort(byWeight), 'L');
+      const L = split(groupUrls(outsOf(centre)).sort(byWeight), 'L');
       const R = split(insOf(centre).sort(byWeight), 'R');
       return { L, R, L2: hop2 ? second(L, 'L') : null, R2: hop2 ? second(R, 'R') : null };
     }
 
     // ── markup ──
     function vias(n) {
+      if (n.group) { const v = n.members.map((m) => shortUrl(m.url).replace(/^.*\//, '') || hostOf(m.url)); return v.slice(0, 3).join(' · ') + (v.length > 3 ? ` · +${v.length - 3}` : ''); }
+      if (n.url) return [shortUrl(n.url), ...new Set(n.refs.map((r) => 'line ' + r.line))].join(' · ');
+      if (n.path && !info(n.path).exists) return 'not in this checkout';
       const v = [...new Set(n.refs.map((r) => r.via))];
       return v.slice(0, 3).join(' · ') + (v.length > 3 ? ` · +${v.length - 3}` : '');
     }
     function cardAria(n, col) {
       const rel = col[0] === 'L' ? (col === 'L' ? 'This file draws on it' : 'A second-hop source') : (col === 'R' ? 'Builds on this file' : 'Builds on a file that builds on this one');
       const what = n.types.map((t) => `${typeLabel(t)}: ${n.refs.filter((r) => r.type === t).length}`).join(', ');
-      return `${titleOf(n)}. ${rel}. ${n.count} reference${n.count === 1 ? '' : 's'} (${what}). ${n.url ? 'Opens the web page.' : 'Enter centres the lens on it.'}`;
+      const fi = n.path ? info(n.path) : null;
+      const kind = n.group ? `${n.members.length} web sources on ${n.group}` : n.url ? `Web source ${n.url}` : fi.lang ? `${fi.lang} file ${n.path}` : n.path;
+      const act = n.group ? 'Enter shows them one by one.' : n.url ? 'Opens the web page in a new tab.' : (fi.exists ? 'Enter centres the lens on it.' : 'Not in this checkout. Enter centres the lens on it.');
+      return `${titleOf(n)}. ${kind}. ${rel}. ${n.count} reference${n.count === 1 ? '' : 's'} (${what}). ${act}`;
     }
     function cardHtml(n, col, i) {
       const hop = col.length === 2 ? 2 : 1;
       const badges = n.types.map((t) => `<span class="lz-badge">${sample(I(), t, hop === 1 ? 18 : 14)}${hop === 1 ? `<span>${esc(typeLabel(t))}</span>` : ''}</span>`).join('');
-      return `<button type="button" class="lz-card h${hop}${n.url ? ' is-url' : ''}" data-key="${esc(n.key)}" data-col="${col}" data-i="${i}"
-          aria-label="${esc(cardAria(n, col))}" title="${esc(n.path || n.url)}">
-        <span class="lz-card-t">${n.url ? '<span class="lz-ext" aria-hidden="true">↗ </span>' : ''}${esc(titleOf(n))}</span>
+      const fi = n.path ? info(n.path) : null;
+      const web = !!(n.url || n.group), code = !!(fi && fi.lang), miss = !!(fi && !fi.exists);
+      const glyph = web ? GLYPH.web : code ? GLYPH.code : '';
+      const lang = code && hop === 1 ? `<span class="lz-lang">${esc(fi.lang)}</span>` : '';
+      const tip = n.group ? n.members.map((m) => m.url).join('\n') : n.path ? n.path + (miss ? ' (not in this checkout)' : '') : n.url;
+      return `<button type="button" class="lz-card h${hop}${web ? ' is-url' : ''}${code ? ' is-code' : ''}${miss ? ' is-missing' : ''}" data-key="${esc(n.key)}" data-col="${col}" data-i="${i}"
+          aria-label="${esc(cardAria(n, col))}" title="${esc(tip)}">
+        <span class="lz-card-t">${glyph}<span class="lz-card-tt">${esc(titleOf(n))}</span>${lang}</span>
         <span class="lz-card-m">${badges}<span class="lz-n" aria-hidden="true">${n.count}</span></span>
         ${hop === 1 ? `<span class="lz-card-v" aria-hidden="true">${esc(vias(n))}</span>` : ''}</button>`;
     }
     function moreHtml(c) {
       if (!c.more.length) return '';
       const open = !!expanded[c.side];
-      const rows = open ? `<ul class="lz-more-list">${c.more.map((n, i) => `<li><button type="button" class="lz-row" data-key="${esc(n.key)}" data-col="${c.side}" data-i="m${i}" aria-label="${esc(cardAria(n, c.side))}" title="${esc(n.path || n.url)}"><span class="lz-row-t">${esc(titleOf(n))}</span><span class="lz-row-s">${n.types.map((t) => sample(I(), t, 12)).join('')}</span><span class="lz-n">${n.count}</span></button></li>`).join('')}</ul>` : '';
+      const rows = open ? `<ul class="lz-more-list">${c.more.map((n, i) => `<li><button type="button" class="lz-row" data-key="${esc(n.key)}" data-col="${c.side}" data-i="m${i}" aria-label="${esc(cardAria(n, c.side))}" title="${esc(n.path || n.url || n.group)}"><span class="lz-row-t">${n.url || n.group ? GLYPH.web : n.path && info(n.path).lang ? GLYPH.code : ''}${esc(titleOf(n))}</span><span class="lz-row-s">${n.types.map((t) => sample(I(), t, 12)).join('')}</span><span class="lz-n">${n.count}</span></button></li>`).join('')}</ul>` : '';
       return `<div class="lz-more${open ? ' is-open' : ''}"><button type="button" class="lz-more-b" data-lz-more="${c.side}" aria-expanded="${open}">${open ? 'Show fewer' : `+${c.more.length} more`}</button>${rows}</div>`;
     }
+    const many = (list) => list.reduce((s, n) => s + (n.group ? n.members.length : 1), 0);   // a domain card counts its pages
     const EMPTY = { L: 'Draws on no other file', R: 'Nothing references this yet', L2: 'Nothing further back', R2: 'Nothing further on' };
     function colHtml(c, label) {
       if (!c) return '';
       const allOff = I().types.every((t) => !on(t.id));
-      const empty = !c.nodes.length ? `<p class="lz-empty">${allOff ? 'All layers are off' : esc(EMPTY[c.side]) + (off.size ? ' <span>(on the layers shown)</span>' : '')}</p>` : '';
-      const n = c.nodes.length + c.more.length;
+      const empty = !c.nodes.length ? `<p class="lz-empty">${allOff ? 'All layers are off' : esc(EMPTY[c.side]) + (anyOff() ? ' <span>(on the layers shown)</span>' : '')}</p>` : '';
+      const n = many(c.nodes) + many(c.more);
       return `<h3 class="lz-head" data-head="${c.side}">${esc(label)}${n ? ` <span class="lz-head-n">${n}</span>` : ''}</h3>
         <div class="lz-col" data-col="${c.side}" role="list" aria-label="${esc(label.replace(/→/g, "").trim())}">${c.nodes.map((x, i) => `<div role="listitem">${cardHtml(x, c.side, i)}</div>`).join('')}${empty}${moreHtml(c)}</div>`;
     }
-    const DOC = (kind) => `<svg class="lz-doc" viewBox="0 0 28 34" aria-hidden="true"><path d="M3.5 1.5h14l7 7v24h-21z" class="lz-doc-p"/><path d="M17.5 1.5v7h7" class="lz-doc-f"/>${kind === 'data'
+    const DOC = (kind, miss) => `<svg class="lz-doc${miss ? ' is-missing' : ''}" viewBox="0 0 28 34" aria-hidden="true"><path d="M3.5 1.5h14l7 7v24h-21z" class="lz-doc-p"/><path d="M17.5 1.5v7h7" class="lz-doc-f"/>${kind === 'data'
       ? '<path d="M11 15c-2 0-2 1.5-2 3s-1 2-2 2c1 0 2 .5 2 2s0 3 2 3M17 15c2 0 2 1.5 2 3s1 2 2 2c-1 0-2 .5-2 2s0 3-2 3" class="lz-doc-l"/>'
+      : kind === 'code' ? '<path d="M11 15.5 7.5 19.5l3.5 4M17 15.5l3.5 4-3.5 4" class="lz-doc-l lz-doc-c"/>'
       : '<path d="M8 15h12M8 19h12M8 23h8" class="lz-doc-l"/>'}</svg>`;
     function centreHtml() {
       const fi = info(centre);
-      const kind = /\.json$/i.test(centre) ? 'data' : 'doc';
-      const outs = M.L.nodes.length + M.L.more.length, ins = M.R.nodes.length + M.R.more.length;
+      const kind = fi.lang ? 'code' : /\.json$/i.test(centre) ? 'data' : 'doc';
+      const outs = many(M.L.nodes) + many(M.L.more), ins = many(M.R.nodes) + many(M.R.more);
       const b = (a, t, extra = '') => `<button type="button" class="lz-act" data-lz-act="${a}"${extra}>${esc(t)}</button>`;
       let acts = '';
-      if (api.local && api.local()) acts += b('open', 'Open') + b('reveal', api.revealLabel ? api.revealLabel() : 'Show in folder');
-      if (api.read && /\.(md|txt|json|ya?ml|csv)$/i.test(centre)) acts += b('read', 'Read here');
+      if (fi.exists && api.local && api.local()) acts += b('open', 'Open') + b('reveal', api.revealLabel ? api.revealLabel() : 'Show in folder');
+      if (fi.exists && api.read && (fi.lang || /\.(md|txt|json|ya?ml|csv|toml|html|sql)$/i.test(centre))) acts += b('read', 'Read here');
       acts += b('copy', 'Copy path', ` title="${esc(fi.abs)}"`);
-      return `<div class="lz-centre" data-col="C">${DOC(kind)}
+      return `<div class="lz-centre${fi.exists ? '' : ' is-missing'}" data-col="C">${DOC(kind, !fi.exists)}
         <h2 class="lz-title" id="lz-title-${uid}" tabindex="-1">${esc(fi.title)}</h2>
-        <p class="lz-path" title="${esc(fi.abs)}">${esc(centre)}</p>
+        <p class="lz-path" title="${esc(fi.abs)}">${esc(centre)}${fi.lang ? ` <span class="lz-lang">${esc(fi.lang)}</span>` : ''}</p>
+        ${fi.exists ? '' : '<p class="lz-miss">Not in this checkout: listed, but not on disk here</p>'}
         <p class="lz-sum"><span>Draws on <b>${outs}</b></span><span>Built on by <b>${ins}</b></span></p>
         <div class="lz-acts">${acts}</div></div>`;
     }
@@ -442,6 +514,19 @@
         list.forEach((q) => { (byP.get(q.pi) || byP.set(q.pi, []).get(q.pi)).push(q); (byK.get(q.j) || byK.set(q.j, []).get(q.j)).push(q); });
         byP.forEach((items, pi) => { spread(P[pi], items, (q) => K[q.j].y + q.j * 0.01); items.forEach((q) => { q.yp = q._t; q.xp = side === 'L' ? P[pi].x : P[pi].x + P[pi].w; }); });
         byK.forEach((items, j) => { spread(K[j], items, (q) => P[q.pi].y + q.pi * 0.01); items.forEach((q) => { q.ye = q._t; q.xe = side === 'L' ? K[j].x + K[j].w : K[j].x; }); });
+        // a card end level (within 4 px) with another connector's port would run beside it in the gutter: move the
+        // end a little up or down on its card (keeping clear of the card's other ends and its rounded corners)
+        list.forEach((q) => {
+          const clash = (y) => list.some((o) => o !== q && Math.abs(o.yp - y) < 4 && Math.abs(o.yp - o.ye) >= 0.8);
+          if (!clash(q.ye)) return;
+          const box = K[q.j], sibs = byK.get(q.j).filter((o) => o !== q).map((o) => o.ye);
+          for (const d of [4.5, -4.5, 7, -7, 9.5, -9.5]) {
+            const y = q.ye + d;
+            if (y < box.y + 6 || y > box.y + box.h - 6 || clash(y) || sibs.some((s) => Math.abs(s - y) < 4)) continue;
+            q.ye = y;
+            break;
+          }
+        });
         // lanes: greedy, nearest the first column first; a lane is shared only where the vertical runs do not overlap
         // the same nesting as hop 1 (ordered by port: what goes up takes lanes outwards from the top, what goes down
         // from the bottom), so only pairs whose order is inverted between the two columns can cross; a lane is
@@ -490,7 +575,7 @@
       const rows = show.map((r) => {
         const def = noted.has(r.via) ? null : (ids[r.via] || []).find((d) => d.file === (r.to_file || '')) || null;
         noted.add(r.via);
-        return `<li>${sample(I(), r.type, 14)}<span class="lz-tv">${esc(r.via)}</span><span class="lz-tl">line ${r.line}</span>
+        return `<li>${sample(I(), r.type, 14)}<span class="lz-tv">${esc(r.to_url ? shortUrl(r.to_url) : r.via)}</span><span class="lz-tl">line ${r.line}</span>
           <q>${esc(r.snippet)}</q>${def && def.note ? `<span class="lz-tn">${esc(r.via)} · ${esc(def.note)}</span>` : ''}</li>`;
       }).join('');
       return `<p class="lz-tip-in">in <b>${esc(citing)}</b></p><ul>${rows}</ul>${refs.length > show.length ? `<p class="lz-tip-more">+${refs.length - show.length} more line${refs.length - show.length === 1 ? '' : 's'}</p>` : ''}`;
@@ -504,7 +589,7 @@
         const par = M[q.side].nodes[q.pi];
         if (q.side === 'L') { citing = par.key; cited = n.key; } else { citing = n.key; cited = par.key; }
       }
-      const nm = (k) => (k.startsWith('url:') ? k.slice(4).replace(/^https?:\/\/(www\.)?/, '') : info(k).title);
+      const nm = keyName;
       return `<p class="lz-tip-h"><b>${esc(nm(citing))}</b> <span class="lz-tip-v">${esc(typeLabel(q.tid).toLowerCase())} →</span> <b>${esc(nm(cited))}</b></p>${refsHtml(q.refs, baseName(citing))}`;
     }
     function tipForCard(el) {
@@ -517,7 +602,9 @@
         return `<p class="lz-tip-h"><b>${esc(titleOf(n))}</b></p><p class="lz-tip-in">${col[0] === 'L' ? 'drawn on by' : 'builds on'} ${parts.map((p) => `<b>${esc(titleOf(p))}</b>`).join(', ')}</p>${refsHtml(n.refs, col[0] === 'L' ? baseName(parts[0] ? parts[0].key : '') : baseName(n.key))}`;
       }
       const citing = col === 'L' ? centre : n.key;
-      return `<p class="lz-tip-h"><b>${esc(titleOf(n))}</b> <span class="lz-tip-v">${col === 'L' ? '— this file draws on it' : '— builds on this file'}</span></p>${refsHtml(n.refs, n.url ? baseName(centre) : baseName(citing))}`;
+      const miss = n.path && !info(n.path).exists ? '<p class="lz-tip-in">not in this checkout</p>' : '';
+      const grp = n.group ? `<p class="lz-tip-in">${n.members.length} pages — Enter shows them one by one</p>` : '';
+      return `<p class="lz-tip-h"><b>${esc(titleOf(n))}</b> <span class="lz-tip-v">${col === 'L' ? '— this file draws on it' : '— builds on this file'}</span></p>${miss}${grp}${refsHtml(n.refs, n.url || n.group ? baseName(centre) : baseName(citing))}`;
     }
     function showTip(html, anchor, pt) {
       const t = tip();
@@ -562,7 +649,7 @@
       hideTip();
       const i = trail.indexOf(path);
       if (i >= 0) trail = trail.slice(0, i + 1); else trail.push(path);
-      centre = path; expanded = {};
+      centre = path; expanded = {}; ungrouped = new Set();
       render({ anim: true, focus: 'title' });
       const body = root.querySelector('.lz-body'); if (body) body.scrollTop = 0;
       if (api.onChange) api.onChange(centre, trail.slice());
@@ -574,12 +661,12 @@
       if (b.dataset.lzCrumb) { recentre(trail[+b.dataset.lzCrumb]); return; }
       if (b.dataset.lzLayer) {
         const t = b.dataset.lzLayer;
-        if (off.has(t)) off.delete(t); else off.add(t);
-        savePrefs({ off: [...off], hop2 });
+        layers[t] = !on(t);
+        savePrefs({ layers, hop2 });
         render({ focus: `[data-lz-layer="${CSS.escape(t)}"]` });
         return;
       }
-      if (b.dataset.lz === 'hop2') { hop2 = !hop2; savePrefs({ off: [...off], hop2 }); render({ focus: '[data-lz="hop2"]' }); return; }
+      if (b.dataset.lz === 'hop2') { hop2 = !hop2; savePrefs({ layers, hop2 }); render({ focus: '[data-lz="hop2"]' }); return; }
       if (b.dataset.lzMore) { const s = b.dataset.lzMore; expanded[s] = !expanded[s]; render({ focus: `[data-lz-more="${s}"]` }); return; }
       if (b.dataset.lzAct) {
         const a = b.dataset.lzAct;
@@ -589,6 +676,15 @@
       }
       if (b.dataset.key) {
         if (b.dataset.key.startsWith('url:')) { window.open(b.dataset.key.slice(4), '_blank', 'noopener,noreferrer'); return; }
+        if (b.dataset.key.startsWith('dom:')) {         // a domain's sources, one card each
+          const h = b.dataset.key.slice(4), col = b.dataset.col;
+          ungrouped.add(h);
+          hideTip();
+          render();
+          const first = [...root.querySelectorAll(`.lz-card[data-col="${col}"], .lz-row[data-col="${col}"]`)].find((el) => el.dataset.key.startsWith('url:') && hostOf(el.dataset.key.slice(4)) === h);
+          if (first) first.focus({ preventScroll: true });
+          return;
+        }
         recentre(b.dataset.key);
       }
     });
@@ -656,7 +752,7 @@
     const self = {
       open(path, opts = {}) {
         trail = Array.isArray(opts.trail) && opts.trail.length && opts.trail[opts.trail.length - 1] === path ? opts.trail.slice() : [path];
-        centre = path; expanded = {};
+        centre = path; expanded = {}; ungrouped = new Set();
         render({ anim: !opts.instant, focus: opts.focus === false ? null : 'title' });
       },
       // state.json changed: draw again where we are (keeps the trail, the focus, the scroll)
@@ -705,6 +801,14 @@
             const [hx0, hx1] = rng(h.a, h.b, 0), [vy0, vy1] = rng(v.a, v.b, 1);
             if (v.a[0] > hx0 + 0.5 && v.a[0] < hx1 - 0.5 && h.a[1] > vy0 + 0.5 && h.a[1] < vy1 - 0.5) out.crossings++;
           }
+        }
+        // second hop: pairs whose ports and card ends are in opposite orders must cross once in their gutter (forced);
+        // crossings beyond these would be the router's fault
+        out.forced = 0;
+        const h2 = geo.conns.filter((q) => q.hop === 2);
+        for (let i = 0; i < h2.length; i++) for (let j = i + 1; j < h2.length; j++) {
+          const a = h2[i], b = h2[j];
+          if (a.side === b.side && a.pi !== b.pi && a.j !== b.j && (a.yp - b.yp) * (a.ye - b.ye) < 0) out.forced++;
         }
         const lx = geo.conns.filter((q) => q.lx != null && q.hop === 1).map((q) => q.side + ':' + f1(q.lx));
         const bySide = {};

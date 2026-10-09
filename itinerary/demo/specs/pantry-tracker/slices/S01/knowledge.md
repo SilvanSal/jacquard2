@@ -13,7 +13,7 @@ _Feature: pantry-tracker · Slice: S01 · Research pass: 2026-10-05_
 
 ### FastAPI form handling
 
-**Source:** https://fastapi.tiangolo.com/tutorial/request-forms/
+**Source:** [FastAPI tutorial: Form data](https://fastapi.tiangolo.com/tutorial/request-forms/)
 **Signature / shape:**
 ```
 async def create(name: Annotated[str, Form()], best_before: Annotated[date, Form()])

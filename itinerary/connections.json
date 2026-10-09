@@ -2,25 +2,32 @@
   "_doc": "Connection types for the itinerary's Document lens. build-state.py reads this file (stdlib regex, no LLM) and writes a `references` index into state.json; the lens draws one line style per type. Nothing about a particular pipeline is hard-coded in the extractor or the lens: another pipeline adds or changes a type here, with zero code changes. Spec: itinerary/README.md, section 'connections.json'.",
   "version": 1,
   "scan": {
-    "_doc": "Which files are read for references (globs relative to the project root; ** = any depth). Targets of a link may be any existing project file.",
+    "_doc": "Which files are read for references (globs relative to the project root; ** = any depth; {a,b} = either). Targets of a link may be any existing project file.",
     "include": ["specs/**/*.md", "specs/**/*.json", "specs/**/*.txt", "specs/**/*.yaml", "specs/**/*.yml",
-                "reports/**/*.md", "PIPELINE_IMPROVEMENT_CRITIQUE/**/*.md", "tech-stack.md"],
-    "exclude": ["specs/.pipeline-state/**"],
+                "reports/**/*.md", "PIPELINE_IMPROVEMENT_CRITIQUE/**/*.md", "tech-stack.md",
+                "{src,tests,test,lib,app}/**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,cs,swift,sh}", "*.{py,ts,js}"],
+    "exclude": ["specs/.pipeline-state/**", "**/node_modules/**", "**/__pycache__/**", "**/dist/**", "**/build/**", "**/vendor/**"],
     "max_files": 1500,
     "max_bytes": 300000
+  },
+  "languages": {
+    "_doc": "File extension -> language: such a file is code (the lens shows a code glyph and this tag, and reads it with line numbers).",
+    "py": "Python", "ts": "TypeScript", "tsx": "TypeScript", "js": "JavaScript", "jsx": "JavaScript", "mjs": "JavaScript",
+    "go": "Go", "rs": "Rust", "java": "Java", "kt": "Kotlin", "rb": "Ruby", "cs": "C#", "swift": "Swift", "sh": "Shell"
   },
   "types": [
     {
       "id": "links",
       "label": "Links",
-      "description": "A file names another file: a markdown link, or a path (in backticks or plain) that resolves to an existing file.",
+      "description": "A document names another document: a markdown link, or a path (in backticks or plain) that resolves to an existing file.",
       "style": { "line": "solid", "colour": "ink" },
+      "not_referenced_in": ["**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,cs,swift,sh}"],
       "detect": [
         {
           "kind": "links",
           "markdown": true,
           "paths": true,
-          "extensions": ["md", "json", "txt", "yaml", "yml", "csv", "py", "js", "ts", "toml", "html", "sql"],
+          "extensions": ["md", "json", "txt", "yaml", "yml", "csv", "toml", "html", "sql"],
           "resolve_suffix": true
         }
       ]
@@ -28,8 +35,9 @@
     {
       "id": "trace",
       "label": "Traceability",
-      "description": "A file cites an ID that another file defines: assumptions, decision records, requirements, drivers, evaluation criteria, pieces and contracts.",
+      "description": "A document cites an ID that another file defines: assumptions, decision records, requirements, drivers, evaluation criteria, pieces and contracts.",
       "style": { "line": "dashed", "colour": "accent" },
+      "not_referenced_in": ["**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,cs,swift,sh}"],
       "detect": [
         {
           "kind": "ids", "name": "Assumption",
@@ -65,6 +73,70 @@
           "kind": "ids", "name": "Contract",
           "pattern": "[a-z0-9][a-z0-9_-]*\\.schema\\.json",
           "defined_in": [{ "glob": "specs/*/contracts/**/*", "anchor": "filename" }]
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "label": "Code",
+      "description": "Code and what it serves: the files a piece touched (touched-files.txt), code named by path, imports between code files, tests named in a step spec, and code that cites a spec ID (the criterion it gates, a requirement, a piece) or is named after one (test_e02_1_… gates E-02.1).",
+      "style": { "line": "double", "colour": "green" },
+      "detect": [
+        {
+          "kind": "manifest", "name": "Touched file",
+          "line": "^\\s*(?:\\[?[0-9a-f]{7,40}\\]?\\s+)?\\[?([^\\s\\[\\]#]+)\\]?\\s*$",
+          "missing": true,
+          "referenced_in": ["specs/**/touched-files.txt"]
+        },
+        {
+          "kind": "links", "name": "Code path",
+          "extensions": ["py", "ts", "tsx", "js", "jsx", "mjs", "go", "rs", "java", "kt", "rb", "cs", "swift", "sh"]
+        },
+        {
+          "kind": "links", "name": "Path in code", "markdown": false,
+          "extensions": ["md", "json", "txt", "yaml", "yml", "csv", "toml", "html", "sql"],
+          "referenced_in": ["**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,cs,swift,sh}"]
+        },
+        {
+          "kind": "manifest", "name": "Import",
+          "line": "^\\s*(?:from\\s+(\\.*[\\w.]*\\w|\\.+)\\s+import\\b|import\\s+([\\w.]+))",
+          "module": { "sep": ".", "suffixes": [".py", "/__init__.py"] },
+          "roots": ["", "src"],
+          "referenced_in": ["**/*.py"]
+        },
+        {
+          "kind": "manifest", "name": "Import",
+          "line": "(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\(\\s*)['\"](\\.{1,2}/[^'\"]+)['\"]",
+          "module": { "suffixes": ["", ".ts", ".tsx", ".js", ".jsx", "/index.ts", "/index.js"] },
+          "referenced_in": ["**/*.{ts,tsx,js,jsx,mjs}"]
+        },
+        {
+          "kind": "ids", "name": "Test",
+          "pattern": "test_[A-Za-z0-9_]+",
+          "defined_in": [{ "glob": "{tests,test,src}/**/test_*.py", "anchor": "^\\s*(?:async\\s+)?def\\s+(test_\\w+)" }]
+        },
+        {
+          "kind": "ids", "name": "Test named after a criterion", "like": ["Eval criterion"],
+          "pattern": "test_[eE](\\d{2})_(\\d+)\\w*", "as": "E-\\1.\\2",
+          "referenced_in": ["**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,cs,swift,sh}"]
+        },
+        {
+          "kind": "ids", "like": ["trace"],
+          "referenced_in": ["**/*.{py,ts,tsx,js,jsx,mjs,go,rs,java,kt,rb,cs,swift,sh}"]
+        }
+      ]
+    },
+    {
+      "id": "sources",
+      "label": "Sources",
+      "description": "External web sources cited in research: the technology landscape, the research agenda, decision records, each piece's knowledge file and the tech stack.",
+      "style": { "line": "dotted", "colour": "muted" },
+      "detect": [
+        {
+          "kind": "urls", "name": "Source",
+          "skip_hosts": ["localhost", "127.0.0.1"],
+          "referenced_in": ["specs/architecture/landscape/**", "specs/architecture/research-agenda.md", "specs/architecture/adr/**",
+                            "specs/**/knowledge.md", "tech-stack.md"]
         }
       ]
     }

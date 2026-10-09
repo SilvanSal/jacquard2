@@ -2051,7 +2051,9 @@
     const el = $('detail');
     const href = fileHref(v.path, v.base);
     const fi = v.base === 'pipeline' ? {} : fileInfo(v.path);
-    const kind = v.base === 'pipeline' ? 'Pipeline instructions' : /\.md$/i.test(v.path) ? 'Document' : /\.json$/i.test(v.path) ? 'Data file' : 'Text file';
+    // a code file (connections.json `languages`): read as source, with line numbers
+    const lang = v.base === 'pipeline' ? null : (((STATE && STATE.connections && STATE.connections.files) || {})[v.path] || {}).lang || null;
+    const kind = v.base === 'pipeline' ? 'Pipeline instructions' : lang ? `Code · ${lang}` : /\.md$/i.test(v.path) ? 'Document' : /\.json$/i.test(v.path) ? 'Data file' : 'Text file';
     const updated = fi.time ? `Last changed ${fmtDay(fi.time)}` : '';
     el.innerHTML = detailBar() + `<article class="detail-inner reader">
       <p class="eyebrow">${esc(kind)}</p>
@@ -2088,6 +2090,9 @@
       const h1 = box.querySelector('h1');
       if (h1 && h1 === box.firstElementChild) h1.remove();         // the page title already says it
       box.querySelectorAll('table').forEach((tb) => { const w = document.createElement('div'); w.className = 'table-wrap'; tb.replaceWith(w); w.appendChild(tb); });
+    } else if (lang) {
+      const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+      box.innerHTML = `<pre class="raw src" aria-label="${esc(v.path)}, ${rows.length} lines"><code>${rows.map((l, i) => `<span class="src-l"><span class="src-n" aria-hidden="true">${i + 1}</span>${esc(l)}</span>`).join('')}</code></pre>`;
     } else {
       if (/\.json$/i.test(v.path)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as is */ } }
       box.innerHTML = `<pre class="raw">${esc(text)}</pre>`;

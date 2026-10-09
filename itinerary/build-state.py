@@ -556,7 +556,7 @@ def validate_connections(cfg) -> list[str]:
                 if not like and not isinstance(r.get("pattern"), str):
                     errs.append(f"{where}: an `ids` rule needs a `pattern` (or `like`)")
                 if "as" in r and not isinstance(r["as"], str):
-                    errs.append(f"{where}: `as` must be a template string such as \"E-\1.\2\"")
+                    errs.append(f"{where}: `as` must be a template string such as \"E-\\1.\\2\"")
                 dfs = r.get("defined_in")
                 if not like and (not isinstance(dfs, list) or not dfs):
                     errs.append(f"{where}: an `ids` rule needs `defined_in` (glob + anchor)")
@@ -844,6 +844,7 @@ class RefIndex:
                 elif kind == "links":
                     ext = "|".join(re.escape(e.lstrip(".")) for e in (r.get("extensions") or ["md", "json", "txt", "yaml", "yml"]))
                     item["md_rx"] = re.compile(r"\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)") if r.get("markdown", True) else None
+                    item["md_ext"] = {e.lower().lstrip(".") for e in r["extensions"]} if r.get("extensions") else None
                     item["path_rx"] = re.compile(r"(?<![\w/.:@-])((?:\.{1,2}/)*[\w][\w.\-]*(?:/[\w.\-]+)*\.(?:" + ext + r"))(?![\w/-])") if r.get("paths", True) else None
                 elif kind == "urls":
                     item["url_rx"] = re.compile(r"https?://[^\s)<>\]\"'`|]+")
@@ -883,6 +884,8 @@ class RefIndex:
                             d = self.closest(dl, src)
                             if d["file"] == src:
                                 continue                # a file citing its own ID is no connection
+                            if (d["file"], it["type"], i) in seen:
+                                continue                # this line already names that file by path (same type)
                             add({"to_file": d["file"], "type": it["type"], "via": did, "kind": it["name"],
                                  "line": i + 1, "snippet": snippet_of(ln, m.start())},
                                 (d["file"], it["type"], did, i))
@@ -900,6 +903,8 @@ class RefIndex:
                             for m in it["md_rx"].finditer(ln):
                                 spans.append(m.span())
                                 to = self.resolve(src, m.group(2), it["rule"].get("resolve_suffix", True), known)
+                                if to and it["md_ext"] and posixpath.splitext(to)[1].lower().lstrip(".") not in it["md_ext"]:
+                                    to = None           # a rule with `extensions` keeps to them for markdown links too
                                 if to and to != src:
                                     via = (m.group(1).strip() or m.group(2))[:60]
                                     add({"to_file": to, "type": it["type"], "via": via, "kind": it["name"],
