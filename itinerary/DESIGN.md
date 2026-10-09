@@ -26,6 +26,10 @@ Two ideas carry it:
   *add* information to each other, never repeat it (e.g. map = structure/relations, top bar = time/sequence).
 - **Selection is the view.** Ego networks, one or two hops, caps with "+N more". No hairballs.
 - **Calm by default.** Colour and motion only where they carry meaning (see §5). Unaffected things recede.
+- **Simple surface, depth on demand (progressive disclosure).** The default screen shows few things and one
+  obvious next step. Complex functionality (lens, basket, Brief preview, likely-missing, layouts, themes) appears
+  only when the person reaches for it — a click on an element, an action on a selection — never as permanent
+  chrome. Every new control must justify its place on the default screen or live one level deeper. No clutter.
 - **Measured legibility.** Layout rules are checked by code (overlaps, clearances, crossings), not by eye alone.
 - **Standards where standards exist.** UML diagrams follow **UML 2.5.1 (OMG)** notation exactly; architecture
   overviews follow the **C4 model** conventions. Our own visual language (organic map, halos) is used only for
