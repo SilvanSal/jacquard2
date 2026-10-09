@@ -71,6 +71,11 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   (`specs/.pipeline-state/inbox.jsonl`). A Claude Code `UserPromptSubmit` hook attaches pending actions to the
   person's next message in the chat beside the map. The chat stays the conversation; the map is the steering wheel.
 - No action executes on its own; Claude acts in the normal session, with the normal gates and permissions.
+- **Implemented (backend):** `POST /__action {verb, elements, text, proposal?, state?, preview?}` in `serve.py` (same
+  guards as `/__open`, body <= 32 KB); `actions.py` composes the Markdown from the model (deterministic) and computes
+  *likely missing* (contradiction > stale > neighbour); `hooks/itinerary-inbox.sh` delivers via `UserPromptSubmit`
+  `additionalContext` (<= 3 actions / ~9,000 chars per prompt - the hook cap is 10,000 - each once). `preview: true`
+  returns the composed context without queuing, for the "what Claude will see" panel.
 - **Shell decision (cost: zero):** Claude Code on the person's existing subscription is the engine — no API keys,
   no SDK that needs one. Default shell = the Claude desktop app's Code tab with the itinerary in its browser pane,
   side by side (one window, no jumping); the page → Claude bridge is the inbox + `UserPromptSubmit` hook, and each
@@ -102,6 +107,10 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
     rule. The investigation's views are saved with it and can be regenerated after the fix.
   - Requires per-language fact extractors (imports, calls, routes, schemas; optionally logs/traces) — engine
     work, once per language, not per application. The LLM chooses and labels facts; it never invents relations.
+  - The agent that composes these views follows **`prompts/view-composer.md`**: procedure (problem → hypotheses →
+    questions → entry points → one notation per question → evidenced view spec → self-check → brief basket +
+    likely missing), the question→notation table, UML 2.5.1 / C4 notation rules, size limits, and the JSON view
+    specification the UI renders. It outputs specs, never drawings, and never edits code.
 - **D. Knowledge layer** (idea only, not planned yet): verified findings and their applicability conditions as one
   more relation type in the lens.
 

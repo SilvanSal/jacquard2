@@ -47,3 +47,9 @@ spikes/
 
 # Python bytecode
 __pycache__/
+
+# Itinerary action inbox (queued prompts with file excerpts; local only)
+specs/.pipeline-state/inbox.jsonl
+specs/.pipeline-state/inbox.jsonl.lock
+itinerary/demo/specs/.pipeline-state/inbox.jsonl
+itinerary/demo/specs/.pipeline-state/inbox.jsonl.lock

@@ -434,6 +434,228 @@ if [[ -f "$HOOKS_DIR/itinerary-events.sh" ]] && [[ -z "${TEST_FILTER:-}" || "iti
   done
 fi
 
+# itinerary actions: POST /__action (serve.py) + actions.py (context composer) + itinerary-inbox.sh (UserPromptSubmit).
+# The hook is an adder of context, never a gate: it must exit 0, print nothing on any problem, deliver once.
+if [[ -f "$HOOKS_DIR/itinerary-inbox.sh" ]] && [[ -z "${TEST_FILTER:-}" || "itinerary-inbox actions" =~ $TEST_FILTER ]]; then
+  echo "itinerary-inbox.sh + actions.py (queue -> UserPromptSubmit context, delivered once, never blocks)"
+  II="$HOOKS_DIR/itinerary-inbox.sh"
+  ITDIR=""
+  for IT in "$HOOKS_DIR/../itinerary" "$HOOKS_DIR/../../itinerary"; do [[ -f "$IT/actions.py" ]] && { ITDIR="$(cd "$IT" && pwd)"; break; }; done
+  if [[ -n "$ITDIR" ]] && bash "$HOOKS_DIR/run-python.sh" --probe >/dev/null 2>&1; then
+    rpy() { bash "$HOOKS_DIR/run-python.sh" "$@"; }
+    W="$(mktemp -d)"; S="$W/specs/.pipeline-state"; mkdir -p "$S"; INB="$S/inbox.jsonl"
+    # python helper: write inbox lines (entry N has created = minute N), and judge a hook output
+    cat > "$W/h.py" <<'PY'
+import json, sys
+mode = sys.argv[1]
+if mode == "write":                       # h.py write INBOX COUNT [CONTEXT_CHARS]
+    n = int(sys.argv[3]); size = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+    with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as f:
+        for i in range(1, n + 1):
+            ctx = "## From the itinerary map — Brief\n\nmarker-%d\n" % i + ("x" * size)
+            f.write(json.dumps({"id": "act-t%d" % i, "created": "2026-10-09T10:%02d:00Z" % i, "verb": "brief",
+                                "elements": ["a", "b"], "text": "t", "proposal": "", "context_md": ctx,
+                                "delivered": False}, separators=(",", ":")) + "\n")
+elif mode == "check":                     # h.py check OUTFILE marker... : valid hook JSON containing the markers
+    d = json.loads(open(sys.argv[2], encoding="utf-8").read())
+    h = d["hookSpecificOutput"]
+    ok = h["hookEventName"] == "UserPromptSubmit" and isinstance(d.get("systemMessage"), str) and d["systemMessage"]
+    ctx = h["additionalContext"]
+    ok = ok and len(ctx) < 10000 and "Got your" in ctx and all(m in ctx for m in sys.argv[3:])
+    sys.exit(0 if ok else 1)
+elif mode == "count":                     # h.py count INBOX -> delivered:true / false counts
+    t = f = 0
+    for ln in open(sys.argv[2], encoding="utf-8"):
+        try: o = json.loads(ln)
+        except ValueError: continue
+        if o.get("delivered") is True: t += 1
+        elif o.get("delivered") is False: f += 1
+    print(t, f)
+PY
+    runhook() { CLAUDE_PROJECT_DIR="$W" bash "$II" < /dev/null > "$W/out" 2> "$W/err"; echo $?; }
+    rpy "$W/h.py" write "$INB" 1
+    rc="$(runhook)"
+    check "inbox hook: exit 0 and valid UserPromptSubmit JSON (additionalContext + systemMessage + announce line)" \
+          $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/out" "marker-1" && echo 0 || echo 1)
+    check "inbox hook: marks the action delivered (rewritten, nothing left pending)" $([[ "$(rpy "$W/h.py" count "$INB")" == "1 0" ]] && echo 0 || echo 1)
+    rc="$(runhook)"
+    check "inbox hook: second prompt -> nothing printed (delivered once), exit 0" $([[ $rc -eq 0 && ! -s "$W/out" ]] && echo 0 || echo 1)
+    rpy "$W/h.py" write "$INB" 5
+    rc="$(runhook)"
+    check "inbox hook: at most 3 actions per prompt, oldest first" \
+          $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/out" marker-1 marker-2 marker-3 && ! grep -q 'marker-4' "$W/out" && [[ "$(rpy "$W/h.py" count "$INB")" == "3 2" ]] && echo 0 || echo 1)
+    rc="$(runhook)"
+    check "inbox hook: the rest follows with the next prompt" \
+          $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/out" marker-4 marker-5 && [[ "$(rpy "$W/h.py" count "$INB")" == "5 0" ]] && echo 0 || echo 1)
+    rpy "$W/h.py" write "$INB" 2 30000
+    rc="$(runhook)"
+    check "inbox hook: huge context stays under Claude Code's 10,000-char cap (rest waits for the next prompt)" \
+          $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/out" marker-1 && echo 0 || echo 1)
+    printf 'not json at all\n{{{\n{"delivered":false}\n' > "$INB"; cp "$INB" "$W/garbage"
+    rc="$(runhook)"
+    check "inbox hook: garbage inbox -> exit 0, prints nothing" $([[ $rc -eq 0 && ! -s "$W/out" ]] && echo 0 || echo 1)
+    rm -f "$INB"; rc="$(runhook)"
+    check "inbox hook: no inbox -> exit 0, prints nothing, creates nothing" $([[ $rc -eq 0 && ! -s "$W/out" && ! -e "$INB" ]] && echo 0 || echo 1)
+    rpy "$W/h.py" write "$INB" 1; : > "$INB.lock"
+    rc="$(runhook)"
+    check "inbox hook: inbox locked by a writer -> exit 0, prints nothing, action stays pending" \
+          $([[ $rc -eq 0 && ! -s "$W/out" && "$(rpy "$W/h.py" count "$INB")" == "0 1" ]] && echo 0 || echo 1)
+    rm -f "$INB.lock"
+    # no interpreter at all: still exit 0 and silent
+    NOPY="$(mktemp -d)"; mkdir -p "$NOPY/bin"
+    for t in bash cat grep dirname; do ln -s "$(command -v $t)" "$NOPY/bin/$t" 2>/dev/null || cp "$(command -v $t)" "$NOPY/bin/$t"; done
+    out="$(CLAUDE_PROJECT_DIR="$W" PATH="$NOPY/bin" "$(command -v bash)" "$II" < /dev/null 2>/dev/null)"; rc=$?
+    check "inbox hook: no Python -> exit 0, prints nothing" $([[ $rc -eq 0 && -z "$out" ]] && echo 0 || echo 1)
+    rm -rf "$NOPY"
+
+    # composer + server need the bundled demo (pipeline repo only)
+    if [[ -f "$ITDIR/demo/specs/constitution.md" ]]; then
+      cat > "$W/t.py" <<'PY'
+import http.client, importlib.util, json, os, socket, subprocess, sys, tempfile, time
+from pathlib import Path
+IT = Path(sys.argv[1]); WORK = Path(sys.argv[2])
+sys.dont_write_bytecode = True
+def load(name, f):
+    sp = importlib.util.spec_from_file_location(name, IT / f); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
+A = load("actions", "actions.py"); BS = load("bs", "build-state.py")
+def res(name, ok): print(("PASS  " if ok else "FAIL  ") + name, flush=True)
+
+demo = IT / "demo"; state_path = WORK / "state.json"
+BS.build(demo, state_path)
+state = json.loads(state_path.read_text(encoding="utf-8"))
+basket = ["decision:A-02", "criterion:E-03.1", "file:src/pantry/expiry.py"]
+def comp(verb="brief", ids=basket, text="Expired items should be removable", proposal="Add a thrown-away list"):
+    return A.compose(state, demo, verb, ids, text, proposal)
+c1, c2 = comp(), comp()
+res("actions.py: the composed context is deterministic (same selection -> identical Markdown)", c1["context_md"] == c2["context_md"])
+md = c1["context_md"]
+res("actions.py: header, the person's text first, then elements / likely missing / excerpts",
+    md.startswith("## From the itinerary map — Brief") and 0 < md.index("Expired items should be removable") < md.index("### Selected elements")
+    < md.index("### Likely missing") < md.index("### File excerpts"))
+res("actions.py: element facts (kind, state, defined_at) and relation evidence (path:line) are in", all(s in md for s in (
+    "`decision:A-02` — decision", "state: done", "specs/pantry-tracker/assumptions.md:29", "[trace", "specs/pantry-tracker/eval-spec.md:5")))
+res("actions.py: the file excerpt of a decision is its section", "### A-02\n- **Category:** edge/failure" in md)
+lm = c1["likely_missing"]; ids = {m["id"]: m for m in lm}
+res("actions.py: likely_missing is non-empty, every item has a reason and none is in the basket",
+    len(lm) >= 3 and all(m["reason"] and m["id"] not in basket for m in lm))
+res("actions.py: a neighbour one relation away is found (the test file that imports expiry.py)", "file:tests/test_expiry.py" in ids)
+res("actions.py: a stale file is flagged (test_expiry.py written before expiry.py changed)", "stale" in ids.get("file:tests/test_expiry.py", {}).get("rules", []))
+res("actions.py: an ask has no likely-missing section", comp("ask")["likely_missing"] == [] and "Likely missing" not in comp("ask")["context_md"])
+fake = {"model": {"elements": [
+    {"id": "decision:A-09@a.md", "kind": "decision", "label": "x", "defined_at": {"path": "a.md", "line": 1}},
+    {"id": "decision:A-09@b.md", "kind": "decision", "label": "x", "defined_at": {"path": "b.md", "line": 4}}],
+    "relations": [], "index": {"by_path": {}, "by_ref": {}}}}
+cm = A.compose(fake, WORK, "brief", ["decision:A-09@a.md"], "t", "")["likely_missing"]
+res("actions.py: two definitions of one ID are reported as a contradiction", len(cm) == 1 and cm[0]["rules"] == ["contradiction"] and "b.md:4" in cm[0]["reason"])
+fit = A.fit_context(md + "\n#### z\n\n" + "y" * 20000, 3000)
+res("actions.py: fit_context cuts to the limit, drops excerpts first, keeps the head", len(fit) <= 3000 and "### Selected elements" in fit and "size cap" in fit)
+secret = WORK / ".env"; secret.write_text("TOKEN=1", encoding="utf-8")
+res("actions.py: hidden / secret-looking files are never excerpted", A.confine(WORK, ".env") is None and A.confine(WORK, "../x") is None)
+
+# --- the server ---
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+inbox = WORK / "srv-inbox.jsonl"
+srv = subprocess.Popen([sys.executable, str(IT / "serve.py"), "--port", str(port), "--inbox", str(inbox)],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+def call(method, path, body=None, headers=None, raw=None):
+    h = {"Content-Type": "application/json"}; h.update(headers or {})
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        c.putrequest(method, path, skip_host="Host" in h, skip_accept_encoding=True)
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else b"")
+        for k, v in h.items(): c.putheader(k, v)
+        c.putheader("Content-Length", str(len(data))); c.endheaders(data)
+        r = c.getresponse(); t = r.read()
+        try: return r.status, json.loads(t)
+        except ValueError: return r.status, {}
+    except (ConnectionError, OSError):
+        return -1, {}
+    finally:
+        c.close()
+try:
+    tok = None
+    for _ in range(100):
+        try:
+            code, d = call("GET", "/__config")
+            if code == 200: tok = d["token"]; break
+        except Exception: pass
+        time.sleep(0.3)
+    res("serve.py: starts and hands out a token", bool(tok))
+    T = {"X-Itinerary-Token": tok or ""}
+    ok = {"verb": "brief", "elements": basket, "text": "Expired items should be removable", "proposal": "Add a thrown-away list", "state": "demo/state.json"}
+    def lines(): return [json.loads(l) for l in inbox.read_text(encoding="utf-8").splitlines()] if inbox.exists() else []
+    code, d = call("POST", "/__action", ok, {"X-Itinerary-Token": "wrong"})
+    res("/__action: bad token -> 403, nothing queued", code == 403 and not lines())
+    code, d = call("POST", "/__action", ok, {"X-Itinerary-Token": ""})
+    res("/__action: missing token -> 403", code == 403)
+    code, d = call("POST", "/__action", ok, dict(T, Origin="http://evil.example"))
+    res("/__action: foreign Origin (even with the token) -> 403", code == 403 and not lines())
+    code, d = call("POST", "/__action", ok, dict(T, Host="evil.example:%d" % port))
+    res("/__action: foreign Host (DNS rebinding) -> 403", code == 403 and not lines())
+    code, d = call("POST", "/__action", ok, dict(T, **{"Content-Type": "text/plain"}))
+    res("/__action: not JSON content type -> 415", code == 415)
+    code, d = call("POST", "/__action", raw=b"{not json", headers=T)
+    res("/__action: unparseable body -> 400", code == 400)
+    code, d = call("POST", "/__action", dict(ok, verb="change"), T)
+    res("/__action: unknown verb -> 400", code == 400 and "verb" in d.get("error", ""))
+    code, d = call("POST", "/__action", dict(ok, elements=["decision:A-02", "decision:NOPE-99"]), T)
+    res("/__action: unknown element id -> 400 naming it", code == 400 and d.get("unknown") == ["decision:NOPE-99"])
+    code, d = call("POST", "/__action", dict(ok, elements=[]), T)
+    res("/__action: no elements -> 400", code == 400)
+    code, d = call("POST", "/__action", dict(ok, text="x" * 4001), T)
+    res("/__action: text over 4000 chars -> 400", code == 400)
+    code, d = call("POST", "/__action", dict(ok, text="x" * 40000), T)
+    res("/__action: body over 32 KB -> rejected (413)", code in (413, -1) and not lines())
+    code, d = call("POST", "/__action", dict(ok, verb="ask", text="  "), T)
+    res("/__action: an ask without a question -> 400", code == 400)
+    code, d = call("POST", "/__action", dict(ok, state="../../etc/passwd"), T)
+    res("/__action: unknown state file -> 400", code == 400)
+    code, d = call("POST", "/__action", dict(ok, preview=True), T)
+    res("/__action: preview returns the composed context and queues nothing",
+        code == 200 and d.get("context_md") == md and d["summary"].startswith("Brief queued") and not lines())
+    code, d = call("POST", "/__action", dict(ok, verb="ask", elements=["decision:A-02"], text="Why a separate list?", proposal=""), T)
+    res("/__action: ask -> ok, id, one-line summary", code == 200 and d["ok"] and d["id"].startswith("act-") and d["summary"].startswith("Ask queued"))
+    code, d = call("POST", "/__action", ok, T)
+    res("/__action: brief -> ok with a summary naming the likely-missing count", code == 200 and "likely missing" in d["summary"] and d["likely_missing"] == len(lm))
+    L = lines()
+    res("/__action: inbox has both entries (oldest first, delivered:false, context_md = the composed Markdown)",
+        len(L) == 2 and [e["verb"] for e in L] == ["ask", "brief"] and all(e["delivered"] is False for e in L)
+        and L[1]["context_md"] == md and L[1]["elements"] == basket and L[1]["text"] == ok["text"] and L[1]["proposal"] == ok["proposal"]
+        and all(e["id"] and e["created"] for e in L))
+    # end to end: the hook delivers what the server queued (a throw-away project that only holds the inbox)
+    proj = WORK / "proj"; (proj / "specs" / ".pipeline-state").mkdir(parents=True)
+    (proj / "specs" / ".pipeline-state" / "inbox.jsonl").write_text(inbox.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
+    print("INBOX " + str(proj), flush=True)
+finally:
+    srv.terminate()
+    try: srv.wait(timeout=5)
+    except Exception: srv.kill()
+PY
+      rpy "$W/t.py" "$ITDIR" "$W" > "$W/t.out" 2> "$W/t.err"
+      while IFS= read -r line; do
+        case "$line" in
+          "PASS  "*) echo "  PASS  ${line#PASS  }"; PASS=$((PASS+1));;
+          "FAIL  "*) echo "  FAIL  ${line#FAIL  }"; FAIL=$((FAIL+1));;
+        esac
+      done < "$W/t.out"
+      if ! grep -q '^INBOX ' "$W/t.out"; then echo "  FAIL  itinerary actions test script did not finish: $(tail -n 3 "$W/t.err" | tr '\n' ' ')"; FAIL=$((FAIL+1))
+      else
+        P="$W/proj"
+        out="$(CLAUDE_PROJECT_DIR="$P" bash "$II" < /dev/null 2>/dev/null)"; rc=$?
+        printf '%s' "$out" > "$W/e2e"
+        check "end to end: the hook attaches the Ask and the Brief the server queued (valid JSON, both elements' ids)" \
+              $([[ $rc -eq 0 ]] && rpy "$W/h.py" check "$W/e2e" "Why a separate list?" "Expired items should be removable" "Likely missing" && echo 0 || echo 1)
+        check "end to end: both are now delivered" $([[ "$(rpy "$W/h.py" count "$P/specs/.pipeline-state/inbox.jsonl")" == "2 0" ]] && echo 0 || echo 1)
+      fi
+    else
+      echo "  SKIP  composer/server tests need itinerary/demo (pipeline repo only) — 33 checks skipped"; SKIP=$((SKIP+33))
+    fi
+    rm -rf "$W"
+  else
+    echo "  SKIP  itinerary/actions.py or a working Python 3 not available — inbox/actions checks skipped"; SKIP=$((SKIP+12))
+  fi
+fi
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed, $SKIP skipped"
 [[ $FAIL -eq 0 ]]

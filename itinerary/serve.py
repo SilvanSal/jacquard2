@@ -14,6 +14,11 @@ project's own files. Compared with plain `python -m http.server` it:
   * lets the page open a project file or folder on this computer: POST /__open {path, action: "reveal" | "open"}
     shows a file selected in the file manager (reveal) or opens it with its default app (open); a folder
     (the graph view's folder nodes) is opened in the file manager for either action.
+  * queues an action from the map for Claude: POST /__action {verb: "ask" | "brief", elements: [element ids],
+    text, proposal?, state?, preview?} composes a context block from the model (actions.py) and appends it to
+    <project>/specs/.pipeline-state/inbox.jsonl, from where the UserPromptSubmit hook (hooks/itinerary-inbox.sh)
+    attaches it to the person's next chat message. With preview: true nothing is queued - the composed context is
+    returned for the "what Claude will see" panel.
 The bundled demo is at /itinerary/?state=demo/state.json.
 
 /__open is guarded: 127.0.0.1 only; Host (and Origin, when sent) must be localhost / 127.0.0.1 on this
@@ -21,6 +26,9 @@ port; a random per-process token (handed to the page by GET /__config, which oth
 no CORS headers) must be sent as X-Itinerary-Token; JSON body only; the path must resolve to an existing
 file or folder inside the project folder (not the project folder itself) and not be hidden (.env, .git/,
 .claude/ …); nothing goes through a shell.
+/__action has the same guards (Host/Origin, token, JSON only; body <= 32 KB) and in addition: the verb must be known,
+every element id must exist in the current model (state rebuilt once if an id is unknown), the text is capped at
+4000 chars, and the inbox is capped at 30 undelivered actions. Nothing is executed - it only queues text.
 """
 from __future__ import annotations
 
@@ -47,6 +55,9 @@ sys.dont_write_bytecode = True     # no __pycache__/ inside itinerary/
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(bs)
+_aspec = importlib.util.spec_from_file_location("itinerary_actions", HERE / "actions.py")
+actions = importlib.util.module_from_spec(_aspec)
+_aspec.loader.exec_module(actions)
 
 _lock = threading.Lock()
 _last: dict[str, float] = {}
@@ -61,6 +72,8 @@ TARGETS = {
 
 TOKEN = secrets.token_urlsafe(32)          # per process: a page from an older server run cannot use it
 MAX_BODY = 4096
+MAX_ACTION_BODY = 32 * 1024
+INBOX_OVERRIDE: Path | None = None         # --inbox FILE (tests): where /__action writes instead of the project's inbox
 
 
 def platform_name() -> str:
@@ -181,30 +194,49 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         return target
 
-    def do_POST(self):
-        if self._rel() != "__open":
-            self.send_error(405)
-            return
+    def _guarded_json(self, limit: int):
+        """Host/Origin, token, JSON content type, size cap, parse. Sends the error itself; returns the parsed body or None."""
         if not self._local_host():
             self._json(403, {"ok": False, "error": "local pages only"})
-            return
+            return None
         if not hmac.compare_digest(self.headers.get("X-Itinerary-Token") or "", TOKEN):
             self._json(403, {"ok": False, "error": "bad or missing token (reload the page)"})
-            return
+            return None
         if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
             self._json(415, {"ok": False, "error": "JSON only"})
-            return
+            return None
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = -1
-        if n <= 0 or n > MAX_BODY:
+        if n <= 0:
             self._json(400, {"ok": False, "error": "bad request"})
-            return
+            return None
+        if n > limit:
+            left = min(n, 256 * 1024)          # read (and drop) some of it so the client sees the answer, not a reset
+            while left > 0:
+                chunk = self.rfile.read(min(left, 65536))
+                if not chunk:
+                    break
+                left -= len(chunk)
+            self._json(413, {"ok": False, "error": f"body too large (max {limit} bytes)"})
+            return None
         try:
-            req = json.loads(self.rfile.read(n).decode("utf-8"))
+            return json.loads(self.rfile.read(n).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             self._json(400, {"ok": False, "error": "bad request"})
+            return None
+
+    def do_POST(self):
+        route = self._rel()
+        if route == "__action":
+            self._action()
+            return
+        if route != "__open":
+            self.send_error(405)
+            return
+        req = self._guarded_json(MAX_BODY)
+        if req is None:
             return
         action = req.get("action") if isinstance(req, dict) else None
         if action not in ("reveal", "open"):
@@ -220,6 +252,97 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(500, {"ok": False, "error": f"could not start the {'file manager' if action == 'reveal' else 'app'} ({e.__class__.__name__})"})
             return
         self._json(200, {"ok": True, "action": action, "kind": "folder" if target.is_dir() else "file"})
+
+    # ── the action primitive: POST /__action ──
+    @staticmethod
+    def _state_key(raw) -> str | None:
+        """'demo/state.json' (as in the page's ?state=) or 'itinerary/demo/state.json' -> a key of TARGETS."""
+        if raw in (None, ""):
+            return "itinerary/state.json"
+        if not isinstance(raw, str) or len(raw) > 200:
+            return None
+        k = raw.replace("\\", "/").lstrip("/")
+        for cand in (k, "itinerary/" + k):
+            if cand in TARGETS:
+                return cand
+        return None
+
+    def _load_model_state(self, rel: str, force: bool = False) -> dict | None:
+        if force:
+            _last.pop(rel, None)
+        regenerate(rel)
+        for _ in range(3):                      # state.json is replaced atomically, but a Windows reader can still collide
+            try:
+                st = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+                return st if isinstance(st.get("model"), dict) else None
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        return None
+
+    def _action(self):
+        req = self._guarded_json(MAX_ACTION_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict):
+            self._json(400, {"ok": False, "error": "bad request"})
+            return
+        verb = req.get("verb")
+        if verb not in ("ask", "brief"):
+            self._json(400, {"ok": False, "error": "unknown verb (ask | brief)"})
+            return
+        els = req.get("elements")
+        if (not isinstance(els, list) or not els or len(els) > actions.MAX_ELEMENTS
+                or not all(isinstance(i, str) and 0 < len(i) <= 300 for i in els)):
+            self._json(400, {"ok": False, "error": f"elements: 1 to {actions.MAX_ELEMENTS} element ids"})
+            return
+        text, proposal = req.get("text", ""), req.get("proposal", "")
+        if (not isinstance(text, str) or not isinstance(proposal, str)
+                or len(text) > actions.MAX_TEXT or len(proposal) > actions.MAX_TEXT):
+            self._json(400, {"ok": False, "error": f"text and proposal must be strings of at most {actions.MAX_TEXT} characters"})
+            return
+        if "\x00" in text or "\x00" in proposal:
+            self._json(400, {"ok": False, "error": "bad text"})
+            return
+        if proposal.strip() and verb != "brief":
+            self._json(400, {"ok": False, "error": "a proposal belongs to a brief"})
+            return
+        preview = req.get("preview") is True
+        if verb == "ask" and not text.strip() and not preview:
+            self._json(400, {"ok": False, "error": "an ask needs a question"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        state = self._load_model_state(key)
+        if state is None:
+            self._json(503, {"ok": False, "error": "the model is not available yet - try again in a moment"})
+            return
+        if not all(i in actions.Model(state).by_id for i in els):          # stale? rebuild once, then judge
+            state = self._load_model_state(key, force=True) or state
+        model = actions.Model(state)
+        unknown = [i for i in els if i not in model.by_id]
+        if unknown:
+            self._json(400, {"ok": False, "error": "unknown element ids", "unknown": [u[:80] for u in unknown[:5]]})
+            return
+        project = TARGETS[key]
+        composed = actions.compose(state, project, verb, els, text, proposal)
+        summary = actions.summary_line(verb, len(composed["elements"]), len(composed["likely_missing"]))
+        if preview:
+            self._json(200, {"ok": True, "preview": True, "summary": summary.replace(" queued", "", 1), "context_md": composed["context_md"],
+                             "likely_missing": composed["likely_missing"], "chars": len(composed["context_md"])})
+            return
+        inbox = INBOX_OVERRIDE or actions.inbox_path(project)
+        try:
+            if actions.pending_count(inbox) >= actions.MAX_PENDING:
+                self._json(429, {"ok": False, "error": "too many actions waiting - send a message in the chat first"})
+                return
+            entry = actions.new_entry(verb, composed["elements"], text, proposal, composed, key)
+            actions.append_inbox(inbox, entry)
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not write the inbox ({e.__class__.__name__})"})
+            return
+        self._json(200, {"ok": True, "id": entry["id"], "summary": summary, "likely_missing": len(composed["likely_missing"])})
 
     def do_HEAD(self):
         if self._hidden(self._rel()):
@@ -249,7 +372,12 @@ class Handler(SimpleHTTPRequestHandler):
 def main() -> int:
     ap = argparse.ArgumentParser(description="Serve the itinerary page for this project (localhost only).")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--inbox", default=None, help="write /__action entries to this file instead of the project's "
+                                                  "specs/.pipeline-state/inbox.jsonl (tests)")
     args = ap.parse_args()
+    global INBOX_OVERRIDE
+    if args.inbox:
+        INBOX_OVERRIDE = Path(args.inbox).resolve()
     handler = functools.partial(Handler, directory=str(ROOT))
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", args.port), handler)
