@@ -2,15 +2,15 @@
  * from stages.json + state.json at runtime, like the list; app.js hands it the data and the actions (open a
  * step, show a folder) through a small api object.
  *
- * Visual language: a step is a solid black circle (a little larger when the step weighs more); around it an
- * organic halo carries how finished it is — none before it starts, grown in proportion to the work done
- * (e.g. 1 of 3 pieces), full and settled when done, slowly alive where the project is now, warm when it
- * waits for you. Lines are straight. Files and folders are small dots in a tree under their step, shown only
- * when zoomed in or while their step is pointed at / focused (level of detail).
+ * Visual language: a step is a circle on the owner's hand-drawn stroke (a little larger when the step weighs
+ * more). A finished step is "hard baked" (a crisp disc and ring, nothing soft); a step still relevant carries an
+ * organic halo — grown in proportion to the work done (e.g. 1 of 3 pieces), slowly alive where the project is
+ * now, warm when it waits for you, an orbit when it is up next; a step not started is a small grey circle.
+ * Relations run on a rail (an offset copy of the stroke) while a step is pointed at. Files and folders are small
+ * dots in a tree beside their step, shown only when zoomed in or while their step is pointed at / focused.
  *
- * Layout is computed, never stored, and never moves (no physics): two phases per row, every row read left
- * → right like a line of text; a straight "carriage return" leads from the end of one row to the start of
- * the next. Every shape is seeded by the step's id, so nothing changes between polls / redraws.
+ * Layout is computed, never stored, and never moves (no physics): the stroke laid on its side, read left → right.
+ * Every shape is seeded by the step's id, so nothing changes between polls / redraws.
  * Pan / zoom is an SVG transform (wheel or pinch zooms at the pointer, drag pans, keyboard + − 0 and arrows). */
 (() => {
   'use strict';
@@ -25,20 +25,28 @@
 
   /* The flow line is the owner's hand-drawn stroke (itinerary/owner-spline.json, traced from the drawing): 48
    * arc-length-equidistant points from the start (the soft arc at the top) to the end (the small tight curl),
-   * normalised by the taller side (portrait, as drawn). It is drawn exactly — a centripetal Catmull-Rom curve
-   * through the points, uniform scale only, never rotated, stretched or varied — and the steps sit along it by
-   * arc length: the long diagonal carries the early phases, the big belly the per-piece build loop, the small
-   * curl at the end is the iteration loop ("then the next change"). Keep in sync with owner-spline.json
-   * (build-state.py --check compares them). */
+   * normalised by the taller side (portrait, as drawn). Screens are landscape, so the drawing is laid on its side:
+   * turned 90° counter-clockwise (x, y) → (y, −x) — a pure rotation, uniform scale, never mirrored, stretched or
+   * varied — so its start is on the LEFT and it reads left → right: the soft arc becomes a low hill, the long
+   * diagonal a long descent to the bottom, the big belly a round loop on the right (travelled counter-clockwise),
+   * the small curl a hook that turns back into the middle. It is drawn exactly (a centripetal Catmull-Rom curve
+   * through the points) and the steps sit along it by arc length: the hill and the descent carry the early
+   * phases, the belly the per-piece build loop, the curl the last phase and the iteration loop ("then the next
+   * change"). Keep in sync with owner-spline.json (build-state.py --check compares the points). */
   const OWNER = [[0.20273,0.0],[0.24516,0.01698],[0.28435,0.04057],[0.31977,0.06947],[0.35217,0.10179],[0.37792,0.13948],[0.38705,0.18381],[0.37554,0.22772],[0.35056,0.26595],[0.31811,0.2982],[0.28351,0.32817],[0.24871,0.35789],[0.21399,0.38771],[0.18028,0.41866],[0.14827,0.45134],[0.11825,0.48589],[0.09032,0.52216],[0.06481,0.56015],[0.0427,0.60019],[0.02505,0.6424],[0.01225,0.68633],[0.00368,0.73127],[0.0,0.77686],[0.00457,0.82233],[0.01736,0.8662],[0.03785,0.90706],[0.06648,0.94265],[0.10246,0.97078],[0.14433,0.98892],[0.18915,0.99798],[0.23482,1.0],[0.28032,0.99544],[0.32436,0.98316],[0.36672,0.96587],[0.40639,0.94308],[0.44225,0.9147],[0.47507,0.8828],[0.50477,0.84803],[0.5256,0.8075],[0.52887,0.76237],[0.50758,0.72227],[0.47906,0.68647],[0.44805,0.65284],[0.41822,0.61812],[0.39068,0.5818],[0.38916,0.53696],[0.41502,0.50008],[0.45851,0.48992]];
-  const SC = 920;           // the stroke's height in world px (uniform scale)
-  const U0 = 0.03, U1 = 0.925;   // the first and the last step, as a share of the stroke's length (the curl lies beyond)
-  const LOOPP = 1.25;       // the steps of the per-piece loop sit a little further apart (they fill the belly)
-  const PGAP = 0.4;         // where one phase ends and the next begins: this much more space (× a step)
+  const SC = 1250;          // the stroke's length across (the drawing's former height) in world px (uniform scale)
+  const OX = 0.52887;       // the drawing's width (as drawn): turned on its side this becomes its height
+  /* where the steps sit, as shares of the stroke's length: the phases before the per-piece loop on the hill and
+   * the descent, the loop in the belly, the phases after it from the belly's top into the curl */
+  const RANGE = { pre: [0.022, 0.455], loop: [0.505, 0.795], post: [0.84, 0.985] };
+  const PGAP = 0.45;        // where one phase ends and the next begins: this much more space (× a step)
+  /* the relation rail: an offset copy of the stroke on its exterior side (right of travel — outside the belly
+   * loop all the way, so it never crosses the stroke): lane 1 carries what a step reads, lane 2 who reads it */
+  const LANE = [18, 26, 34];
 
   // the stroke: Béziers through the points, densely sampled with arc length (for placing along it)
   function ownerStroke() {
-    const pts = OWNER.map(([x, y]) => [x * SC, y * SC]);
+    const pts = OWNER.map(([x, y]) => [y * SC, (OX - x) * SC]);   // turned 90° counter-clockwise
     const n = pts.length;
     const ext = [[2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]], ...pts, [2 * pts[n - 1][0] - pts[n - 2][0], 2 * pts[n - 1][1] - pts[n - 2][1]]];
     const dist = (a, b) => Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1e-6;   // centripetal (α = ½)
@@ -88,7 +96,25 @@
       const th = at(s).th, r = [-Math.sin(th), Math.cos(th)];   // the right-hand side of travel (y down)
       return k > 0.02 ? [-r[0], -r[1]] : k < -0.02 ? r : (r[1] >= 0 ? r : [-r[0], -r[1]]);
     };
-    return { L, at, d, outward, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
+    // the exterior side (right of travel, y down), from the tangent smoothed over ±w (calm, never jittery)
+    const right = (s, w = 12) => {
+      let tx = 0, ty = 0;
+      for (let k = -2; k <= 2; k++) { const a = at(s + k * w / 2 - 3), b = at(s + k * w / 2 + 3); tx += b.x - a.x; ty += b.y - a.y; }
+      const l = Math.hypot(tx, ty) || 1;
+      return [-ty / l, tx / l];
+    };
+    const off = (s, dd) => { const p = at(s), q = right(s); return { x: p.x + q[0] * dd, y: p.y + q[1] * dd }; };
+    // the offset copy of the stroke between two arc lengths at distance dd: a parallel track, as a smooth path
+    const rail = (s0, s1, dd) => {
+      const a = Math.max(0, Math.min(s0, s1)), b = Math.min(L, Math.max(s0, s1));
+      const n = Math.max(2, Math.ceil((b - a) / 7));
+      const p = [];
+      for (let i = 0; i <= n; i++) p.push(off(a + (b - a) * i / n, dd));
+      let o = `M${r1(p[0].x)} ${r1(p[0].y)}`;
+      for (let i = 1; i < p.length - 1; i++) o += ` Q${r1(p[i].x)} ${r1(p[i].y)} ${r1((p[i].x + p[i + 1].x) / 2)} ${r1((p[i].y + p[i + 1].y) / 2)}`;
+      return o + ` L${r1(p[p.length - 1].x)} ${r1(p[p.length - 1].y)}`;
+    };
+    return { L, at, d, outward, right, off, rail, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
   }
   let STROKE = null;
   const stroke = () => STROKE || (STROKE = ownerStroke());
@@ -168,7 +194,8 @@
    *   partly done  black; the halo grows AROUND the circle as an angular growth front from twelve o'clock,
    *                clockwise, over a sweep proportional to the work done (1 of 3 pieces → a third of the
    *                circumference), its leading edge soft and ragged (layers and strands reach different lengths)
-   *   done         black; the full, dense, settled, nearly symmetric halo in neutral ink + a crisp inner membrane
+   *   done         "hard baked": a solid black disc with a fine white kiln line inside, one crisp concentric ring
+   *                round it — no cloud, no motion (finished for sure)
    *   working now  a larger black circle; the richest halo, in the accent: it slowly morphs along its own field
    *                and breathes, with a fine double orbit of accent around it — the focal point of the map
    *   waiting      black; a warm halo with concentric organic ripples running outwards (as loud as "now")
@@ -184,9 +211,9 @@
    *              long, a step that looks skipped. Only the two most urgent tremble; others keep a still serrated edge
    *   turn     — something is in motion around it: the up-next orbit (with its small satellite) turns slowly;
    *              a step with helpers running in parallel slowly turns its strands
-   *   still    — done and not started
+   *   still    — done (never anything soft or moving) and not started
    * With reduced motion nothing moves: the serrated edge stays (still), the orbit stays, the breath stays still. */
-  const REACH = { done: 3.85, partial: 3.55, current: 4.7, waiting: 4.0, next: 2.75 };   // in circle radii
+  const REACH = { done: 1.75, partial: 3.55, current: 4.7, waiting: 4.0, next: 2.75 };   // in circle radii
   const reach = (n) => REACH[n.vis] || 1.45;
   const coreR = (v, R) => (v === 'current' ? R * 1.28 : v === 'waiting' ? R * 1.15 : v === 'future' || v === 'skipped' ? R * 0.72 : v === 'missing' ? R * 0.8 : R);
   const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -324,8 +351,10 @@
     const v = n.vis;
     let g;
     const spin = !!n.parallel;
-    if (v === 'done') g = cloud(n, uid, { f: 1, amp: 0.07, drift: 0.1, dens: 1.55, bands: 3, even: 0.55, floor: 0.06, spin }) + ring(n, 1.5, 80, 0.03, 'hmem');
-    else if (v === 'partial') g = cloud(n, uid, { f: 0.85, amp: 0.08, drift: 0, dens: 3.4, bands: 3, sweep: n.frac, spin }) + (n.upNext ? orbit(n) : '');
+    // done — finished for sure, "hard baked": no cloud, no motion, nothing organic — one crisp concentric ring
+    // around the solid disc (with the white kiln line inside it, see coreSvg), like a fired ceramic stamp
+    if (v === 'done') return `<g class="baked"><circle class="bk-ring" r="${r1(n.R + Math.max(2.6, n.R * 0.36))}"/></g>`;
+    if (v === 'partial') g = cloud(n, uid, { f: 0.85, amp: 0.08, drift: 0, dens: 3.4, bands: 3, sweep: n.frac, spin }) + (n.upNext ? orbit(n) : '');
     else if (v === 'current') {
       // the focal point: a larger circle (coreR), the richest halo in the accent, alive, and a fine double orbit
       const big = Object.assign({}, n, { R: n.R * 1.18 });
@@ -336,6 +365,8 @@
     else return '';
     return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}">${g}</g>`;
   }
+  // the circle itself; a finished step also carries a fine white kiln line inside its disc (the stamp's mark)
+  const coreSvg = (v, R) => `<circle class="core" r="${r1(coreR(v, R))}"/>` + (v === 'done' ? `<circle class="bk-in" r="${r1(R * 0.52)}"/>` : '');
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
   // ───────── model + layout ─────────
@@ -469,22 +500,35 @@
     });
 
     // ── the steps along the owner's stroke, by arc length: phases are contiguous stretches with a little more
-    //    space between them; the steps of the per-piece loop a little further apart (they fill the belly) ──
+    //    space between them — the phases before the per-piece loop on the hill and the descent, the loop in the
+    //    belly, the phases after it from the top of the belly into the curl (RANGE) ──
     const phases = CAT.phases.filter((ph) => CAT.stages.some((s) => s.phase === ph.id));
     const seq = phases.flatMap((ph) => st.filter((a) => a.s.phase === ph.id).map((a) => ({ a, ph })));
     const K = stroke();
-    let u = 0;
-    const pos = seq.map((q, i) => {
-      if (i) { const p = seq[i - 1]; u += (q.a.s.per_slice && p.a.s.per_slice ? LOOPP : 1) + (q.ph !== p.ph ? PGAP : 0); }
-      return u;
+    const isLoopPh = (ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice);
+    const li = phases.findIndex(isLoopPh);
+    const part = (q) => (li < 0 ? 'pre' : phases.indexOf(q.ph) < li ? 'pre' : phases.indexOf(q.ph) === li ? 'loop' : 'post');
+    const groups = { pre: [], loop: [], post: [] };
+    seq.forEach((q, i) => groups[part(q)].push(i));
+    const RG = Object.assign({}, RANGE);
+    if (!groups.loop.length) { groups.pre.push(...groups.post); groups.post = []; RG.pre = [RANGE.pre[0], RANGE.post[1]]; }
+    const uOf = new Array(seq.length);
+    Object.keys(groups).forEach((g) => {
+      const ix = groups[g];
+      if (!ix.length) return;
+      let u = 0;
+      const w = ix.map((i, k) => { if (k) u += 1 + (seq[i].ph !== seq[ix[k - 1]].ph ? PGAP : 0); return u; });
+      const [a, b] = RG[g];
+      ix.forEach((i, k) => { uOf[i] = ix.length === 1 ? (a + b) / 2 : a + (b - a) * (w[k] / u); });
     });
-    const sOf = (v) => K.L * (U0 + (U1 - U0) * (u ? v / u : 0));
+    const pos = uOf;
+    const sOf = (v) => K.L * v;
     const LH = 14;                       // step label line height
     const stageNode = new Map();
     const stages = seq.map(({ a, ph }, i) => {
       const s = sOf(pos[i]);
       const g = K.at(s);
-      const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x: g.x, y: g.y, th: g.th, s, idx: i, out: K.outward(s), R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
+      const n = add({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x: g.x, y: g.y, th: g.th, s, idx: i, part: part(seq[i]), out: K.right(s).map((v) => -v), rgt: K.right(s), R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
         alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, phase: ph, items: a.items });
       stageNode.set(a.s.id, n);
       // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
@@ -501,63 +545,77 @@
     stages.filter((n) => n.alert).sort((p, q) => q.alert.score - p.alert.score)
       .forEach((n, i) => { n.alert = Object.assign({}, n.alert, { live: i < 2 }); });
 
-    /* ── names and file trees: each beside its circle on the OUTER side of the bend (away from the centre of
-     * curvature), never on the stroke. A small collision pass: for every step, candidate places around the outer
-     * normal (turned a little, a little further out, and — dearer — the inner side) are scored against the stroke,
-     * the circles, the names placed so far and (lightly) the file trees; the cheapest wins. Boxes are measured as
-     * drawn at the fitted view (names grow up to LS_MAX when zoomed out). ── */
+    /* ── names and file trees: each beside its circle, never on the stroke. The relation rail runs on the stroke's
+     * exterior side (right of travel), so the names prefer the other side: above the hill (its outer side), above
+     * the descent, inside the belly loop, outside the curl. A small collision pass: for every step, candidate places
+     * around that normal (turned a little, a little further out, and — dearer — across the stroke, beyond the
+     * rail's band) are scored against the stroke, the rail's band, the circles and the living
+     * halos, the names placed so far and (lightly) the file trees; the cheapest wins. Boxes are measured as drawn
+     * at the fitted view (names grow up to LS_MAX when zoomed out). ── */
     const PF = `600 10px ${font}`, EF = `500 10px ${font}`;
     const strokePts = K.samples(5);
-    const circles = stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: coreR(n.vis, n.R) + 3 }));
+    const SB = strokePts.reduce((o, p) => ({ x0: Math.min(o.x0, p.x), y0: Math.min(o.y0, p.y), x1: Math.max(o.x1, p.x), y1: Math.max(o.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+    // obstacles: points with a weight (the stroke 22 · the rail's band 9)
+    const obst = strokePts.map((p) => ({ x: p.x, y: p.y, w: 22 }));
+    for (let s0 = 0; s0 <= K.L; s0 += 9) [12, LANE[0] + 2, LANE[1] + 2, LANE[2] + 1].forEach((dd) => { const q = K.off(s0, dd); obst.push({ x: q.x, y: q.y, w: 9 }); });
+    const circles = stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: coreR(n.vis, n.R) + 3, h: ['current', 'waiting'].includes(n.vis) ? n.R * reach(n) * 1.05 : ['partial', 'next'].includes(n.vis) ? n.R * reach(n) * 0.8 : 0 }));
     const hard = [], soft = [];
     const inter = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
     function cost(b, self, wSoft = 0.02) {
       let c = 0;
-      for (const p of strokePts) if (p.x > b.x0 - 3 && p.x < b.x1 + 3 && p.y > b.y0 - 3 && p.y < b.y1 + 3) c += 22;
+      for (const p of obst) if (p.x > b.x0 - 3 && p.x < b.x1 + 3 && p.y > b.y0 - 3 && p.y < b.y1 + 3) c += p.w;
       for (const q of circles) {
         if (q.id === self) continue;
-        const dx = Math.max(b.x0 - q.x, 0, q.x - b.x1), dy = Math.max(b.y0 - q.y, 0, q.y - b.y1);
-        if (Math.hypot(dx, dy) < q.r + 2) c += 60;
+        const dx = Math.max(b.x0 - q.x, 0, q.x - b.x1), dy = Math.max(b.y0 - q.y, 0, q.y - b.y1), dq = Math.hypot(dx, dy);
+        if (dq < q.r + 2) c += 60;
+        else if (dq < q.h) c += 30;           // another step's living halo
       }
       hard.forEach((h) => { c += inter(b, h) * 0.5; });
       soft.forEach((h) => { c += inter(b, h) * wSoft; });
+      // the map is wider than tall and fitted by its height: a name that reaches past the stroke's top or bottom
+      // makes the whole map smaller (sideways it costs less)
+      c += Math.max(0, SB.y0 - 6 - b.y0) * 0.45 + Math.max(0, b.y1 - SB.y1 - 6) * 0.45 + Math.max(0, SB.x0 - 40 - b.x0) * 0.03 + Math.max(0, b.x1 - SB.x1 - 40) * 0.03;
       return c;
     }
     // a box leaning away from (ax, ay) in direction u, clear of the circle's vertical axis cx (a stem runs there),
     // scaled by sc about the attach point (as the name grows when zoomed out)
     function lean(ax, ay, ux, uy, w, h, sc, cx) {
-      const anchor = ux >= 0 ? 'start' : 'end';
-      let x0 = anchor === 'start' ? ax : ax - w;
+      const anchor = !ux && !uy ? 'middle' : ux >= 0 ? 'start' : 'end';
+      let x0 = anchor === 'start' ? ax : anchor === 'middle' ? ax - w / 2 : ax - w;
       if (cx != null) x0 = anchor === 'start' ? Math.max(x0, cx + 6) : Math.min(x0, cx - 6 - w);
       const y0 = uy > 0.4 ? ay : uy < -0.4 ? ay - h : ay - h / 2;
       const S = (v, o) => o + (v - o) * sc;
-      return { x0: S(x0, ax), y0: S(y0, ay), x1: S(x0 + w, ax), y1: S(y0 + h, ay), tx: anchor === 'start' ? x0 : x0 + w, ty: y0, anchor, ox: ax, oy: ay };
+      return { x0: S(x0, ax), y0: S(y0, ay), x1: S(x0 + w, ax), y1: S(y0 + h, ay), tx: anchor === 'start' ? x0 : anchor === 'middle' ? x0 + w / 2 : x0 + w, ty: y0, anchor, ox: ax, oy: ay };
     }
     const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
     const DEG = Math.PI / 180;
     // a step's file tree: a straight stem from the circle (down or up, from its bottom/top or its outer side), the
     // dots reaching out on the name's side, beyond the name
-    function treeOf(n, lab, vy, side) {
+    function treeOf(n, lab, vy, side, lead = 0) {
       const items = n.items;
       if (!items.length) return null;
       const hx = lab.anchor === 'start' ? 1 : -1;
-      const sx = side ? n.x + hx * (n.R + 4) : n.x;
+      const sx = side ? n.x + hx * (n.R + 4 + lead) : n.x;
       const sy = side ? n.y : n.y + vy * (n.R + 4);
       const w = Math.max(...items.map((it) => 13 + (it.depth || 0) * 13 + 8 + it.lw));
       const tx0 = hx > 0 ? sx - 3 : sx - w, tx1 = hx > 0 ? sx + w : sx + 3;
       let y0 = n.y + vy * (n.R + 13);
       if (lab.x1 > tx0 && lab.x0 < tx1) y0 = vy > 0 ? Math.max(y0, lab.y1 + 10) : Math.min(y0, lab.y0 - 10);
       const yl = y0 + vy * AP * (items.length - 1);
-      return { hx, vy, sx, sy, y0, box: { x0: tx0, x1: tx1, y0: Math.min(y0, yl) - 8, y1: Math.max(y0, yl) + 8 } };
+      return { hx, vy, sx, sy, y0, lead, box: { x0: tx0, x1: tx1, y0: Math.min(y0, yl) - 8, y1: Math.max(y0, yl) + 8 } };
     }
     stages.forEach((n) => {
       n.items.forEach((it) => { it.lab = shorten(it.label || baseName(it.path), ALW - (it.depth || 0) * 13, AF); it.lw = measure(it.lab, AF); });
       const w = Math.max(...n.lines.map((l) => measure(l, SF)), 20), h = n.lines.length * LH + 2;
       const cr = coreR(n.vis, n.R);
       let best = null;
-      [[1, 0], [-1, 16]].forEach(([sgn, sideCost]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => [0, 12, 26].forEach((far) => {
+      // in the belly the names go outside the loop, beyond the rail's lanes (inside, the loop is too narrow); elsewhere
+      // on the side away from the rail
+      const outer = n.part === 'loop';
+      [[1, outer ? 12 : 0, [0, 12, 26]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
         const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
         const dd = cr + 7 + far;
+        if (sgn < 0) far = fi * 12;
         const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, LS_MAX, n.x);
         let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, n.id);
         let tree = null;
@@ -565,7 +623,12 @@
           const opts = [];
           const cy = (lab.y0 + lab.y1) / 2;
           const vys = cy > n.y + 6 ? [1] : cy < n.y - 6 ? [-1] : [n.out[1] >= 0 ? 1 : -1, n.out[1] >= 0 ? -1 : 1];
-          vys.forEach((vy, k) => [false, true].forEach((side) => { const t = treeOf(n, lab, vy, side); t.c = cost(t.box, n.id, 0.05) * 0.3 + k * 2 + (side ? 1 : 0); opts.push(t); }));
+          // a name beyond the rail: its tree may hang there too, joined to the circle by a short level lead
+          const leads = sgn < 0 ? [0, LANE[2] - n.R] : [0];
+          vys.forEach((vy, k) => [false, true].forEach((side) => leads.forEach((ld) => {
+            if (ld && !side) return;
+            const t = treeOf(n, lab, vy, side, ld); t.c = cost(t.box, n.id, 0.05) * 0.3 + k * 2 + (side ? 1 : 0); opts.push(t);
+          })));
           tree = opts.sort((p, q) => p.c - q.c)[0];
           c += tree.c;
         }
@@ -597,39 +660,61 @@
         parents[depth] = m;
         const from = depth ? parents[depth - 1] : null;
         const sx = from ? from.x : T.sx, sy = from ? from.y + T.vy * 3.5 : T.sy;
+        const lead = !from && T.lead ? `M${r1(n.x + T.hx * (coreR(n.vis, n.R) + 2))} ${r1(sy)} H${r1(sx)}` : `M${r1(sx)} ${r1(sy)}`;
         edges.push({ id: `e:${(from || n).id}>${m.id}`, a: (from || n).id, b: m.id, owner: n.sid, cls: `e-sat${m.exists ? ' is-real' : ' is-plan'}`,
-          d: `M${r1(sx)} ${r1(sy)} V${r1(ay)} H${r1(ax - T.hx * 4.5)}` });
+          d: `${lead} V${r1(ay)} H${r1(ax - T.hx * 4.5)}` });
         if (it.slicesRoot) n.sliceFolder = m;
       });
       grow(T.box);
     });
 
-    // phases: a small name in spaced capitals near the start of each phase's stretch, on the inner side when it
-    // fits there (the names of the steps take the outer side)
+    // phases: a small name in spaced capitals beside its own stretch of the stroke — on the exterior side, beyond the
+    // rail's lanes, when it fits there (the names of the steps take the other side); it must sit nearer its own steps
+    // than any other phase's, so it never reads as the name of its neighbour
     stages.filter((n, i) => !i || stages[i - 1].phase !== n.phase).forEach((f) => {
       const ph = f.phase, index = CAT.phases.indexOf(ph);
-      const w = measure(String(index + 1).padStart(2, '0'), `500 10px ${font}`) + 9 + measure(ph.title.toUpperCase(), PF) + ph.title.length * 1.6, h = 12;
-      const back = K.at(f.s - 34);                       // a little before the phase's first step
+      const own = stages.filter((m) => m.phase === ph), lastS = own[own.length - 1].s;
+      // one line, or (a little dearer) two, split at the word nearest the middle — a long name fits more places
+      const numW = measure(String(index + 1).padStart(2, '0'), `500 10px ${font}`) + 9;
+      const capW = (t) => measure(t.toUpperCase(), PF) + t.length * 1.6;
+      const words = ph.title.split(' ');
+      let cut = 1, bestD = Infinity;
+      for (let k = 1; k < words.length; k++) { const dd = Math.abs(capW(words.slice(0, k).join(' ')) - capW(words.slice(k).join(' '))); if (dd < bestD) { bestD = dd; cut = k; } }
+      const forms = [[ph.title]].concat(words.length > 2 ? [[words.slice(0, cut).join(' '), words.slice(cut).join(' ')]] : []);
+      const near = (b, list) => Math.min(...list.map((m) => Math.hypot((b.x0 + b.x1) / 2 - m.x, (b.y0 + b.y1) / 2 - m.y)));
+      const foreign = stages.filter((m) => m.phase !== ph);
       let best = null;
-      [[-1, 0], [1, 8]].forEach(([sgn, sc0]) => [0, 30, -30, 60, -60].forEach((ang) => [30, 46, 64].forEach((dd) => {
-        const o = K.outward(f.s - 34);
-        const uu = rot([o[0] * sgn, o[1] * sgn], ang * DEG);
-        const b = lean(back.x + uu[0] * dd, back.y + uu[1] * dd, uu[0], uu[1], w, h, PS_MAX);
-        const c = sc0 + Math.abs(ang) / 30 + (dd - 30) / 16 + cost(b, null) + Math.hypot((b.x0 + b.x1) / 2 - f.x, (b.y0 + b.y1) / 2 - f.y) / 40;
-        if (!best || c < best.c) best = { c, b };
-      })));
+      [f.s - 30, (f.s + lastS) / 2, ...own.map((m) => m.s), lastS + 30].forEach((sA, ai) => {
+        const back = K.at(sA), o = K.right(sA);
+        const inn = f.part === 'loop';   // the loop's name sits inside the belly (its steps' names are outside)
+        forms.forEach((lines, fi) => {
+          const w = numW + Math.max(...lines.map(capW)), h = lines.length * 13 - 1;
+          [[1, inn ? 6 : 0, [LANE[2] + 10, LANE[2] + 24, LANE[2] + 41, LANE[2] + 63]], [-1, inn ? 0 : 5, [30, 46, 64, 86]]].forEach(([sgn, sc0, dds]) => [0, 30, -30, 60, -60].forEach((ang) => dds.forEach((dd, di) => {
+            const uu = rot([o[0] * sgn, o[1] * sgn], ang * DEG);
+            const b = lean(back.x + uu[0] * dd, back.y + uu[1] * dd, uu[0], uu[1], w, h, PS_MAX);
+            const dOwn = near(b, own), dFor = near(b, foreign);
+            // two phase names never stack: each keeps a clear field round it from the others
+            const fat = { x0: b.x0 - 22, y0: b.y0 - 18, x1: b.x1 + 22, y1: b.y1 + 18 };
+            const crowd = regions.reduce((t, r) => t + inter(fat, r.box), 0) * 0.25;
+            const c = sc0 + fi * 2.5 + Math.min(ai, 1) * 0.8 + Math.abs(ang) / 30 + di * 1.0 + cost(b, null) + crowd + dOwn / 40 + (dFor < dOwn * 1.15 ? 14 : 0);
+            if (!best || c < best.c) best = { c, b, lines };
+          })));
+        });
+      });
       hard.push(best.b);
-      regions.push({ ph, index, lx: best.b.tx, ly: best.b.ty + 9.5, ox: best.b.ox, oy: best.b.oy, anchor: best.b.anchor, box: best.b });
+      regions.push({ ph, index, lines: best.lines, numW, lx: best.b.tx, ly: best.b.ty + 9.5, ox: best.b.ox, oy: best.b.oy, anchor: best.b.anchor, box: best.b });
     });
     // a quiet label near a point (the loops' notes), placed by the same rule
-    function note(x, y, text, dirs, extra = 0) {
+    function note(x, y, text, dirs, extra = 0, grid = 0) {
       const w = measure(text, EF) + text.length * 0.3, h = 12;
       let best = null;
-      dirs.forEach(([ux, uy], k) => [0, 10, 22].forEach((dd) => {
-        const b = lean(x + ux * dd, y + uy * dd, ux, uy, w, h, PS_MAX);
-        const c = k * 1.5 + dd / 10 + cost(b, null) + extra;
+      const offs = [[0, 0]];
+      for (let gx = -grid; gx <= grid; gx += 20) for (let gy = -grid; gy <= grid; gy += 16) if (gx || gy) offs.push([gx, gy]);
+      offs.forEach(([gx, gy]) => dirs.forEach(([ux, uy], k) => [0, 10, 22].forEach((dd) => {
+        const b = lean(x + gx + ux * dd, y + gy + uy * dd, ux, uy, w, h, PS_MAX);
+        const c = k * 1.5 + dd / 10 + Math.hypot(gx, gy) / 25 + cost(b, null) + extra;
         if (!best || c < best.c) best = { c, b };
-      }));
+      })));
       hard.push(best.b);
       return best.b;
     }
@@ -650,47 +735,40 @@
     });
 
     // ── loops: no curves of their own — the belly and the curl of the stroke are the loops ──
-    // per piece: a quiet straight return across the belly, last step of the loop → its first, with its count inside
+    // per piece: the belly of the stroke is the loop (no line of its own) — its note sits inside it, with its count
     const loopNodes = stages.filter((n) => n.stage.per_slice);
     if (loopNodes.length > 1) {
-      const a = loopNodes[loopNodes.length - 1], b = loopNodes[0];
+      const a = loopNodes[0], b = loopNodes[loopNodes.length - 1];
       const piecesDone = sl.filter((x) => x.done).length;
-      const ph = b.phase || {};
-      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
-      const qa = (coreR(a.vis, a.R) + 6) / l, qb = (coreR(b.vis, b.R) + 8) / l;
-      // the label sits in the belly, near the middle of the loop's steps
-      const cx = loopNodes.reduce((t, n) => t + n.x, 0) / loopNodes.length, cy = loopNodes.reduce((t, n) => t + n.y, 0) / loopNodes.length;
-      const mx = (cx + (a.x + b.x) / 2) / 2, my = (cy + (a.y + b.y) / 2) / 2;
-      const text = sl.length ? `every piece · ${piecesDone} of ${sl.length} done` : 'every piece';
-      const lb = note(mx, my - 10, text, [[0, -1], [0, 1], [-1, 0], [1, 0]]);
-      edges.push({ id: `e:loop:${a.id}>${b.id}`, a: a.id, b: b.id, cls: `e-loop${piecesDone ? ' is-trail' : ''}`, arrow: true,
-        d: `M${r1(a.x + dx * qa)} ${r1(a.y + dy * qa)} L${r1(b.x - dx * qb)} ${r1(b.y - dy * qb)}`,
-        label: text, lx: lb.tx, ly: lb.ty + 9, anchor: lb.anchor, ox: lb.ox, oy: lb.oy, always: true, tip: ph.loop || 'Repeats for every piece' });
+      const ph = a.phase || {};
+      let cx = 0, cy = 0, k = 0;
+      for (let s0 = a.s - 60; s0 <= b.s + 60; s0 += 10) { const p = K.at(s0); cx += p.x; cy += p.y; k++; }
+      cx /= k; cy /= k;
+      const text = sl.length ? `↻ every piece · ${piecesDone} of ${sl.length} done` : '↻ every piece';
+      const lb = note(cx, cy, text, [[0, 0]], 0, 100);
+      edges.push({ id: `e:loop:${a.id}`, a: a.id, b: b.id, cls: 'e-loop e-note e-pieces', label: text, lx: lb.tx, ly: lb.ty + 9, anchor: lb.anchor, ox: lb.ox, oy: lb.oy, always: true, tip: ph.loop || 'Repeats for every piece' });
       grow(lb);
     }
     // the iteration loop: the curl at the end of the stroke, with its note; the ways back appear while you point
     const curl = K.at(K.L), curl2 = K.at(K.L - 60);
     const cxl = (curl.x + curl2.x) / 2, cyl = (curl.y + curl2.y) / 2;
-    const nb = note(cxl, cyl, '↺ then the next change', [[1, 0], [0, -1], [-1, 0], [0, 1]]);
+    const nb = note(cxl, cyl, '↺ then the next change', [[1, 0], [0, -1], [-1, 0], [0, 1]], 0, 40);
     edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', label: '↺ then the next change', lx: nb.tx, ly: nb.ty + 9, anchor: nb.anchor, ox: nb.ox, oy: nb.oy, always: true });
     grow(nb);
-    // the ways back (shown while you point at one of the two ends): straight dashed lines, a little inside the bend
+    // the ways back (shown while you point at one of the two ends): on the rail too — its third, outermost lane,
+    // dashed, from the step that may send the work back to the step it returns to (see rails)
+    stages.forEach((n) => { n.backs = []; });
     stages.forEach((a) => (a.stage.returns || []).forEach((r) => {
       const b = stageNode.get(r.to);
-      if (!b) return;
-      const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
-      const mid = K.outward((a.s + b.s) / 2), off = Math.min(14, l * 0.12);
-      const ox = -mid[0] * off, oy = -mid[1] * off;
-      const qa = (coreR(a.vis, a.R) + 6) / l, qb = (coreR(b.vis, b.R) + 8) / l;
-      const x0 = a.x + dx * qa + ox, y0 = a.y + dy * qa + oy, x1 = b.x - dx * qb + ox, y1 = b.y - dy * qb + oy;
-      edges.push({ id: `e:ret:${a.id}>${b.id}`, a: a.id, b: b.id, cls: 'e-ret', arrow: true, d: `M${r1(x0)} ${r1(y0)} L${r1(x1)} ${r1(y1)}`,
-        label: `if ${r.when}`, lx: x0 + (x1 - x0) * 0.62 + ox * 0.8, ly: y0 + (y1 - y0) * 0.62 + oy * 0.8, anchor: 'middle', hover: true, tip: `Back to “${b.stage.title}” for ${r.when}` });
+      if (!b || b === a) return;
+      const w = { from: a, to: b, when: r.when };
+      a.backs.push(w);
+      if (!b.backs.includes(w)) b.backs.push(w);
     }));
 
     /* ── relations: what a step reads, and who reads what it makes (stages.json `uses`: the output globs each step
-     * reads, from the pipeline docs' "Reads" lines). Drawn only while you point at a step (or a file): straight thin
-     * lines, inputs solid ink, consumers dotted grey, each with a small arrowhead at the reading end. Neighbours on
-     * the line need none — their stretch of the stroke already joins them. ── */
+     * reads, from the pipeline docs' "Reads" lines). Not lines of their own: while you point at a step (or a file)
+     * they run along the rail — an offset copy of the stroke on its exterior side (drawn in create → rails). ── */
     const makers = new Map();
     CAT.stages.forEach((s) => (s.outputs || []).forEach((o) => { if (!makers.has(o.glob)) makers.set(o.glob, []); makers.get(o.glob).push({ sid: s.id, label: o.label }); }));
     stages.forEach((n) => { n.ins = []; n.outs = []; n.reads = []; });
@@ -701,11 +779,6 @@
       if (!n.ins.includes(p)) n.ins.push(p);
       if (!p.outs.includes(n)) p.outs.push(n);
     })));
-    const line = (p, q, rp, rq) => { const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1; return `M${r1(p.x + dx * rp / l)} ${r1(p.y + dy * rp / l)} L${r1(q.x - dx * rq / l)} ${r1(q.y - dy * rq / l)}`; };
-    stages.forEach((n) => n.ins.forEach((p) => {
-      if (Math.abs(p.idx - n.idx) === 1) return;
-      edges.push({ id: `e:rel:${p.id}>${n.id}`, a: p.id, b: n.id, cls: 'e-rel', arrow: true, d: line(p, n, coreR(p.vis, p.R) + 5, coreR(n.vis, n.R) + 7) });
-    }));
     // a file or folder: the steps that read it (its maker is its own step)
     const reads = (g, m) => {
       const gs = sub(g);
@@ -716,7 +789,6 @@
     };
     nodes.filter((m) => m.kind !== 'stage' && !m.input).forEach((m) => {
       m.readers = stages.filter((n) => n.sid !== m.owner && (n.stage.uses || []).some((g) => reads(g, m)));
-      m.readers.forEach((n) => edges.push({ id: `e:frel:${m.id}>${n.id}`, a: m.id, b: n.id, cls: 'e-frel', arrow: true, d: line(m, n, 5, coreR(n.vis, n.R) + 7) }));
     });
 
     // neighbourhoods (hover / focus highlights these)
@@ -724,6 +796,9 @@
     const link = (p, q) => { if (adj.has(p) && adj.has(q)) { adj.get(p).add(q); adj.get(q).add(p); } };
     edges.forEach((e) => { if (!/^e:(seg|stroke|trail)/.test(e.id)) link(e.a, e.b); });
     stages.forEach((n, i) => { if (stages[i - 1]) link(n.id, stages[i - 1].id); });
+    stages.forEach((n) => n.ins.forEach((p) => link(p.id, n.id)));
+    stages.forEach((n) => n.backs.forEach((w) => link(w.from.id, w.to.id)));
+    nodes.forEach((m) => (m.readers || []).forEach((n) => link(m.id, n.id)));
     // every step of the loop works in the piece folders
     const sf = sliceHost && stageNode.get(sliceHost.id) && stageNode.get(sliceHost.id).sliceFolder;
     if (sf) writers.forEach((s) => link('s:' + s.id, sf.id));
@@ -740,11 +815,11 @@
       n.box = { x0: Math.min(n.x - n.R * 3.6, n.lab.x0), y0: Math.min(n.y - n.R * 3.6, n.lab.y0), x1: Math.max(n.x + n.R * 3.6, n.lab.x1), y1: Math.max(n.y + n.R * 3.6, n.lab.y1) };
     });
     hard.forEach(fgrow);
-    const M = 14;
+    const M = 22;                        // (the rail, shown only while pointing, lies within this margin)
     const bounds = { x: fit.x0 - M, y: fit.y0 - M, w: fit.x1 - fit.x0 + 2 * M, h: fit.y1 - fit.y0 + 2 * M };
     grow(fit);
     const extent = { x: ext.x0 - M, y: ext.y0 - M, w: ext.x1 - ext.x0 + 2 * M, h: ext.y1 - ext.y0 + 2 * M };
-    return { nodes: order, edges, regions, adj, byId, stageNode, bounds, extent };
+    return { nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages };
   }
 
   // ───────── drawing ─────────
@@ -756,7 +831,7 @@
     const hs = haloSvg(n, uid, live);
     const halo = (hs ? `<g class="${HK[v] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(n, n.alert.live && !reduced()) : '');
     // not started: a smaller grey circle; skipped: a dashed outline; now: a larger one; otherwise solid black
-    const core = `<circle class="core" r="${r1(coreR(v, R))}"/>`;
+    const core = coreSvg(v, R);
     // a decision of yours at this step: a tiny mark at the circle's upper right
     let mark = '';
     if (n.gate) {
@@ -783,6 +858,7 @@
       const out = [];
       if (n.reads && n.reads.length) out.push(['Reads', names(n.reads.map((t, i) => (i ? lc(soft(t)) : soft(t))), 5)]);
       if (n.outs && n.outs.length) out.push(['Feeds', names(n.outs.map((m) => m.stage.title))]);
+      (n.backs || []).forEach((w) => out.push(w.from === n ? ['Back to', `${w.to.stage.title}, if ${w.when}`] : ['Back here from', `${w.from.stage.title}, if ${w.when}`]));
       return out;
     }
     return n.readers && n.readers.length ? [['Read by', names(n.readers.map((m) => m.stage.title))]] : [];
@@ -817,7 +893,7 @@
     const m = { id: 'ic-' + (n.sid || n.id || n.vis), vis: n.vis, frac: n.frac, upNext: n.upNext, alert: n.alert, parallel: n.parallel, R };
     const hs = haloSvg(m, 'ic' + (iconSeq++), m.vis === 'current' && !reduced());
     const tr = m.alert ? tremSvg(m, m.alert.live && !reduced()) : '';
-    return `<svg class="g-ic" viewBox="-13 -13 26 26" aria-hidden="true"><g class="gs v-${esc(m.vis)}">${hs ? `<g class="${HK[m.vis] || 'hk-ink'}">${hs}</g>` : ''}${tr}<circle class="core" r="${r1(coreR(m.vis, R))}"/></g></svg>`;
+    return `<svg class="g-ic" viewBox="-13 -13 26 26" aria-hidden="true"><g class="gs v-${esc(m.vis)}">${hs ? `<g class="${HK[m.vis] || 'hk-ink'}">${hs}</g>` : ''}${tr}${coreSvg(m.vis, R)}</g></svg>`;
   }
 
   function create(host, api) {
@@ -841,7 +917,7 @@
           <marker id="g-arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.6 1.8 L6 4 L1.6 6.2" fill="none" stroke="context-stroke" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></marker>
           ${blurs}
         </defs>
-        <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-nodes"></g></g>
+        <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-rails" aria-hidden="true"></g><g class="g-nodes"></g></g>
       </svg>
       <div class="g-cellwrap" hidden><div class="g-cellbody"></div><div class="g-cell-link" aria-hidden="true"></div>
         <div class="g-cellcard" role="dialog" aria-modal="false" aria-labelledby="g-cell-title"></div></div>
@@ -862,8 +938,9 @@
         <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
         <span class="lg-mo">still · the rest</span>
         <span class="lg-mo lg-mo-k">Point at a step</span>
-        <span class="lg-mo lg-rel">${LEG('<path class="lg-in" d="M-11 0 H8" marker-end="url(#g-arr)"/>', '-12 -6 24 12')}what it reads</span>
-        <span class="lg-mo lg-rel">${LEG('<path class="lg-out" d="M-11 0 H8" marker-end="url(#g-arr)"/>', '-12 -6 24 12')}who reads it</span>
+        <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 7 H13"/><circle class="lg-c" cx="-9" cy="7" r="2.2"/><circle class="lg-c" cx="9" cy="7" r="2.2"/><path class="lg-in" d="M-9 -1 H9"/><path class="lg-in" d="M-9 -1 V4"/><path class="lg-in" d="M9 -1 V4.2" marker-end="url(#g-arr)"/>', '-14 -5 28 15')}what it reads</span>
+        <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 7 H13"/><circle class="lg-c" cx="-9" cy="7" r="2.2"/><circle class="lg-c" cx="9" cy="7" r="2.2"/><path class="lg-out" d="M-9 -3 H9"/><path class="lg-in" d="M-9 -3 V4"/><path class="lg-out" d="M9 -3 V4.2" marker-end="url(#g-arr)"/>', '-14 -5 28 15')}who reads it</span>
+        <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 7 H13"/><circle class="lg-c" cx="-9" cy="7" r="2.2"/><circle class="lg-c" cx="9" cy="7" r="2.2"/><path class="lg-back" d="M9 -3 H-9"/><path class="lg-back" d="M9 -3 V4"/><path class="lg-back" d="M-9 -3 V4.2" marker-end="url(#g-arr)"/>', '-14 -5 28 15')}way back</span>
         <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files (zoom in)</span>
       </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
@@ -874,7 +951,7 @@
       </div>`;
     const svg = host.querySelector('.g-svg');
     const vp = host.querySelector('.g-vp');
-    const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes');
+    const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes'), gL = host.querySelector('.g-rails');
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
     const cellWrap = host.querySelector('.g-cellwrap'), cellBody = host.querySelector('.g-cellbody'), cellCard = host.querySelector('.g-cellcard'), cellLink = host.querySelector('.g-cell-link');
 
@@ -959,7 +1036,7 @@
       fitSnap = f;
       const n = nowNode();
       // only when the whole map is too small to read does it drift towards "now"
-      if (!n || f.k >= 0.42 || api.keepFit && api.keepFit()) return;   // ~ under 620 px wide
+      if (!n || (f.k >= 0.42 || visW() >= 620) || api.keepFit && api.keepFit()) return;   // only on narrow panes (under 620 px wide)
       const k = Math.min(1, f.k * 1.3);
       if (k > f.k * 1.05) setTimeout(() => { if (view.k === f.k && view.x === f.x) animateTo(contain(centreOn(n, k)), 1100); }, reduced() ? 0 : 700);
     }
@@ -969,7 +1046,7 @@
       G = buildGraph(api.data());
       gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
-        return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.ph.title)}</tspan></text></g>`;
+        return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.lines[0])}</tspan>${r.lines[1] ? `<tspan x="${r1(r.anchor === 'end' ? r.lx : r.lx + r.numW)}" dy="13">${esc(r.lines[1])}</tspan>` : ''}</text></g>`;
       }).join('');
       gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${esc(e.label)}</text>` : ''}</g>`).join('');
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
@@ -1018,13 +1095,49 @@
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', !!nb && nb.has(el.dataset.id)));
       gE.querySelectorAll('.ge').forEach((el) => {
         const a = el.dataset.a === id, b = el.dataset.b === id;
-        // relation lines: a step's inputs (it reads) and consumers (they read it); a file's readers only from the file
-        const rel = el.classList.contains('e-rel'), frel = el.classList.contains('e-frel');
-        const on = !!nb && (frel ? a : a || b || (!rel && !!hlOwner && el.dataset.owner === hlOwner));
-        el.classList.toggle('on', on);
-        if (rel || frel) { el.classList.toggle('as-in', on && b && !frel); el.classList.toggle('as-out', on && a); }
+        el.classList.toggle('on', !!nb && (a || b || (!!hlOwner && el.dataset.owner === hlOwner)));
       });
+      gL.innerHTML = n && !svg.classList.contains('is-cellmode') ? railsSvg(n) : '';
       showTrees();
+    }
+    /* The relation rail: what a step reads and who reads it, routed along an offset copy of the flow stroke on its
+     * exterior side — a parallel track, like an extrusion of the line — never a chord across the map. Lane 1
+     * (LANE[0] from the stroke) carries the inputs: solid ink, from each step it reads to the step pointed at, where
+     * a small arrowhead points into it. Lane 2 (LANE[1]) carries the consumers: dotted grey, from it to each step
+     * that reads it, an arrowhead into each reader. Lane 3 (LANE[2]) carries the ways back, dashed. Every step involved joins its lane by a short perpendicular
+     * tick (a small junction dot where it meets the rail). A file or folder: the same, from its step to its readers. */
+    function railsSvg(m) {
+      const K = G.K;
+      const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
+      if (!src) return '';
+      const ins = m.kind === 'stage' ? m.ins : [], outs = m.kind === 'stage' ? m.outs : (m.readers || []);
+      const backs = m.kind === 'stage' ? m.backs : [];
+      if (!ins.length && !outs.length && !backs.length) return '';
+      const edge = (q) => coreR(q.vis, q.R) + 2.5;
+      const P = (q) => `${r1(q.x)} ${r1(q.y)}`;
+      const tick = (q, d, cls, arrow) => `<path class="${cls}" d="M${P(K.off(q.s, d))} L${P(K.off(q.s, edge(q)))}"${arrow ? ' marker-end="url(#g-arr)"' : ''}/>`;
+      const dot = (q, d, cls) => { const p = K.off(q.s, d); return `<circle class="${cls}" cx="${r1(p.x)}" cy="${r1(p.y)}" r="1.7"/>`; };
+      const lane = (list, d, cls) => {
+        if (!list.length) return '';
+        const ss = list.map((q) => q.s).concat(src.s);
+        return `<path class="${cls}" d="${K.rail(Math.min(...ss), Math.max(...ss), d)}"/>`;
+      };
+      let o = lane(ins, LANE[0], 'rl rl-in') + lane(outs, LANE[1], 'rl rl-out');
+      ins.forEach((q) => { o += tick(q, LANE[0], 'rt rt-in') + dot(q, LANE[0], 'rj rj-in'); });
+      outs.forEach((q) => { o += tick(q, LANE[1], 'rt rt-out', true) + dot(q, LANE[1], 'rj rj-out'); });
+      // the ways back: lane 3, dashed, from the step that sends the work back to the step it returns to
+      backs.forEach((w) => {
+        o += `<path class="rl rl-back" d="${K.rail(w.to.s, w.from.s, LANE[2])}"/>`;
+        if (w.from !== src) o += tick(w.from, LANE[2], 'rt rt-back');
+        if (w.to !== src) o += tick(w.to, LANE[2], 'rt rt-back', true);
+        o += dot(w.from, LANE[2], 'rj rj-back') + dot(w.to, LANE[2], 'rj rj-back');
+      });
+      // the step pointed at (or the file's own step): one tick out to the outermost lane it uses
+      const top = backs.length ? LANE[2] : outs.length ? LANE[1] : LANE[0];
+      o += tick(src, top, 'rt rt-src', ins.length > 0 || backs.some((w) => w.to === src));
+      if (ins.length) o += dot(src, LANE[0], 'rj rj-in');
+      if (outs.length) o += dot(src, LANE[1], 'rj rj-src');
+      return `<g class="rails${m.kind === 'stage' ? '' : ' is-file'}">${o}</g>`;
     }
     let tipFor = null, tipTimer = null;
     function showTip(id, delay = 90) {
@@ -1035,7 +1148,7 @@
         tip.innerHTML = api.tipHtml(n) + (n.gate ? `<span class='g-tip-st g-tip-you dm-${esc(n.gate)}'>You decide here · ${esc(GATE_TXT[n.gate] || n.gate)}</span>` : '')
           + (n.alert ? `<span class='g-tip-st g-tip-alert tk-${esc(n.alert.kind)}'>${esc(n.alert.text)}</span>` : '')
           + (n.parallel ? `<span class='g-tip-st'>Helpers working here in parallel</span>` : '')
-          + relParts(n).map(([k, v]) => `<span class='g-tip-rel g-tip-${k === 'Reads' ? 'in' : 'out'}'><b>${esc(k)}</b> ${esc(v)}</span>`).join('');
+          + relParts(n).map(([k, v]) => `<span class='g-tip-rel g-tip-${k === 'Reads' ? 'in' : /^Back/.test(k) ? 'back' : 'out'}'><b>${esc(k)}</b> ${esc(v)}</span>`).join('');
         tip.hidden = false;
         tipFor = id;
         placeTip(id);
@@ -1053,7 +1166,26 @@
       x = Math.max(8, Math.min(x, visW() - w - 8));
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     }
-    function placeTip(id) { const n = G.byId.get(id); if (n && !tip.hidden) placeAt(tip, n, false); }
+    // the tooltip goes where it hides least of what the pointing shows: of the candidate places round the node, the one
+    // covering the fewest highlighted steps and rail junctions (never the node itself)
+    function placeTip(id) {
+      const n = G.byId.get(id);
+      if (!n || tip.hidden) return;
+      const p = screenOf(n), w = tip.offsetWidth, h = tip.offsetHeight, r = (n.R || 8) * view.k;
+      const hr = host.getBoundingClientRect();
+      const keep = [...gN.querySelectorAll('.gn.on .core, .gn.on .dot'), ...gL.querySelectorAll('.rj')].map((el) => { const b = el.getBoundingClientRect(); return { x: (b.left + b.right) / 2 - hr.left, y: (b.top + b.bottom) / 2 - hr.top }; });
+      const cands = [[p.x - 18, p.y - r - h - 12], [p.x - 18, p.y + r + 14], [p.x + r + 16, p.y - h / 2], [p.x - r - 16 - w, p.y - h / 2],
+        [p.x - w + 18, p.y - r - h - 12], [p.x - w + 18, p.y + r + 14]];
+      let best = null;
+      cands.forEach(([x, y], i) => {
+        x = Math.max(8, Math.min(x, visW() - w - 8)); y = Math.max(6, Math.min(y, H - h - 6));
+        let c = i * 0.5;
+        if (p.x > x - r - 4 && p.x < x + w + r + 4 && p.y > y - r - 4 && p.y < y + h + r + 4) c += 1000;
+        keep.forEach((q) => { if (q.x > x - 4 && q.x < x + w + 4 && q.y > y - 4 && q.y < y + h + 4) c += 10; });
+        if (!best || c < best.c) best = { c, x, y };
+      });
+      tip.style.transform = `translate(${Math.round(best.x)}px, ${Math.round(best.y)}px)`;
+    }
 
     // ── popover for files and folders (click / Enter / right-click) ──
     let popAnchor = null;      // a cell's satellite button, when the popover belongs to one
@@ -1263,7 +1395,7 @@
       const narrow = w < 720;
       const Rmax = narrow ? Math.max(64, Math.min(112, h * 0.2, w * 0.27)) : Math.max(84, Math.min(150, h * 0.3, w * 0.16));
       const RB = Rmax / Math.max(3.85, reach(n));
-      const Rh = RB * reach(n);
+      const Rh = Math.max(RB * reach(n), Rmax * 0.85);   // the satellites keep their orbit even round a small halo (a finished step's ring)
       const Rs = Rh + 14;
       const k = Math.min(2.2, Math.max(1.1, (Rs + 72) / P));
       if (narrow) {
@@ -1284,7 +1416,7 @@
       const uid = 'cell-' + String(n.sid).replace(/[^\w-]/g, '_');
       const hs = haloSvg(big, uid, live);
       const halo = (hs ? `<g class="${HK[n.vis] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(big, n.alert.live && !reduced()) : '');
-      const core = `<circle class="core" r="${r1(coreR(n.vis, L.RB))}"/>`;
+      const core = coreSvg(n.vis, L.RB);
       // the veil (organic white dust under the cell's content) is filled in by buildVeil once laid out
       const lens = '<g class="g-veil"></g>';
       // satellites: the step's files and folders — wide: two arcs on the left, above and below the flow line;
@@ -1527,9 +1659,10 @@
     function highlightPhase(pid) {
       const ids = new Set(phaseNodes(pid).map((n) => n.id));
       hlOwner = null;
+      gL.innerHTML = '';
       svg.classList.add('is-hl');
       gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.id)));
-      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.a) && ids.has(el.dataset.b) && !el.matches('.is-hover, .e-rel, .e-frel')));
+      gE.querySelectorAll('.ge').forEach((el) => el.classList.toggle('on', ids.has(el.dataset.a) && ids.has(el.dataset.b) && !el.matches('.is-hover')));
       showTrees();
     }
     function fillPhase(pid) {
