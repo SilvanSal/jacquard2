@@ -2513,6 +2513,7 @@
       const switching = !!cellId;
       if (!switching) cellSaved = Object.assign({}, view);
       cellId = id; cellPhase = null;
+      if (api.cellFocus) api.cellFocus({ phase: n.phase && n.phase.id, stage: n.sid });   // the header zooms to its phase
       cellGeo = cellLayout(n);
       const L = cellGeo;
       cellWrap.hidden = false;
@@ -2542,6 +2543,7 @@
     function closeCell(opts = {}) {
       if (!cellId) return;
       const id = cellId, n = G && G.byId.get(id), wasPhase = cellPhase;
+      if (api.cellFocus) api.cellFocus(null);
       const back = opts.restore === false ? null : cellSaved;
       cellWrap.classList.remove('is-open');
       const grow = cellBody.querySelector('.g-cellgrow');
@@ -2653,6 +2655,7 @@
       if (!cellId) cellSaved = Object.assign({}, view);
       markCell(null);
       cellId = 'p:' + pid; cellPhase = pid;
+      if (api.cellFocus) api.cellFocus({ phase: pid, stage: null });
       cellGeo = phaseLayout(pid);
       cellWrap.hidden = false;
       cellWrap.classList.toggle('is-narrow', cellGeo.narrow);

@@ -399,6 +399,7 @@
   function setMode(m) {
     if (m === MODE || (m === 'graph' && !window.ItineraryGraph)) return;
     MODE = m;
+    FX = null;
     try { localStorage.setItem(VIEW_KEY, m); } catch (e) { /* not remembered: fine */ }
     // leaving or entering the graph closes whatever detail was open (the list picks its own on wide screens)
     stack = []; autoSel = false;
@@ -539,6 +540,7 @@
     cellHtml: (sid) => cellCard(sid),
     phaseCellHtml: (id, stepsHtml) => phaseCellCard(id, stepsHtml),
     statusText: (n) => graphStatus(n),
+    cellFocus: (f) => setFx(f),
     openStage: (sid, section) => openGraphDetail({ type: 'stage', id: sid }, (section ? 'g:' : 's:') + sid, section),
     openPhase: (id) => openGraphDetail({ type: 'phase', id }, null),
     phaseReturn: (id) => document.querySelector(`#hero [data-go="phase:${CSS.escape(id)}"]`),
@@ -940,6 +942,7 @@
     return 'M' + pts.map(([x, y]) => `${f3(x)} ${f3(y)}`).join(' L') + 'Z';
   }
   function drawSpan(box) {
+    if (box.dataset.span === 'bar' || box.dataset.span === 'compact') { drawOrbits(box); return; }
     const svg = box.querySelector(':scope > .span');
     const c = SPAN[box.dataset.span] || SPAN.bar;
     const segs = [...box.querySelectorAll('[data-arc]')];
@@ -1120,25 +1123,176 @@
   document.addEventListener('pointermove', (e) => {
     const box = e.target.closest && e.target.closest('.spanbox');
     if (!box || !box._ribs || !box._ribs.length || e.pointerType === 'touch') return;
-    const x = e.clientX - box.getBoundingClientRect().left;
+    const b = box.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
     let best = null;
-    box._ribs.forEach((r) => { const d = Math.abs(r.x - x); if (!best || d < best.d) best = { d, r }; });
-    ribTip(box, best && best.d <= Math.max(5, best.r.w / 2) ? best.r : null);
+    box._ribs.forEach((r) => { const d = r.dot ? Math.hypot(r.tx - x, r.ty - y) : Math.abs(r.x - x); if (!best || d < best.d) best = { d, r }; });
+    ribTip(box, best && best.d <= (best.r.dot ? best.r.w : Math.max(5, best.r.w / 2)) ? best.r : null);
   });
   const spanRO = window.ResizeObserver ? new ResizeObserver((es) => es.forEach((e) => drawSpan(e.target))) : null;
   function drawSpans() {
     if (spanRO) spanRO.disconnect();
     document.querySelectorAll('.spanbox').forEach((b) => { drawSpan(b); if (spanRO) spanRO.observe(b); });
   }
-  // one rib for a step of the mini-stepper, from the same family: longer with every step, leaning out a little
-  // more; one plain rib per step, its state by ink only (as in the span); the current one carries the node
-  function stepRib(status, i, n) {
+  /* The phase bar as planets and moons — the map's node vocabulary: every phase a point (a "planet": done hard-baked
+   * black, working now blue with its living halo, waiting amber and ringed, up next with an orbit, ahead small grey),
+   * joined by one thin quiet line (ink as far as the work has come); its steps small points ("moons") on a thin orbit
+   * ring round it, each in its own state. Focus + context (FX, graph mode, while a step's cell or a phase card is open
+   * on the map): that phase's segment widens to take most of the bar, its moons leave the orbit and line up along the
+   * line, each with its short name and only time and sequence — when it ran (start → end, or "running 19 min"), how
+   * long, how many helper runs, a small mark where you decided something — the clicked step emphasised; the other
+   * phases shrink to small planets with tiny moons. The drawing is measured from the real segment boxes every frame of
+   * the change, so it follows the segments' own widening. */
+  let FX = null;            // { phase, stage } the map's open cell / phase card
+  const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+  const PKIND = (p) => (p.status === 'done' ? 'done' : p.status === 'current' ? 'current' : p.status === 'blocked' ? 'blocked' : p.status === 'missing' ? 'missing' : p.view === 'next' ? 'next' : 'later');
+  function planetSvg(kind, x, y, r) {
+    const C = (cls, rr) => `<circle class="${cls}" cx="${f3(x)}" cy="${f3(y)}" r="${f3(rr)}"/>`;
+    if (kind === 'done') return C('pl pl-done', r) + C('pl-kiln', r * 0.5) + C('pl-bake', r + 2.4);
+    if (kind === 'current') return `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
+    if (kind === 'blocked') return C('pl-ring', r + 3) + C('pl pl-wait', r * 1.05);
+    if (kind === 'next') return C('pl-orbit', r + 3.2) + C('pl pl-next', r * 0.82);
+    if (kind === 'missing') return C('pl pl-skip pl-missing', r * 0.85);
+    return C('pl pl-later', r * 0.7);
+  }
+  // a step's time and sequence, from state.json only (no relations, files or decision text)
+  // durations, compact (the bar is narrow): 7 min · 4h 18m · 2d 3h
+  const durS = (ms) => {
+    if (ms == null || isNaN(ms) || ms < 0) return '';
+    const m = Math.round(ms / 60000), h = Math.floor(m / 60);
+    return m < 1 ? '<1 min' : m < 60 ? `${m} min` : h < 24 ? `${h}h${m % 60 ? ` ${m % 60}m` : ''}` : `${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ''}`;
+  };
+  const dayRange = (a, b) => {
+    const A = new Date(a), B = new Date(b);
+    if (A.getMonth() === B.getMonth() && A.getFullYear() === B.getFullYear()) return `${A.getDate()}–${fmtShortDay(b)}`;
+    return `${fmtShortDay(a)} → ${fmtShortDay(b)}`;
+  };
+  function stepTime(s) {
+    const st = stState(s.id), runs = allRuns().filter((r) => r.stage === s.id);
+    const running = runs.filter((r) => r.status === 'running' && valid(r.start)).map((r) => r.start).sort()[0];
+    const starts = [st.started, ...runs.map((r) => r.start)].filter(valid).sort(), ends = [st.finished, ...runs.map((r) => r.end)].filter(valid).sort();
+    const a = starts[0], b = ends[ends.length - 1];
+    const ss = stageStatus(s.id);
+    let when = '', dur = '';
+    if (running) { when = `running ${durS(Math.max(0, nowMs() - Date.parse(running)))}`; dur = a ? `from ${fmtShortDay(a)}` : ''; }
+    else if (a && b && ss === 'done') {
+      when = sameDay(a, b) ? `${fmtShortDay(a)} ${fmtClock(a)}–${fmtClock(b)}` : dayRange(a, b);
+      dur = Date.parse(b) > Date.parse(a) ? durS(Date.parse(b) - Date.parse(a)) : '';
+    } else if (a) when = `from ${fmtShortDay(a)} ${fmtClock(a)}`;
+    else when = { done: 'done', current: 'now', blocked: 'waiting for you', next: 'up next', skipped: 'skipped', notneeded: 'not needed', missing: 'looks skipped' }[ss] || 'not started';
+    const decided = (st.decisions || []).some((d) => d.answered);
+    return { when, dur, runs: runs.length ? plural(runs.length, 'run') : '', decided };
+  }
+  function drawOrbits(box) {
+    const svg = box.querySelector(':scope > .span');
+    const segs = [...box.querySelectorAll('[data-arc]')];
+    if (!svg || !segs.length || !M) return;
+    const br = box.getBoundingClientRect();
+    if (!br.width) return;
+    const W = br.width, bar = box.dataset.span === 'bar';
+    const zone = parseFloat(getComputedStyle(segs[0]).paddingTop) || (bar ? 88 : 45);
+    const fxPid = bar && FX && box.classList.contains('is-fx') ? FX.phase : null;
+    if (box._t == null) box._t = fxPid ? 1 : 0;
+    const t = easeIO(box._t);
+    const lerp = (a, b) => a + (b - a) * t;
+    const y = bar ? lerp(zone / 2, 22) : zone / 2 - 1;
+    const base = bar ? { r: 6, rho: 21, z: 0.8 } : { r: 4.4, rho: 13, z: 0.6 };
+    let lines = '', bodies = '', html = '';
+    box._ribs = [];
+    const P = segs.map((el, i) => {
+      const r = el.getBoundingClientRect(), p = M.phases[i];
+      const on = !!fxPid && p.ph.id === fxPid;
+      const L = r.left - br.left, R = r.right - br.left;
+      const rr = fxPid ? lerp(base.r, on ? 7 : 4.2) : base.r, rho = fxPid ? lerp(base.rho, on ? 12 : 9.5) : base.rho;
+      const cxO = L + base.rho + 3, cxF = L + rho + 3;
+      return { el, p, on, L, R, r: rr, rho, x: fxPid ? lerp(cxO, cxF) : cxO, kind: PKIND(p) };
+    });
+    // the quiet line between the planets (ink as far as the work has come)
+    P.forEach((a, i) => {
+      const b = P[i + 1];
+      if (!b) return;
+      const x0 = a.x + a.rho + 4, x1 = b.x - b.rho - 4;
+      if (x1 > x0) lines += `<line class="pl-line${a.kind === 'done' ? ' on' : ''}" x1="${f3(x0)}" y1="${f3(y)}" x2="${f3(x1)}" y2="${f3(y)}"/>`;
+    });
+    P.forEach((a) => {
+      const steps = phaseSteps(a.p), m = steps.length;
+      const names = String(a.el.dataset.names || '').split('|');
+      const ringOp = a.on ? 1 - t : 1;
+      let moons = '', track = '';
+      if (ringOp > 0.02) track += `<circle class="pl-orb" cx="${f3(a.x)}" cy="${f3(y)}" r="${f3(a.rho)}" opacity="${f3(ringOp)}"/>`;
+      // where the moons go when lined up: evenly along the rest of the segment
+      const x0 = a.x + a.r + 24, span = Math.max(10, a.R - x0 - 2), slot = span / Math.max(1, m);
+      let lastOn = null, lastX = x0;
+      steps.forEach((st, j) => {
+        const th = -Math.PI / 2 + (j / Math.max(1, m)) * Math.PI * 2;
+        const ox = a.x + Math.cos(th) * a.rho, oy = y + Math.sin(th) * a.rho;
+        const lx = x0 + slot * j + 4;
+        const mx = a.on ? ox + (lx - ox) * t : ox, my = a.on ? oy + (y - oy) * t : oy;
+        const hit = a.on && !!FX && !!st.s && FX.stage === st.s.id;
+        const z = a.on ? lerp(base.z, hit ? 1.55 : 1.1) : fxPid ? lerp(base.z, 0.5) : base.z;
+        moons += `<g class="moon${hit ? ' is-hit' : ''}">${nodeDot(st.k, mx, my, z)}</g>`;
+        if (st.k !== 'later' && st.k !== 'next') lastOn = mx;
+        lastX = mx;
+        box._ribs.push({ x: mx, tx: mx, ty: my, w: Math.max(5, Math.min(9, a.on ? slot / 2 : a.rho * 0.45)), el: a.el, name: names[j] || '', dot: true });
+        if (a.on && t > 0.55 && st.s) {
+          const T = stepTime(st.s);
+          html += `<div class="fx-step${hit ? ' is-hit' : ''} k-${esc(st.k)}" style="left:${f3(lx - 4)}px;width:${f3(Math.max(40, slot - 8))}px;opacity:${f3((t - 0.55) / 0.45)}">`
+            + `<b>${esc(st.s.short || st.s.title)}</b><span>${esc(T.when)}</span>`
+            + `<span>${esc([T.dur, T.runs].filter(Boolean).join(' · '))}${T.decided ? '<i class="fx-dec" title="You decided something here"></i>' : ''}</span></div>`;
+        }
+      });
+      // the focused phase: its moons on a short length of the line, ink up to the last one done / working
+      if (a.on && t > 0.02) {
+        const xa = a.x + a.r + 5;
+        track += `<line class="pl-line" x1="${f3(xa)}" y1="${f3(y)}" x2="${f3(Math.max(xa, lastX))}" y2="${f3(y)}" opacity="${f3(t)}"/>`;
+        if (lastOn != null) track += `<line class="pl-line on" x1="${f3(xa)}" y1="${f3(y)}" x2="${f3(Math.max(xa, lastOn))}" y2="${f3(y)}" opacity="${f3(t)}"/>`;
+      }
+      bodies += track + moons + planetSvg(a.kind, a.x, y, a.r);
+    });
+    svg.setAttribute('width', f3(W)); svg.setAttribute('height', zone); svg.setAttribute('viewBox', `0 0 ${f3(W)} ${zone}`);
+    svg.innerHTML = `${lines}${bodies}`;
+    let ov = box.querySelector(':scope > .fx-steps');
+    if (bar && html) {
+      if (!ov) { ov = document.createElement('div'); ov.className = 'fx-steps'; ov.setAttribute('aria-hidden', 'true'); box.appendChild(ov); }
+      ov.style.top = `${f3(y + 10)}px`;
+      ov.innerHTML = html;
+    } else if (ov) ov.remove();
+  }
+  // focus + context: grow the phase of the map's open cell / phase card (or return to the overview)
+  let fxAnim = null, fxGone = { at: -1e9, phase: null };
+  function setFx(f) {
+    if ((FX && f && FX.phase === f.phase && FX.stage === f.stage) || (!FX && !f)) return;
+    // a cell closing as another opens (one click) counts as moving from that phase
+    const prevPhase = (FX && FX.phase) || (performance.now() - fxGone.at < 120 ? fxGone.phase : null);
+    if (!f) fxGone = { at: performance.now(), phase: FX && FX.phase };
+    FX = f && graphMode() ? f : null;
+    const box = document.querySelector('#hero .progress');
+    if (!box) return;
+    const on = !!FX && !!M && M.phases.some((p) => p.ph.id === FX.phase);
+    box.classList.toggle('is-fx', on);
+    box.querySelectorAll('.seg-item').forEach((li, i) => li.classList.toggle('is-fx-on', on && M.phases[i].ph.id === FX.phase));
+    let from = box._t == null ? 0 : box._t;
+    const to = on ? 1 : 0;
+    // to another phase: the step names fade out while the segments slide over, then in again
+    if (on && prevPhase && prevPhase !== FX.phase) from = Math.min(from, 0.45);
+    cancelAnimationFrame(fxAnim);
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // another phase while one is open: the segments slide over, the drawing follows them
+    const ms = still ? 0 : 520 * Math.max(0.3, Math.abs(to - from));
+    const t0 = performance.now();
+    const step = (now) => {
+      const k = ms ? Math.min(1, (now - t0) / ms) : 1;
+      box._t = from + (to - from) * k;
+      drawOrbits(box);
+      if (k < 1) fxAnim = requestAnimationFrame(step);
+    };
+    if (!ms) step(t0); else fxAnim = requestAnimationFrame(step);
+  }
+
+  // a step of the mini-stepper (the list's focus card): a moon on the card's hairline — the header's step points, the
+  // map's node vocabulary, a little larger
+  function stepRib(status) {
     const kind = SKIND[status] || 'later';
-    const u = i / Math.max(1, n - 1);
-    const h = 9 + 12 * Math.sin((Math.PI / 2) * u), lean = 0.8 + 3.2 * u;
-    const tx = 12 + lean, ty = 23.5 - h;
-    return `<svg class="msrib rk-${kind}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><line class="rib" x1="12" y1="23.5" x2="${f3(tx)}" y2="${f3(ty)}"/>`
-      + nodeDot(kind, tx, ty, 1.05) + '</svg>';
+    return `<svg class="msrib rk-${kind}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${nodeDot(kind, 12, 23.5, 1.35)}</svg>`;
   }
 
   // The phase bar is also the way between phases: every bay is a button that opens its phase.
@@ -1160,12 +1314,16 @@
       const st = STATUS[p.status] || '';
       const cur = isViewed ? ' aria-current="page"' : live && live.index === i ? ' aria-current="step"' : '';
       const ps = phaseSteps(p);
-      const say = p.isLoop && slices().length ? `${slices().filter((x) => x.done).length} of ${slices().length} pieces done` : stepsSay(ps);
-      return `<li class="seg-item"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg data-arc data-st="${esc(p.status)}" data-f="${f3(f)}" data-steps="${esc(stepsAttr(ps))}" data-names="${esc(namesAttr(ps))}" tabindex="${i === tab ? 0 : -1}"
+      let say = p.isLoop && slices().length ? `${slices().filter((x) => x.done).length} of ${slices().length} pieces done` : stepsSay(ps);
+      const now = ps.find((x) => x.k === 'current' || x.k === 'blocked');
+      if (now && now.s) say += `, ${now.k === 'blocked' ? 'waiting for you at' : 'working now on'} ${now.s.title}`;
+      const fxOn = !ctx && FX && graphMode() && FX.phase === p.ph.id;
+      return `<li class="seg-item${fxOn ? ' is-fx-on' : ''}"><button type="button" class="seg seg-${esc(markKey(p.status))}${isViewed ? ' is-viewed' : ''}" data-go="phase:${esc(p.ph.id)}" data-key="${ctx}seg:${esc(p.ph.id)}" data-seg data-arc data-st="${esc(p.status)}" data-f="${f3(f)}" data-steps="${esc(stepsAttr(ps))}" data-names="${esc(namesAttr(ps))}" tabindex="${i === tab ? 0 : -1}"
           aria-label="${esc(`Phase ${i + 1} of ${n}: ${p.ph.title} (${st}; ${say})`)}"${cur}>
-          <span class="seg-label" aria-hidden="true"><span class="seg-n">${String(i + 1).padStart(2, '0')}</span>${esc(p.ph.short || shortTitle(p.ph))}</span></button></li>`;
+          <span class="seg-label" aria-hidden="true"><span class="seg-n">${String(i + 1).padStart(2, '0')}</span><span class="seg-t">${esc(p.ph.short || shortTitle(p.ph))}</span></span></button></li>`;
     }).join('');
-    return `<nav class="progress spanbox${ctx ? ' progress-compact' : ''}" data-span="${ctx ? 'compact' : 'bar'}" aria-label="Phase progress"><svg class="span" aria-hidden="true" focusable="false"></svg><ol class="segs">${segs}</ol></nav>`;
+    const fx = !ctx && FX && graphMode() && M.phases.some((p) => p.ph.id === FX.phase);
+    return `<nav class="progress spanbox${ctx ? ' progress-compact' : ''}${fx ? ' is-fx' : ''}" data-span="${ctx ? 'compact' : 'bar'}" aria-label="Phase progress"><svg class="span" aria-hidden="true" focusable="false"></svg><ol class="segs">${segs}</ol></nav>`;
   }
   // roving tab stop: the focused segment becomes the bar's one tab stop
   function rove(el) {

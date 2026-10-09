@@ -1223,3 +1223,39 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* the phase bar as planets and moons (app.js drawOrbits): each phase a point in the map's node vocabulary, its steps
+   small points on a thin orbit ring round it; one quiet line joins the planets, ink as far as the work has come */
+.span .pl-line { stroke: var(--rib-line); stroke-width: 1; }
+.span .pl-line.on { stroke: var(--rib-ink); }
+.span .pl-orb { fill: none; stroke: var(--rib-line); stroke-width: .75; }
+.span .pl { stroke: none; }
+.span .pl-done { fill: var(--rib-ink); }
+.span .pl-kiln { fill: none; stroke: var(--node-bg, #fff); stroke-width: .9; }
+.span .pl-bake { fill: none; stroke: var(--rib-ink); stroke-width: 1; }
+.span .pl-now { fill: var(--accent); }
+.span .pl-halo { fill: var(--accent); opacity: .28; filter: blur(2.4px); }
+.span .pl-wait { fill: var(--wait-node); }
+.span .pl-ring { fill: none; stroke: var(--wait-node); stroke-width: 1.1; }
+.span .pl-next { fill: var(--rib-next); }
+.span .pl-orbit { fill: none; stroke: var(--node-orbit); stroke-width: .9; }
+.span .pl-later { fill: var(--rib-later); }
+.span .pl-skip { fill: var(--node-bg, #fff); stroke: var(--rib-off); stroke-width: 1; stroke-dasharray: 1.6 1.3; }
+.span .pl-missing { stroke: var(--warn); }
+.span .moon.is-hit .nd { filter: drop-shadow(0 0 0 transparent); }
+/* focus + context: the phase of the map's open cell / phase card widens; the others keep only their number */
+.progress .seg-item { transition: flex-grow .46s cubic-bezier(.65, 0, .35, 1); min-width: 0; }
+.progress.is-fx .seg-item { flex-grow: 1; }
+.progress.is-fx .seg-item.is-fx-on { flex-grow: 9; }
+.progress.is-fx .seg-item:not(.is-fx-on) .seg-t { display: none; }
+.progress.is-fx .seg-item:not(.is-fx-on) .seg-n { display: inline; }
+.progress .seg-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-steps { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; z-index: 1; }
+.fx-step { position: absolute; top: 0; display: flex; flex-direction: column; gap: 0; font-size: 11px; line-height: 13.5px; color: var(--muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fx-step > * { overflow: hidden; text-overflow: ellipsis; }
+.fx-step b { font-weight: 550; color: var(--text-2); }
+.fx-step.is-hit b { font-weight: 700; color: var(--text); }
+.fx-step.k-current b { color: var(--accent); }
+.fx-step.k-blocked b { color: var(--wait); }
+.fx-dec { display: inline-block; width: 5px; height: 5px; margin-left: 6px; vertical-align: 1px; border-radius: 50%; background: var(--rib-ink); }

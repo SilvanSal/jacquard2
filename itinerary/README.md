@@ -15,7 +15,7 @@ and does anything need me?**
 - **Overview** — one rail with the phases only, each a single row with its own node shape (done · now ·
   waiting for you · next · later — colour is never the only signal). Under the current phase, one focus card:
   what is happening right now (e.g. "Piece 2 of 3 · See what expires soon" with a Check · Research · Build ·
-  Review · Handoff mini-stepper — one rib per step, longer each time, the current one carrying a node — and the
+  Review · Handoff mini-stepper — one small point per step on a hairline, in the map's node vocabulary — and the
   pieces as a small span, one rib per step of each piece), or the open questions when Claude is waiting for you.
   Click a phase for its steps, the card for the current piece.
 - **Detail** (click any step or piece) — what happened, the decisions (the question, what was chosen, your own
@@ -98,11 +98,51 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   When a file tree shown on hover would sit under the key, the key steps aside while it shows.
 - **Your decisions** are a tiny dot at a circle's upper right (filled = answered, warm = waiting, open = coming up);
   the tooltip says so and the step's panel has the details.
+- **Two layouts: Organic | Linear.** A small segmented control at the right of the status line under the phase
+  bar switches the map between the owner's hand-drawn line (**Organic**, the default) and **Linear** — rows with right
+  angles, sometimes the more legible reading. `&layout=linear|organic` links straight to one; the choice is remembered
+  per browser (`localStorage`, guarded). Switching cross-fades the map (170 ms; instant with reduced motion), fits it
+  again, keeps the pointed node lit and reopens an open step cell or phase card on the new map. Everything else is the
+  same in both: node states, halos and motions, the files, the cell with its veil, phase cards, the tooltip chip, the
+  key, deep links (`&stage`, `&phase`), Esc, the keyboard, the header linkage.
+  - **Linear construction** (`buildGraph → linear()` in `graph.js`): whole phases in rows (at most ≈ N/3 + 2 steps a
+    row; here *Getting started · Understanding · Deciding* / *Planning · Building* / *Finishing*), every row read
+    left → right like a line of text, joined by a straight **carriage return** with rounded right angles (radius 18)
+    from the end of one row, down below it and back to the start of the next — the same flow line object as the
+    organic stroke (arc length, stretches, trail), so travelled ink / grey ahead, a step's own stretch and the
+    re-inked near relations work unchanged. Each name sits above the line to the right of its circle (clear of its
+    halo's rings, wrapped to three short lines), its phase's name above that; the files hang under the step to the
+    right, a tidy column with short straight leaders; the left of every circle is kept free above and below for its
+    relation ports. The spacing of each gap is computed from what has to fit (the name at its largest size, a phase
+    name, the next step's fan of ports, a file column). The **per-piece loop** is a rectangular bracket over its steps
+    (from the last back to the first, its note "↻ every piece · 1 of 3 done" right of its corner); the **iteration
+    loop** a rectangular return round the whole map, from the end back to the start ("↺ then the next change").
+  - **Linear relations — orthogonal connectors in lanes** (`routeLinear`): every end leaves its step perpendicular to
+    the row (up or down) by a short stub from a **port**; the ports of one side fan out left of the circle, ordered so
+    the connectors nest (what turns left: inner lanes leftmost; what turns right: outer lanes leftmost). The connector
+    runs level in its own **lane** in the gutter between two rows (one lane per connector, never shared) and drops
+    perpendicular into the other step; rounded corners. Same row: what it reads (and both ways) **above** the row, who
+    reads it **below**, ways back on the emptier side; next row: one lane in the gutter between; further: down a
+    **crossing column** (a free gap between a row's names and fans, or round the rows' ends) and on in a second lane.
+    The lanes of each gutter are ordered by an exhaustive search for the fewest crossings and the shortest drops,
+    with a hard rule that a drop and a rise never share a column; every crossing is perpendicular. The gutters are
+    made as tall as the most lanes any hover needs (all 48 pointable nodes are routed once per layout), and the
+    lanes, ports and clearances are sized for the scale the map is fitted at (≥ 7 px apart, ≥ 13 px from the flow
+    line, stubs ≥ 15 px on screen), re-fitted when the pane changes size. Near neighbours re-ink the line, the styles,
+    the five-line cap with "Not drawn, lit: …" in the chip are the organic ones.
+  - **Measured** (the overlap / clearance checker over the fitted view and all 48 hover targets): Linear at 800 × 600
+    and 1400 × 860 — **0 violations** (no text overlaps, connectors ≥ 13.3 / 16.5 px from the flow line, ≥ 7.2 /
+    10.3 px apart, 2 perpendicular connector crossings in all). Organic unchanged against the previous commit (the
+    same few clearance misses at both sizes as before).
 - **Relations: lit steps, lift-off stubs and direct chords — never a copy of the stroke.** Pointing at (or
   focusing) a step lights up what it is related to (`uses` in `stages.json`): what it reads, who reads what it makes,
   and the ways back ("if a reviewer blocks"). **The lit steps carry most of the meaning**: each gets a crisp ink ring
-  (the pointed one the strongest) and its name turns semibold full ink; every other step and name steps back (≈ 0.3;
-  names by colour, so their white halo stays whole). The lines only confirm it:
+  (the pointed one the strongest) and its name turns semibold full ink. **Everything not affected recedes far**, so
+  the eye stays on what is: the flow line and every other line to a faint trace (≈ 0.13), every other circle very
+  faint (≈ 0.15) with its halo and motion switched off (no breathing, trembling or turning while dimmed — the pointed
+  and related steps keep theirs), other names faintly readable (≈ 0.22), other files gone (≈ 0.1 when zoomed in),
+  phase names ≈ 0.25. One class on the map drives it (opacity on groups, never per-frame filters), with a 150 ms fade
+  (none under reduced motion). The lines only confirm it:
   - **A neighbour along the stroke** (the step right before or after) gets no line of its own: that stretch of the
     stroke is re-inked in the relation's style, with its arrowhead.
   - **Every other relation** lifts off both its steps by a short **stub** (≈ 26 px on screen, longer world length
@@ -188,7 +228,23 @@ structural drawing: one type family, hairlines, exact pixels, one accent.
   subset: 29 KB + 23 KB), `font-display: swap` behind the system face; no CDN, works offline. (Space Grotesk was
   tried first: more character, but less calm in running text; Satoshi / General Sans were ruled out — Fontshare's
   licence forbids redistributing the files.)
-- **The span** (`drawSpan` in `app.js`), after Calatrava's ribbed structures (the Milwaukee brise-soleil, the Oculus,
+- **The phase bar: planets and moons** (`drawOrbits` in `app.js`). Every phase is a point in the map's node
+  vocabulary (a "planet": done hard-baked black — a disc, a fine kiln line inside, one crisp ring; working now blue
+  with its living halo, breathing; waiting amber and ringed; up next with an orbit; ahead small grey), joined by one
+  thin quiet line, ink as far as the work has come. Its steps are small points ("moons") on a thin orbit ring round
+  it, each in its own state (`nodeDot`: done black, working blue, waiting amber, up next ringed, ahead grey, skipped
+  dashed); the phase names sit below. Calm at normal size (planets ≈ 12 px, moons ≈ 3–5 px); pointing at a moon shows
+  "Step · state". **Focus + context** (graph mode): clicking a step on the map (its cell), a phase in the bar or a
+  phase link (its phase card) — or a `&stage` / `&phase` deep link — smoothly widens that phase's segment to take most
+  of the bar; its moons leave the orbit and line up along the line, each with its short name and **only time and
+  sequence** from `state.json` — when it ran (start → end, or "running 19h 30m"), how long, how many helper runs, and
+  a small dot where you decided something — the clicked step emphasised; the other phases shrink to small planets
+  with tiny moons and keep only their numbers. No relations, files or decision text (the map and the cell have
+  those). Esc / closing the cell returns the bar to the overview with the same movement (instant under reduced
+  motion). The buttons stay what they were (click opens the phase card, Left / Right / Home / End); their labels
+  read e.g. "Phase 5 of 6: Building it, piece by piece (Now; 1 of 3 pieces done, working now on Building it, tests
+  first)". The narrow detail bar draws the same planets, smaller; the pieces bar keeps its ribs.
+- **The span** (`drawSpan` in `app.js`; now only the pieces bar), after Calatrava's ribbed structures (the Milwaukee brise-soleil, the Oculus,
   the cable-stayed spans): a run of slender ribs across all six phases (64 px tall), every rib pointing away from one
   focal point far below the bar, so the run fans very slightly; rib lengths follow one asymmetric arch across the
   whole width (rising to a crest at about 62 %, falling back more gently). Each phase is a **bay**, articulated: a
@@ -217,7 +273,7 @@ structural drawing: one type family, hairlines, exact pixels, one accent.
   build phase adds "· 1 of 3 pieces through"); focusing a phase with the keyboard shows it for the step that matters
   most there. The phase buttons stay what they were (click, Left / Right / Home / End). The pieces bar uses the same
   rule — one rib per step of each piece, with its dot (its tooltip "Piece 2 · Step · state") — and the focus card's
-  mini-stepper the same plain ribs and dots.
+  mini-stepper the same dots on a hairline (no ribs).
 - **Chrome**: List | Graph is a hairline segmented control (the chosen view inked); chips, cards and the zoom buttons
   have small, square-ish radii.
 
