@@ -20,7 +20,7 @@ compatibility until the views have moved over). Engine code may rely only on wha
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | string, stable | `<kind>:<key>` — e.g. `stage:architecture`, `file:specs/x/schema.md`, `decision:A-03`, `criterion:E-02.1`, `piece:S02`, `source:https://…`. Stable across rebuilds as long as the underlying thing exists. |
-| `kind` | enum | `phase` · `stage` · `piece` · `file` · `decision` · `criterion` · `source` · `run` · `problem` · `view` (profiles may add kinds; engine treats unknown kinds as generic). `problem:<id>` / `view:<id>/<view_id>` come from the UI-owned records in `specs/problems/` (problems.py); a view's `parent` is its problem. |
+| `kind` | enum | `phase` · `stage` · `piece` · `file` · `decision` · `criterion` · `source` · `run` · `problem` · `view` (profiles may add kinds; engine treats unknown kinds as generic). `problem:<id>` / `view:<id>/<view_id>` come from records in `specs/problems/`; a problem view's `parent` is its problem. `view:stage-<stage>/<view_id>` comes from the profile's `view_sources`; its parent is `stage:<stage>`. |
 | `label` | string | Human title (first heading for files, step title for stages, question title for decisions). |
 | `state` | enum or null | Lifecycle vocabulary (DESIGN.md §5): `done` · `current` · `waiting` · `next` · `partial` · `later` · `skipped` · `looks-skipped`, or `null` when the element has no lifecycle (e.g. a source). |
 | `progress` | number 0..1 or null | For `partial` (e.g. 1 of 3 pieces = 0.33). |
@@ -35,7 +35,7 @@ compatibility until the views have moved over). Engine code may rely only on wha
 | Field | Type | Meaning |
 |---|---|---|
 | `from`, `to` | element ids | Direction = "from draws on / depends on to" for references; "from precedes to" for flow. |
-| `type` | string | A `connections.json` type id (`links`, `traceability`, `code`, `sources`, …) or a built-in: `flow` (process order), `contains` (phase → stage/piece, problem → view; the latter cites the view file), `writes` (stage → file), `reads` (stage → file it consumes), `loop` (way back). |
+| `type` | string | A `connections.json` type id (`links`, `traceability`, `code`, `sources`, …) or a built-in: `flow` (process order), `contains` (phase → stage/piece, problem/stage → view; view containment cites the view file), `writes` (stage → file), `reads` (stage → file it consumes), `loop` (way back). |
 | `evidence` | list of `{path, line, snippet, via}` | Where this relation is written down. **Required for every relation except `flow`/`contains`** — no evidence, no relation. |
 | `weight` | integer | Number of evidence items (for "+N" and line weight). |
 

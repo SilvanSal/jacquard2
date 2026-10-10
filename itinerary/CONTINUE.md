@@ -4,6 +4,50 @@ _2026-10-09. Read DESIGN.md first. This note continues the saved Ask/Brief work 
 
 ## Completed in this continuation
 
+### Latest: 2026-10-10 — Jacquard stages share the software viewer
+
+The facts-layer commits are integrated into `graph-mode`: Python, JS/TS and SQL/ORM catalogs now merge through
+`facts/extract.py`. The pending investigation fixes are finished: evidenced likely-missing items, exact model-ID
+allow-lists (including requirements/decisions), fact-ID preference, lineage rules, per-view errors and a referenced
+fixed prompt. An investigation explicitly reports when the code contradicts the problem statement.
+
+Architecture, feature design and walking skeleton stages now use `prompts/stage-view-composer.md` in their normal
+stage/agent instructions. Architecture produces separate planned candidate and chosen views; feature design
+produces a useful planned view; skeleton produces a plan before code and an implementation view after execution.
+`stage_views.py` shares the existing loader/validator, checks exact citations and source snapshots, and checks
+comparison baseline/references/coverage. `stamp` records source versions; `check` validates the collection.
+`stages.json` declares dedicated `view_sources` folders. Their artifacts never count as pipeline outputs or choose
+the active feature. `build-state.py` emits read-only `design_views` and model views attached to their stage.
+
+The stage cell and list step offer **Explore design** and reuse the existing switcher, sheet, evidence and model navigation.
+From the list step, the link opens the shared graph viewer so the sheet is visible instead of hidden by the detail page.
+Planned and implementation badges remain explicit. Comparisons appear under **Scope and open questions**;
+unsupported coverage is **not checked**. Resizing a fitted sheet keeps it fitted, including disclosure changes.
+No view approves a gate, changes a verdict, or launches a provider on browser refresh. See DESIGN.md §3.4 and README.
+
+The demo has seven stage views (three candidates, chosen architecture, feature design, skeleton plan/comparison).
+The saved skeleton report claims a browser tracer, while the supplied code only establishes models, storage and
+expiry logic. The comparison preserves the claim as a report citation and leaves unsupported paths unchecked.
+
+Verification: 211 Python tests and 55 renderer tests passed; repository `build-state.py --check`, stage collection
+checks, JavaScript syntax and diff checks passed. After excluding sidecars from pipeline artifacts, the 25 affected
+stage/problem/relevance tests and both model checks passed again. `test_workflow.py` rehearses reviewed HTTP
+Investigate → complete frozen delivery/read receipt → fact extraction/view validation → Brief → reviewed Change
+base check → fixture intent edit/reconciliation → stale planned view → regenerated view. The consumer is the test
+runner, not Claude; it does not simulate human gate decisions. The missing-date guard was actually executed and
+rejected None, so the fixture report does not authorize inventing a missing-date fix.
+
+A real read-only Sonnet first-attempt composer check was prepared against a disposable demo, but automatic
+approval review rejected sending the handoff/source to the external Claude service without specific transfer
+authorization. Approval was requested; the provider was not run. No first-attempt Claude validity or real
+Stage 11 execution is claimed. Keep that live check separate from local transport and refresh verification.
+
+Browser checks covered architecture choices, graph/list **Explore design**, implementation comparison and exact
+source evidence (including opening the cited document), map return, deep-link reload, and the fitted sheet/expanded notes at 600 px. An isolated copy's
+changed candidate document correctly showed stale-source errors instead of drawing the old diagrams, while its
+unaffected chosen-architecture view remained available. No script errors were observed. These are functional
+checks, not human comprehension or exhaustive accessibility testing.
+
 The saved Ask/Brief UI, reliable handoff, task relevance and pinned Comment are finished and verified. Do not
 add a new subsystem merely because it was discussed. The
 owner retained the full software-understanding/intent-steering ambition and manual context selection.
@@ -66,9 +110,9 @@ Demo: `demo/specs/problems/items-saved-without-best-before/` with the two exampl
 "Problems and their views" for the URL. Tests: `test_problems.py` (records, guards, confinement, atomic and
 concurrent writes, valid/invalid/single-view specs, build-state listing and model, investigate through the bridge).
 
-Next: run one real **Investigate** through Claude end to end and see whether the instructions produce valid views on
-the first try; draw the validated-but-undrawn notations (activity, class, ER, deployment, lineage); offer "regenerate
-after the fix" for a resolved problem.
+Sequence, state machine, BPMN, C4 container/component, ER, class, activity and lineage are now drawn. Deployment
+remains validation-only. The live composer check remains outstanding as described in the latest entry above;
+offering "regenerate after the fix" for a resolved problem is a later extension.
 
 ## Next build, in order
 
@@ -77,8 +121,9 @@ after the fix" for a resolved problem.
    a time: a "Change…" entry in the lens/cell (smallest hook into lens.js, owned by the map chrome), showing
    Claude's **proposed** effects beside recorded impact, a superseding-ADR request flow (Stage 02.5 amend), and
    further intent formats through explicit edit contracts. Keep the default surface unchanged.
-2. **Problem-scoped C4/UML product views**: wired into the page (above). Next is a real investigation and more
-   renderers. Full scope retained; one view answers one question. Interpretations stay separate from file facts.
+2. **Exercise the new stage integration in a real Jacquard build.** Check candidate inspection before Gate B,
+   feature comprehension before coding, skeleton plan/result comparison, and a source change that requires
+   regeneration. The rules and viewer are wired; no fresh provider-driven build has been run in this continuation.
 3. Continue **human legibility evaluation (R4)** with actual reading, navigation and context-review tasks. The
    browser checks below establish functionality and fit, not first-time comprehension or exhaustive accessibility.
 

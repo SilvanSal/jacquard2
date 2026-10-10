@@ -677,6 +677,9 @@
       const gates = s.gates || [];
       if (gates.length) h += sec('What you will be asked', `<ul class="gc-list">${gates.map((g) => `<li><strong>${esc(gateTitle(g))}</strong>${g.optional ? ' <span class="muted">· only if needed</span>' : ''}<span>${esc(g.what)}</span></li>`).join('')}</ul>`);
     }
+    if (window.ItineraryProblems && window.ItineraryProblems.hasStageDesign(sid)) {
+      h += sec('Software design', `<button type="button" class="gc-design-link" data-stage-design="${esc(sid)}">Explore design ›</button>`);
+    }
     const decs = e.decisions || [];
     if (decs.length) {
       h += sec('Decisions', `<ul class="gc-list">${decs.map((d) => {
@@ -1709,6 +1712,9 @@
         ? `<ul class="asks">${gates.map((g) => `<li>${ICON.user}<div><strong>${esc(gateTitle(g))}</strong>${g.optional ? ' <span class="muted">· only if needed</span>' : ''}<p>${esc(g.what)}</p></div></li>`).join('')}</ul>`
         : '<p class="muted">Nothing — this step runs on its own.</p>');
     }
+    if (window.ItineraryProblems && window.ItineraryProblems.hasStageDesign(id)) {
+      h += section('Software design', `<button type="button" class="gc-design-link" data-stage-design="${esc(id)}">Explore design ›</button>`);
+    }
     const decs = e.decisions || [];
     if (decs.length) {
       const order = { question: 0, choice: 1, assumption: 2, adr: 3 };
@@ -2163,8 +2169,16 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-look],[data-viewmode],[data-maplayout],#reader-body a[href]');
+    const t = ev.target.closest('[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-look],[data-viewmode],[data-maplayout],[data-stage-design],#reader-body a[href]');
     if (!t) return;
+    if (t.dataset.stageDesign) {
+      if (window.ItineraryProblems) {
+        // The diagram sheet lives in the overview; leave the list's detail page before opening it.
+        if (!graphMode()) setMode('graph');
+        window.ItineraryProblems.openStage(t.dataset.stageDesign);
+      }
+      return;
+    }
     if (t.dataset.viewmode) { setMode(t.dataset.viewmode); return; }
     if (t.dataset.maplayout) {
       if (GRAPH) GRAPH.setLayout(t.dataset.maplayout);

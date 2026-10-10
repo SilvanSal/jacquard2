@@ -46,8 +46,11 @@ found that way must be cited with path + line like any other evidence.
 6. **Mark the suspicious spot** if the evidence shows it (e.g. the transition without a guard, the rounding step
    before currency conversion): `highlight` with a one-line reason and evidence.
 7. **Self-check** (§7). Fix violations before output.
-8. **Hand-off:** propose a `brief_basket` (element ids/paths worth sending to Claude for the fix) and a
-   `likely_missing` list (relevant things not covered: untested paths, config files nothing links to, stale specs).
+8. **Hand-off:** propose a `brief_basket` (model ids/paths worth sending to Claude for the fix — the requirements,
+   decisions, criteria and files the fix must respect, not only the code you drew) and a `likely_missing` list
+   (relevant things not covered: untested paths, config files nothing links to, stale specs). Basket ids must be model
+   ids from the problem's context (its selected elements and their neighbours in `model`) or ids/paths cited by an
+   element; never invent one. Every `likely_missing` item carries `evidence` like any element.
 
 ## 4. Which view answers which question
 | The question is about… | View type (`notation`) | Use when |
@@ -95,7 +98,9 @@ found that way must be cited with path + line like any other evidence.
   description and `technology`/protocol when evidenced.
 - **lineage** (rendered as a UML activity with object flows — deliberately no second notation such as DFDs for the same
   question): `source` (input, config, DB column), `transform` (function/step, with path:line), `sink`
-  (storage/output); edges `flows_to` labelled with the value's name at that point.
+  (storage/output); edges `flows_to` labelled with the value's name at that point. Edges go source → transform →
+  sink only: a source has no incoming flow and a sink no outgoing flow; model a read-back as a separate source node
+  (e.g. `items.best_before (read)`).
 
 **Optional fields the renderer understands** (use them when evidenced): class elements `attributes`, `operations`,
 `literals` (enumerations); association edges `multiplicity` (`{from: "1", to: "0..*"}`), `roles`, `navigable`; ER
@@ -127,17 +132,27 @@ attributes `pk`, `fk`, `type`, `nullable: false`; ER relationships `identifying:
     }
   ],
   "brief_basket": ["file:src/billing/service.py", "decision:ADR-004"],
-  "likely_missing": [{"what": "config/rounding.yaml", "why": "defines rounding mode; no file links to it"}]
+  "likely_missing": [{"what": "config/rounding.yaml", "why": "defines rounding mode; no file links to it",
+                      "evidence": [{"path": "src/billing/service.py", "line": 88, "snippet": "ROUNDING = load('rounding.yaml')"}]}]
 }
 ```
+**Evidence** (elements, edges, `highlight`, `likely_missing`) is a non-empty list; each entry is either an inline
+citation `{"path", "line", "snippet"}` (project-relative path, line ≥ 1, short snippet) or a **fact id** from
+`facts.json` — a bare string (`"py-call-…"`) or `{"fact_id": "py-call-…"}`. Prefer a fact id wherever one exists;
+inline citations are for what the facts do not cover (other languages, text files, things you found by reading).
+The validator checks inline citation shape and path confinement; it does not prove that a snippet matches the file
+or that the claim follows from it. Keep citations exact so source-line audits can check them.
+`brief_basket` entries are model ids (`decision:REQ-03`, `file:src/billing/service.py`) taken from the problem's
+context — the ids you are told are allowed — or the `model_ref` / evidence path of an element you drew.
 Element `kind`s and edge `kind`s must come from §5 for the chosen `notation`. `model_ref` links an element to the
 itinerary model where one exists (so selection, lens and Brief work across views). Optional per view: `title`, a 2–5
 word label for the itinerary's view switcher (the question is used otherwise).
 
 **Where the output goes (itinerary "Investigate"):** write it to `specs/problems/<problem-id>/views/` (one file with
 this whole object, or one file per view object), save the fact catalog as `specs/problems/<problem-id>/facts.json`,
-and validate with `python -B itinerary/views/viewspec.py "<views>/*.json" --facts <facts.json>` until every file is
-`valid`. The page lists invalid specs with their errors and never draws them.
+and validate with `python -B itinerary/views/viewspec.py "<views>/*.json" --facts <facts.json> [--allow-ids
+"<id>,<id>,…"]` (the ids `brief_basket` may name besides what elements cite; the Investigate request supplies them)
+until every file prints its single line `<file>: valid`. Errors are prefixed `views[i]` per view. The page lists invalid specs with their errors and never draws them.
 
 ## 7. Self-check before output (fix, don't explain)
 - Every element and edge has evidence or is in `uncertainties`; inferred items are marked with reason + confidence.
@@ -147,7 +162,9 @@ and validate with `python -B itinerary/views/viewspec.py "<views>/*.json" --fact
   edge; C4 relationships have a verb description; BPMN: sequence flows stay inside one pool, message flows only cross
   pools, exclusive gateways have conditions (one default), every path reaches an end event; ER: both cardinalities set.
 - Labels use the system's own names + plain wording; no blame, no speculation.
-- `brief_basket` and `likely_missing` are filled and evidenced.
+- `brief_basket` is filled with model ids from the problem's context or ids/paths your elements cite; every
+  `likely_missing` item has `what`, `why` and `evidence` (a citation or fact id), exactly like an element.
+- Lineage edges run source → transform → sink only (no flow into a source or out of a sink).
 
 ## 8. Worked micro-examples (shape, not content to copy)
 - *Banking — invoices sometimes 1 cent off:* v1 `lineage` of `invoice.total` (sources: line items, tax rate,

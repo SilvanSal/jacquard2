@@ -1,0 +1,109 @@
+{
+  "view_id": "skeleton-observed",
+  "title": "Implementation check",
+  "question": "What implementation evidence supports the planned skeleton?",
+  "notation": "c4.component",
+  "why_this_notation": "Responsibilities and connections between the selected parts.",
+  "perspective": "implemented",
+  "basis": [
+    {
+      "path": "specs/pantry-tracker/walking-skeleton.md",
+      "sha256": "895e7de2812734e8e899ce6a852841e90b551a1dbb3429ac0565e1b5df3c133d"
+    },
+    {
+      "path": "src/pantry/models.py",
+      "sha256": "2a9da7d4a95a75f0ef10b6d4b576b44e3d1223c5521f237476aa8320e42ba6af"
+    },
+    {
+      "path": "src/pantry/store.py",
+      "sha256": "9bdbe22eb2471f4ab599f97fb6044787cb2f9abe03e18a94a7490acc21fd8d17"
+    }
+  ],
+  "elements": [
+    {
+      "id": "store",
+      "kind": "component",
+      "label": "Store — observed SQLite declarations",
+      "technology": "SQLite / sqlite3",
+      "model_ref": "file:src/pantry/store.py",
+      "evidence": [
+        {
+          "path": "src/pantry/store.py",
+          "line": 10,
+          "snippet": "def connect(path: str = \"pantry.db\") -> sqlite3.Connection:"
+        }
+      ]
+    },
+    {
+      "id": "item",
+      "kind": "component",
+      "label": "Pantry item — observed validation",
+      "technology": "Python dataclass",
+      "model_ref": "file:src/pantry/models.py",
+      "evidence": [
+        {
+          "path": "src/pantry/models.py",
+          "line": 7,
+          "snippet": "class PantryItem:"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "excluded": [],
+  "uncertainties": [
+    {
+      "what": "Browser route and recipe client",
+      "why": "The supplied code slice contains models, store and expiry modules. It does not establish the reported browser path or client implementation."
+    }
+  ],
+  "comparison": {
+    "baseline": "skeleton-plan",
+    "items": [
+      {
+        "planned_ref": "web",
+        "actual_ref": null,
+        "status": "not_checked",
+        "reason": "The saved report says browser → FastAPI → SQLite, but the supplied code slice does not establish the web route. The report is a recorded claim, not a reproduced run.",
+        "evidence": [
+          {
+            "path": "specs/pantry-tracker/walking-skeleton.md",
+            "line": 5,
+            "snippet": "Wired end to end: browser form → FastAPI route → SQLite insert → page lists the row. Stubbed: expiry logic, recipes."
+          }
+        ]
+      },
+      {
+        "planned_ref": "store",
+        "actual_ref": "store",
+        "status": "implemented",
+        "reason": "SQLite setup and insert/list declarations exist. This view does not by itself prove that the complete browser tracer ran.",
+        "evidence": [
+          {
+            "path": "src/pantry/store.py",
+            "line": 12,
+            "snippet": "db.execute(SCHEMA)"
+          },
+          {
+            "path": "src/pantry/store.py",
+            "line": 18,
+            "snippet": "db.execute(\"INSERT INTO items VALUES (?, ?, ?)\", (item.name, item.quantity, item.best_before.isoformat()))"
+          }
+        ]
+      },
+      {
+        "planned_ref": "recipes",
+        "actual_ref": null,
+        "status": "not_checked",
+        "reason": "The report labels recipes stubbed; the inspected source slice does not identify that stub. Its implementation has not been checked.",
+        "evidence": [
+          {
+            "path": "specs/pantry-tracker/walking-skeleton.md",
+            "line": 5,
+            "snippet": "Wired end to end: browser form → FastAPI route → SQLite insert → page lists the row. Stubbed: expiry logic, recipes."
+          }
+        ]
+      }
+    ]
+  }
+}

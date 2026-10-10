@@ -196,7 +196,10 @@ class ActionRelevanceTests(unittest.TestCase):
         self.assertLess(ids.index(current), ids.index(earlier))
         self.assertIn("current piece `piece:S02`", suggestions[ids.index(current)]["reason"])
         earlier_item = suggestions[ids.index(earlier)]
-        self.assertIn("itinerary/stages.json:253", earlier_item["reason"])
+        relation = next(r for r in state["model"]["relations"]
+                        if r["from"] == "stage:execute" and r["to"] == earlier and r["type"] == "reads")
+        citation = relation["evidence"][0]
+        self.assertIn(f"{citation['path']}:{citation['line']}", earlier_item["reason"])
         self.assertIn("reads relation", earlier_item["reason"])
 
     def test_explicit_selected_piece_overrides_active_piece_ranking(self):

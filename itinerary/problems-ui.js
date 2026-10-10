@@ -20,6 +20,7 @@
   const CHEV = '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
   let api = null;
   let active = null;          // active problem id
+  let activeKind = 'problem'; // problem and stage IDs live in separate namespaces
   let viewId = null;          // the view shown on the sheet (null = Map)
   let showResolved = false;
   let menuOpen = false;
@@ -28,12 +29,16 @@
   let zoom = {};              // view id -> zoom factor (null = fit)
   let picked = null;          // the inspected diagram item
   let returnFocus = null;
+  let sheetResize = null;
   const el = {};
 
   // ───────── data ─────────
   const list = () => { const st = api && api.state(); return st && Array.isArray(st.problems) ? st.problems.filter((p) => p && p.id && !p.error) : []; };
+  const stageDesigns = () => { const st = api && api.state(); return st && Array.isArray(st.design_views) ? st.design_views.filter((p) => p && p.id && p.kind === 'stage') : []; };
   const byId = (id) => list().find((p) => p.id === id) || null;
-  const current = () => (active ? byId(active) : null);
+  const stageDesignById = (id) => stageDesigns().find((p) => p.id === id) || null;
+  const current = () => (active ? (activeKind === 'stage' ? stageDesignById(active) : byId(active)) : null);
+  const isStageDesign = (p = current()) => !!p && p.kind === 'stage';
   const views = (p) => (p && Array.isArray(p.views) ? p.views : []);
   const modelIds = () => {
     const st = api && api.state();
@@ -43,9 +48,10 @@
 
   // ───────── remembering: sessionStorage per state file + the ?problem= deep link ─────────
   function save() {
-    try { sessionStorage.setItem(KEY, JSON.stringify({ state: api.stateParam(), problem: active, view: viewId })); } catch (e) { /* fine */ }
+    try { sessionStorage.setItem(KEY, JSON.stringify({ state: api.stateParam(), kind: activeKind, problem: activeKind === 'problem' ? active : null, design: activeKind === 'stage' ? active : null, view: viewId })); } catch (e) { /* fine */ }
     const p = new URLSearchParams(location.search);
-    if (active) p.set('problem', active); else p.delete('problem');
+    if (active && activeKind === 'problem') p.set('problem', active); else p.delete('problem');
+    if (active && activeKind === 'stage') p.set('design', active); else p.delete('design');
     if (active && viewId) p.set('pview', viewId.slice(viewId.indexOf('/') + 1)); else p.delete('pview');
     const q = p.toString().replace(/%2F/gi, '/');
     history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
@@ -55,14 +61,23 @@
     const okId = (s) => typeof s === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(s);
     if (okId(q.get('problem'))) {
       active = q.get('problem');
+      activeKind = 'problem';
+      const pv = q.get('pview');
+      viewId = pv && /^[\w.-]{1,80}$/.test(pv) ? `view:${active}/${pv}` : null;
+      return;
+    }
+    if (okId(q.get('design'))) {
+      active = q.get('design');
+      activeKind = 'stage';
       const pv = q.get('pview');
       viewId = pv && /^[\w.-]{1,80}$/.test(pv) ? `view:${active}/${pv}` : null;
       return;
     }
     let o = null;
     try { o = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { o = null; }
-    if (o && o.state === api.stateParam() && okId(o.problem)) {
-      active = o.problem;
+    if (o && o.state === api.stateParam() && okId(o.kind === 'stage' ? o.design : o.problem)) {
+      activeKind = o.kind === 'stage' ? 'stage' : 'problem';
+      active = activeKind === 'stage' ? o.design : o.problem;
       viewId = typeof o.view === 'string' && o.view.startsWith(`view:${active}/`) ? o.view : null;
     }
   }
@@ -91,23 +106,31 @@
     const p = current();
     const open = list().filter((x) => x.status !== 'resolved');
     const resolved = list().filter((x) => x.status === 'resolved');
-    const show = !!(p || list().length || (api && api.config()));
+    const designs = stageDesigns();
+    const designActive = isStageDesign(p);
+    const show = !!(p || list().length || designs.length || (api && api.config()));
     el.ctl.hidden = !show;
     el.btn.innerHTML = p
-      ? `<span class="pb-k">Problem:</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
+      ? `<span class="pb-k">${designActive ? 'Design:' : 'Problem:'}</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
       : `<span class="pb-t">Problems</span>${open.length ? `<span class="pb-n" aria-hidden="true">${open.length}</span>` : ''}${CHEV}`;
-    el.btn.setAttribute('aria-label', p ? `Problem: ${p.title}. Choose a problem` : `Problems${open.length ? ` (${open.length} open)` : ''}`);
-    el.btn.title = p ? `Problem: ${p.title}` : 'Problems and their views';
+    el.btn.setAttribute('aria-label', p ? `${designActive ? 'Design' : 'Problem'}: ${p.title}. Choose a view` : `Problems${open.length ? ` (${open.length} open)` : ''}${designs.length ? `, ${designs.length} stage designs` : ''}`);
+    el.btn.title = p ? `${designActive ? 'Design' : 'Problem'}: ${p.title}` : 'Problems and stage designs';
     el.btn.setAttribute('aria-expanded', String(menuOpen));
     const item = (x) => {
       const vs = views(x), ok = vs.filter((v) => v.valid).length;
       const meta = vs.length ? `${ok} view${ok === 1 ? '' : 's'}${vs.length > ok ? ` · ${vs.length - ok} invalid` : ''}` : (x.investigation || pending[x.id] ? 'views being prepared' : 'no views yet');
-      return `<button type="button" class="pb-item${x.id === active ? ' is-on' : ''}" role="menuitemradio" aria-checked="${x.id === active}" data-pb-pick="${esc(x.id)}"><span class="pb-item-t">${esc(x.title)}</span><span class="pb-item-m">${esc(meta)}</span></button>`;
+      return `<button type="button" class="pb-item${activeKind === 'problem' && x.id === active ? ' is-on' : ''}" role="menuitemradio" aria-checked="${activeKind === 'problem' && x.id === active}" data-pb-pick="${esc(x.id)}"><span class="pb-item-t">${esc(x.title)}</span><span class="pb-item-m">${esc(meta)}</span></button>`;
+    };
+    const designItem = (x) => {
+      const vs = views(x), ok = vs.filter((v) => v.valid).length;
+      const meta = `${x.stage || 'Stage'} · ${ok} valid view${ok === 1 ? '' : 's'}${vs.length > ok ? ` · ${vs.length - ok} invalid` : ''}`;
+      return `<button type="button" class="pb-item${activeKind === 'stage' && x.id === active ? ' is-on' : ''}" role="menuitemradio" aria-checked="${activeKind === 'stage' && x.id === active}" data-pb-design-pick="${esc(x.id)}"><span class="pb-item-t">${esc(x.title)}</span><span class="pb-item-m">${esc(meta)}</span></button>`;
     };
     let h = '';
     h += open.length ? `<div class="pb-sec" role="group" aria-label="Open problems">${open.map(item).join('')}</div>`
       : '<p class="pb-empty">No open problems. Describe one, and Claude can compose the views that explain it.</p>';
-    if (p) {
+    if (designs.length) h += `<div class="pb-sec pb-designs" role="group" aria-label="Stage designs"><p class="pb-group-label">Stage designs</p>${designs.map(designItem).join('')}</div>`;
+    if (p && !designActive) {
       h += `<div class="pb-sec pb-acts">`;
       h += `<button type="button" class="pb-act" role="menuitem" data-pb-details>About this problem…</button>`;
       h += `<button type="button" class="pb-act" role="menuitem" data-pb-investigate>${views(p).length ? 'Investigate again…' : 'Investigate with Claude…'}</button>`;
@@ -135,6 +158,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.pbPick) { setMenu(false); activate(b.dataset.pbPick); el.btn.focus({ preventScroll: true }); return; }
+    if (b.dataset.pbDesignPick) { setMenu(false); openStage(b.dataset.pbDesignPick); el.btn.focus({ preventScroll: true }); return; }
     if (b.hasAttribute('data-pb-new')) { setMenu(false); openNew({ from: el.btn }); return; }
     if (b.hasAttribute('data-pb-resolved')) { showResolved = !showResolved; renderControl(); return; }
     if (b.hasAttribute('data-pb-close')) { setMenu(false); activate(null); el.btn.focus({ preventScroll: true }); return; }
@@ -156,13 +180,33 @@
   function activate(id, opts = {}) {
     const was = active;
     active = id || null;
-    if (active !== was || !active) viewId = null;
+    const changed = activeKind !== 'problem' || active !== was;
+    activeKind = 'problem';
+    if (changed || !active) viewId = null;
     if (opts.view) viewId = opts.view;
     picked = null;
     save();
     renderControl();
     renderRow();
     renderSheet();
+  }
+  function activateStage(design, opts = {}) {
+    if (!design) return;
+    const changed = activeKind !== 'stage' || active !== design.id;
+    active = design.id;
+    activeKind = 'stage';
+    if (changed || !active) viewId = null;
+    if (opts.view) viewId = opts.view;
+    else { const first = views(design).find((v) => v.valid); viewId = first ? first.id : null; }
+    picked = null;
+    save();
+    renderControl();
+    renderRow();
+    renderSheet({ focus: !!viewId });
+  }
+  function openStage(stageId) {
+    const design = stageDesigns().find((x) => x.stage === stageId || x.id === stageId);
+    if (design) activateStage(design);
   }
   function showView(id) {
     viewId = id;
@@ -215,10 +259,11 @@
     }
     h += '</div>';
     if (!vs.length) {
-      h += (p.investigation || pending[p.id])
+      h += isStageDesign(p) ? '<span class="pv-none">No views in this design.</span>' : (p.investigation || pending[p.id])
         ? '<span class="pv-wait"><span class="pv-dot" aria-hidden="true"></span>Views being prepared…</span>'
         : `<span class="pv-none">No views yet —</span><button type="button" class="pv-link" data-pv-investigate>Investigate ›</button>`;
     }
+    if (isStageDesign(p) && Array.isArray(p.errors) && p.errors.length) h += `<details class="pv-collection-errors"><summary>Design issues (${p.errors.length})</summary><ul>${p.errors.map((x) => `<li>${esc(typeof x === 'string' ? x : JSON.stringify(x))}</li>`).join('')}</ul></details>`;
     const fk = document.activeElement && el.row.contains(document.activeElement) ? document.activeElement.getAttribute('data-pv') : null;
     el.row.innerHTML = h;
     el.row.hidden = false;
@@ -233,7 +278,7 @@
   function onRowClick(e) {
     const b = e.target.closest('[data-pv]');
     if (b) { const id = b.getAttribute('data-pv') || null; if (id !== viewId) showView(id); return; }
-    if (e.target.closest('[data-pv-investigate]')) openInvestigate(current(), e.target.closest('[data-pv-investigate]'));
+    if (e.target.closest('[data-pv-investigate]') && !isStageDesign()) openInvestigate(current(), e.target.closest('[data-pv-investigate]'));
   }
 
   // ───────── the sheet: one rendered view ─────────
@@ -242,6 +287,7 @@
     const v = p && viewId ? views(p).find((x) => x.id === viewId) : null;
     const app = document.getElementById('app');
     if (!v) {
+      if (sheetResize) sheetResize.disconnect();
       el.sheet.hidden = true;
       if (app) app.removeAttribute('data-pview');
       sheetKey = null;
@@ -251,16 +297,19 @@
     const key = JSON.stringify([v.id, v.spec || v.errors, p.facts && Object.keys(p.facts).length]);
     el.sheet.hidden = false;
     if (key === sheetKey && !opts.force) return;
+    if (sheetResize) sheetResize.disconnect();
     sheetKey = key;
     picked = null;
-    const head = `<header class="pv-head"><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question)}</h2>
-        <p class="pv-why">${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${v.spec && v.spec.why_this_notation ? esc(v.spec.why_this_notation) : ''}</p></div>
+    const perspective = v.spec && v.spec.perspective;
+    const perspectiveLabel = perspective === 'planned' ? 'Planned design' : perspective === 'implemented' ? 'Implementation view' : '';
+    const head = `<header class="pv-head"><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question || v.title || v.view_id || 'View')}</h2>
+        <p class="pv-why">${perspectiveLabel ? `<span class="pv-chip pv-perspective">${perspectiveLabel}</span>` : ''}${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${v.spec && v.spec.why_this_notation ? esc(v.spec.why_this_notation) : ''}</p></div>
         ${v.valid ? `<div class="pv-zoom" role="group" aria-label="Zoom"><button type="button" class="pv-z" data-pz="-" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="pv-z pv-zfit" data-pz="fit" title="Fit the view to the sheet">Fit</button><button type="button" class="pv-z" data-pz="+" aria-label="Zoom in" title="Zoom in">+</button></div>` : ''}</header>`;
     if (!v.valid) {
       el.sheet.innerHTML = `${head}<div class="pv-body pv-invalid"><p class="pv-err-h">This view spec is not valid, so it is not drawn.</p>
         <p class="pv-err-sub">${esc(v.file)} · checked with <code>views/viewspec.py</code>${v.error_count > (v.errors || []).length ? ` · first ${(v.errors || []).length} of ${v.error_count} problems` : ''}</p>
         <ul class="pv-errs">${(v.errors || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
-        <p class="pv-err-sub">Ask Claude to fix it (Investigate again…), or open the file: <button type="button" class="pv-link" data-pv-read="${esc(v.file)}">Read ${esc(v.file.split('/').pop())} ›</button></p></div>`;
+        <p class="pv-err-sub">${isStageDesign(p) ? 'This saved stage view has validation errors. Open the file to inspect it:' : 'Ask Claude to fix it (Investigate again…), or open the file:'} <button type="button" class="pv-link" data-pv-read="${esc(v.file)}">Read ${esc(v.file.split('/').pop())} ›</button></p></div>`;
       if (opts.focus) focusTitle();
       return;
     }
@@ -286,9 +335,15 @@
       result.svg.addEventListener('click', (ev) => { const g = ev.target.closest('[data-view-item]'); markPicked(g); });
       result.svg.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') markPicked(ev.target.closest('[data-view-item]')); });
       applyZoom(v.id, zoom[v.id] === undefined ? 'auto' : zoom[v.id]);
+      if (typeof ResizeObserver !== 'undefined') {
+        sheetResize = new ResizeObserver(() => {
+          if (viewId === v.id && zoom[v.id] == null) applyZoom(v.id, zoom[v.id] === undefined ? 'auto' : null);
+        });
+        sheetResize.observe(el.sheet.querySelector('.pv-scroll'));
+      }
     } catch (err) {
       draw.innerHTML = `<div class="pv-cant"><p><strong>This view is valid but cannot be drawn here yet.</strong></p><p>${esc(err && err.message ? err.message : String(err))}</p>
-        <p class="pv-err-sub">The renderer draws sequence, state machine, BPMN and C4 container/component views. The elements are listed below.</p>
+        <p class="pv-err-sub">The renderer draws sequence, state machine, BPMN, C4 container/component, ER, class, activity and lineage views. The elements are listed below.</p>
         <ul class="pv-list">${(v.spec.elements || []).map((x) => `<li><button type="button" class="pv-link" data-pv-item="${esc(x.id)}">${esc(x.label || x.id)}</button> <span class="pv-err-sub">${esc(x.kind)}</span></li>`).join('')}</ul></div>`;
       el.sheet.querySelector('.pv-zoom') && (el.sheet.querySelector('.pv-zoom').hidden = true);
     }
@@ -318,6 +373,21 @@
       if (!rows.length) continue;
       h += `<strong>${esc(title)}</strong><ul>${rows.map((r) => `<li>${esc(r.what)}${r.why ? ' — ' + esc(r.why) : ''}</li>`).join('')}</ul>`;
     }
+    const comparison = spec.comparison;
+    if (isStageDesign(p) && comparison && Array.isArray(comparison.items)) {
+      const baseline = views(p).find((candidate) => candidate.view_id === comparison.baseline || candidate.id === comparison.baseline);
+      const labels = new Map();
+      for (const candidate of [baseline, v]) for (const item of (candidate && candidate.spec && candidate.spec.elements) || []) labels.set(item.id, item.label || item.name || item.id);
+      h += `<strong>Compared with ${esc(baseline ? viewLabel(baseline) : comparison.baseline || 'the planned view')}</strong>`;
+      h += '<p class="pv-compare-note">Implementation evidence records code observations; it does not prove runtime behaviour.</p>';
+      h += `<ul class="pv-comparison">${comparison.items.map((item, index) => {
+        const ref = item.planned_ref || item.actual_ref || `Item ${index + 1}`;
+        const label = labels.get(ref) || ref;
+        const actual = item.actual_ref && item.actual_ref !== item.planned_ref ? ` · actual: ${labels.get(item.actual_ref) || item.actual_ref}` : '';
+        return `<li><span class="pv-compare-status">${esc(String(item.status || 'not_checked').replace(/_/g, ' '))}</span> <span>${esc(label)}${esc(actual)}</span>${item.reason ? `<span class="pv-compare-reason"> — ${esc(item.reason)}</span>` : ''}${item.evidence && item.evidence.length ? ` <button type="button" class="pv-link" data-pv-compare="${index}">Inspect evidence ›</button>` : ''}</li>`;
+      }).join('')}</ul>`;
+    }
+    if (isStageDesign(p) && Array.isArray(p.errors) && p.errors.length) h += `<strong>Collection issues</strong><ul>${p.errors.map((x) => `<li>${esc(typeof x === 'string' ? x : JSON.stringify(x))}</li>`).join('')}</ul>`;
     h += `<p class="pv-err-sub">Spec: ${esc(v.file)}${p.facts_file ? ` · facts: ${esc(p.facts_file)}` : ''}${result && result.diagnostics && result.diagnostics.length ? ` · layout check: ${esc(result.diagnostics.join('; '))}` : ''}</p>`;
     box.innerHTML = h;
   }
@@ -341,7 +411,7 @@
     if (!box || !item) return;
     const ev = evidenceOf(item);
     const body = text || ev.map((x) => (x.unresolved ? `Unresolved fact reference: ${x.unresolved}` : `${x.path}:${x.line}${x.snippet ? '\n' + x.snippet : ''}`)).join('\n\n')
-      + (item.inferred ? `\n\nInterpretation (${item.confidence}): ${item.reason}` : '');
+      + (item.inferred ? `\n\nInterpretation (${item.confidence}): ${item.reason}` : item.reason ? `\n\nComparison note: ${item.reason}` : '');
     box.hidden = false;
     box.querySelector('.pv-ev-n').textContent = item.label || item.id;
     box.querySelector('.pv-ev-b').textContent = body || 'No evidence recorded.';
@@ -368,6 +438,11 @@
     if (e.target.closest('[data-pv-evclose]')) { picked = null; markPicked(null); const b = el.sheet.querySelector('.pv-ev'); if (b) b.hidden = true; return; }
     const it = e.target.closest('[data-pv-item]');
     if (it) { const p = current(); const v = p && views(p).find((x) => x.id === viewId); const item = v && v.spec && v.spec.elements.find((x) => x.id === it.dataset.pvItem); if (item) pick(item); }
+    const comparison = e.target.closest('[data-pv-compare]');
+    if (comparison) {
+      const p = current(), v = p && views(p).find((x) => x.id === viewId), item = v && v.spec && v.spec.comparison && v.spec.comparison.items[Number(comparison.dataset.pvCompare)];
+      if (item) showEvidence({ id: `comparison-${comparison.dataset.pvCompare}`, label: `${item.status || 'not_checked'}: ${item.planned_ref || item.actual_ref || 'comparison item'}`, evidence: item.evidence || [], reason: item.reason }, null, true);
+    }
   }
   function currentZoom() {
     const draw = el.sheet.querySelector('.pv-draw svg');
@@ -382,7 +457,9 @@
     let k = z;
     if (z === null || z === 'auto') {
       const box = el.sheet.querySelector('.pv-scroll');
-      const fit = Math.min((box.clientWidth - 24) / w, (box.clientHeight - 24) / h);
+      const padding = getComputedStyle(box);
+      const fit = Math.min((box.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight) - 8) / w,
+        (box.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom) - 8) / h);
       k = z === 'auto' ? Math.min(1, Math.max(0.7, fit)) : Math.max(0.3, Math.min(3, fit));
       if (!isFinite(k) || k <= 0) k = 1;
     }
@@ -519,7 +596,6 @@
     el.newDlg = dialog('pb-new', 'New problem');
     el.aboutDlg = dialog('pb-about', 'About this problem');
     el.invDlg = dialog('pb-inv', 'Investigate with Claude');
-    window.addEventListener('resize', () => { if (viewId && zoom[viewId] === null) applyZoom(viewId, null); });
   }
 
   window.ItineraryProblems = {
@@ -543,7 +619,7 @@
     update() {
       if (!api) return;
       const st = api.state();
-      if (st && active && Array.isArray(st.problems) && !byId(active)) { active = null; viewId = null; save(); }
+      if (st && active && (activeKind === 'stage' ? !stageDesignById(active) : !byId(active))) { active = null; activeKind = 'problem'; viewId = null; save(); }
       for (const p of list()) if (views(p).length) delete pending[p.id];
       renderControl();
       renderRow();
@@ -551,6 +627,8 @@
     },
     // "Investigate…" in the basket tray: a new problem that starts from the basket
     newFromBasket(from) { if (api) openNew({ from, elements: api.basket() }); },
+    hasStageDesign(stageId) { return stageDesigns().some((x) => x.stage === stageId || x.id === stageId); },
+    openStage,
     get active() { return active; },
   };
 })();

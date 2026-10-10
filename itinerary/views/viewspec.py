@@ -129,6 +129,8 @@ def _evidence(value: Any, where: str, errors: list[str], fact_ids: set[str], fac
         if isinstance(item, str):
             if not item.strip():
                 errors.append(f"{at}: fact id must be a non-empty string")
+            elif not facts_given:
+                errors.append(f"{at}: fact ids require a readable facts catalog")
             elif facts_given and item not in fact_ids:
                 errors.append(f"{at}: unknown fact id {item!r}")
             else:
@@ -144,6 +146,8 @@ def _evidence(value: Any, where: str, errors: list[str], fact_ids: set[str], fac
         if fact_id is not None:
             if not _text(fact_id):
                 errors.append(f"{at}: fact_id must be a non-empty string")
+            elif not facts_given:
+                errors.append(f"{at}: fact ids require a readable facts catalog")
             elif facts_given and fact_id not in fact_ids:
                 errors.append(f"{at}: unknown fact id {fact_id!r}")
             else:
@@ -579,6 +583,9 @@ def _validate_activity_like(notation: str, elements: list[Any], edges: list[Any]
                 errors.append(f"{at}.from: a sink has no outgoing flow; use a separate source for what is read back")
             if tk == "source":
                 errors.append(f"{at}.to: a source has no incoming flow")
+            order = {"source": 0, "transform": 1, "sink": 2}
+            if sk in order and tk in order and order[sk] > order[tk]:
+                errors.append(f"{at}: lineage must flow from source through transforms to sink")
 
 
 def _validate_deployment(elements: list[Any], edges: list[Any], element_map: dict[str, dict[str, Any]],
@@ -612,12 +619,60 @@ def _validate_deployment(elements: list[Any], edges: list[Any], element_map: dic
                 errors.append(f"{at}: communication_path needs a label or evidenced protocol")
 
 
+def _validate_design_metadata(view, where, errors, fact_ids, facts_given, facts):
+    perspective = view.get("perspective")
+    if "perspective" in view and (not isinstance(perspective, str) or perspective not in {"planned", "implemented"}):
+        errors.append(f"{where}.perspective: expected planned or implemented")
+    if "basis" in view or "perspective" in view:
+        basis = view.get("basis")
+        if not isinstance(basis, list) or not basis:
+            errors.append(f"{where}.basis: expected non-empty source snapshots; run stage_views.py stamp")
+        else:
+            seen = set()
+            for i, source in enumerate(basis):
+                at = f"{where}.basis[{i}]"
+                if not isinstance(source, dict) or not _relative_path(source.get("path")) or not re.fullmatch(r"[0-9a-f]{64}", str(source.get("sha256", ""))):
+                    errors.append(f"{at}: expected project-relative path and SHA-256")
+                elif source["path"] in seen:
+                    errors.append(f"{at}: duplicate snapshot path")
+                else:
+                    seen.add(source["path"])
+    if "comparison" not in view:
+        return
+    comparison = view["comparison"]
+    if perspective != "implemented":
+        errors.append(f"{where}.comparison: only implementation views can compare against a plan")
+    if not isinstance(comparison, dict) or not _text(comparison.get("baseline")):
+        errors.append(f"{where}.comparison: expected a planned baseline view_id and items")
+        return
+    items = comparison.get("items")
+    if not isinstance(items, list) or not 1 <= len(items) <= 12:
+        errors.append(f"{where}.comparison.items: expected 1 to 12 evidence-backed records")
+        return
+    for i, item in enumerate(items):
+        at = f"{where}.comparison.items[{i}]"
+        if not isinstance(item, dict):
+            errors.append(f"{at}: expected an object")
+            continue
+        if not _text(item.get("planned_ref")) or "actual_ref" not in item or item["actual_ref"] is not None and not _text(item["actual_ref"]):
+            errors.append(f"{at}: expected planned_ref and actual_ref (null when not established)")
+        status = item.get("status")
+        if not isinstance(status, str) or status not in {"implemented", "stubbed", "changed", "missing", "not_checked"}:
+            errors.append(f"{at}.status: unsupported comparison result")
+        if isinstance(status, str) and status in {"implemented", "stubbed", "changed"} and not _text(item.get("actual_ref")):
+            errors.append(f"{at}.actual_ref: this result requires an implementation element")
+        if not _text(item.get("reason")):
+            errors.append(f"{at}.reason: expected a plain explanation of the result and its limits")
+        _evidence(item.get("evidence"), at, errors, fact_ids, facts_given, facts)
+
+
 def _validate_view(view: Any, index: int, errors: list[str], fact_ids: set[str], facts_given: bool, facts: Any,
                    basket_refs: set[str], basket_paths: set[str]) -> None:
     where = f"views[{index}]"
     if not isinstance(view, dict):
         errors.append(f"{where}: expected an object")
         return
+    _validate_design_metadata(view, where, errors, fact_ids, facts_given, facts)
     if not _text(view.get("view_id")):
         errors.append(f"{where}.view_id: expected a non-empty string")
     if not _text(view.get("question")):
@@ -982,9 +1037,14 @@ def _validate_view(view: Any, index: int, errors: list[str], fact_ids: set[str],
                 errors.append(f"{at}.why: expected a non-empty string")
 
 
-def validate(spec: Any, facts: Any = None) -> list[str]:
-    """Return validation errors for a decoded view spec; never raises on malformed input."""
+def validate(spec: Any, facts: Any = None, allowed_ids: Any = None) -> list[str]:
+    """Return validation errors for a decoded view spec; never raises on malformed input.
+
+    `allowed_ids`: optional explicit allow-list of itinerary model ids (e.g. the problem's selected elements and
+    their one-hop neighbours). `brief_basket` may name these in addition to the model_refs and cited paths of
+    the elements; every other id is still rejected, so none can be invented."""
     errors: list[str] = []
+    allowed = {i for i in (allowed_ids or ()) if isinstance(i, str) and i.strip()}
     try:
         if not isinstance(spec, dict):
             return ["spec: expected a JSON object"]
@@ -1016,8 +1076,11 @@ def validate(spec: Any, facts: Any = None) -> list[str]:
             errors.append("brief_basket: expected at least one evidenced model_ref or cited project path")
         else:
             for i, ref in enumerate(basket):
-                if ref not in basket_refs and ref.replace("\\", "/") not in basket_paths:
-                    errors.append(f"brief_basket[{i}]: {ref!r} does not match a model_ref or evidence path on an evidenced element")
+                norm = ref.replace("\\", "/")
+                cited = norm in basket_paths or (norm.startswith("file:") and norm[5:] in basket_paths)
+                if ref not in basket_refs and not cited and ref not in allowed:
+                    errors.append(f"brief_basket[{i}]: {ref!r} does not match a model_ref or evidence path on an evidenced "
+                                  "element" + (", nor one of the allowed model ids" if allowed else ""))
         missing = spec.get("likely_missing")
         if not isinstance(missing, list):
             errors.append("likely_missing: expected a list of evidence-backed records (which may be empty)")
@@ -1035,6 +1098,19 @@ def validate(spec: Any, facts: Any = None) -> list[str]:
         return errors
     except (TypeError, AttributeError, KeyError, ValueError) as exc:  # Malformed decoded JSON only.
         return errors + [f"spec: malformed value ({type(exc).__name__})"]
+
+
+def validate_document(spec, facts=None, allowed_ids=None):
+    """The CLI also accepts the same single-view files the shared loader accepts."""
+    if isinstance(spec, dict) and "view_id" in spec and "views" not in spec:
+        errors = _validate_fact_catalog(facts) if facts is not None else []
+        fact_ids, _ = _facts_index(facts)
+        try:
+            _validate_view(spec, 0, errors, fact_ids, facts is not None, facts, set(), set())
+        except (TypeError, AttributeError, KeyError, ValueError) as exc:
+            errors.append(f"spec: malformed value ({type(exc).__name__})")
+        return errors
+    return validate(spec, facts, allowed_ids)
 
 
 def _no_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -1055,11 +1131,37 @@ def _load_json(path: str) -> Any:
         return json.load(handle, object_pairs_hook=_no_duplicate_keys, parse_constant=_reject_constant)
 
 
+def _read_allow_ids(value: str) -> list[str]:
+    """`--allow-ids`: a comma-separated id list, or `@file` (a JSON array of ids, or ids separated by commas/newlines)."""
+    if value.startswith("@"):
+        with open(value[1:], "r", encoding="utf-8") as handle:
+            text = handle.read()
+        try:
+            data = json.loads(text)
+            if isinstance(data, list):
+                return [i.strip() for i in data if isinstance(i, str) and i.strip()]
+        except ValueError:
+            pass
+        value = ",".join(text.splitlines())
+    return [part.strip() for part in value.split(",") if part.strip()]
+
+
+def _posix(path: str) -> str:
+    """Printed paths use forward slashes on every platform (glob returns backslashes on Windows)."""
+    return path.replace("\\", "/")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate problem-scoped itinerary view specifications.")
     parser.add_argument("paths", nargs="+", help="JSON spec paths or glob patterns")
     parser.add_argument("--facts", help="optional facts JSON catalog with a facts array")
+    parser.add_argument("--allow-ids", help="extra itinerary model ids brief_basket may name (comma-separated, or @file)")
     args = parser.parse_args(argv)
+    try:
+        allowed = _read_allow_ids(args.allow_ids) if args.allow_ids else []
+    except OSError as exc:
+        print(f"--allow-ids: {exc}", file=sys.stderr)
+        return 1
     try:
         facts = _load_json(args.facts) if args.facts else None
     except (OSError, ValueError) as exc:
@@ -1068,22 +1170,24 @@ def main(argv: list[str] | None = None) -> int:
     files: list[str] = []
     for pattern in args.paths:
         matches = sorted(glob.glob(pattern))
+        if glob.has_magic(pattern):
+            matches = [p for p in matches if Path(p).name != "facts.json"]
         files.extend(matches if matches else [pattern])
     status = 0
     for path in files:
         try:
             spec = _load_json(path)
         except (OSError, ValueError) as exc:
-            print(f"{path}: {exc}", file=sys.stderr)
+            print(f"{_posix(path)}: {exc}", file=sys.stderr)
             status = 1
             continue
-        errors = validate(spec, facts)
+        errors = validate_document(spec, facts, allowed)
         if errors:
             status = 1
             for error in errors:
-                print(f"{path}: {error}", file=sys.stderr)
+                print(f"{_posix(path)}: {error}", file=sys.stderr)
         else:
-            print(f"{path}: valid")
+            print(f"{_posix(path)}: valid")
     return status
 
 

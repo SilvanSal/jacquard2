@@ -1,0 +1,71 @@
+{
+  "view_id": "skeleton-plan",
+  "title": "Planned skeleton",
+  "question": "Which architectural parts should the skeleton connect?",
+  "notation": "c4.component",
+  "why_this_notation": "Responsibilities and connections between the selected parts.",
+  "perspective": "planned",
+  "basis": [
+    {
+      "path": "specs/architecture/architecture.md",
+      "sha256": "9f1c542082125319866187a60c1bb6a8de8774fce4cfbffab01e9df3ba726f4c"
+    }
+  ],
+  "elements": [
+    {
+      "id": "web",
+      "kind": "component",
+      "label": "Web — forms and pages",
+      "technology": "FastAPI + HTMX",
+      "model_ref": "file:specs/architecture/architecture.md",
+      "evidence": [
+        {
+          "path": "specs/architecture/architecture.md",
+          "line": 11,
+          "snippet": "- **web** (FastAPI + HTMX): pages and form handlers"
+        }
+      ]
+    },
+    {
+      "id": "store",
+      "kind": "component",
+      "label": "Store — pantry items",
+      "technology": "SQLite / sqlite3",
+      "model_ref": "file:specs/architecture/architecture.md",
+      "evidence": [
+        {
+          "path": "specs/architecture/architecture.md",
+          "line": 12,
+          "snippet": "- **store** (SQLite via `sqlite3`): the PantryItem table"
+        }
+      ]
+    },
+    {
+      "id": "recipes",
+      "kind": "component",
+      "label": "Recipes — ingredient search",
+      "technology": "HTTP client",
+      "model_ref": "file:specs/architecture/architecture.md",
+      "evidence": [
+        {
+          "path": "specs/architecture/architecture.md",
+          "line": 13,
+          "snippet": "- **recipes** (HTTP client): Spoonacular `findByIngredients`"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "excluded": [
+    {
+      "what": "Detailed domain behaviour",
+      "why": "The skeleton tests connections; feature slices deepen them."
+    }
+  ],
+  "uncertainties": [
+    {
+      "what": "Exact tracer call order",
+      "why": "The demo architecture does not declare a complete call sequence."
+    }
+  ]
+}

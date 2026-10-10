@@ -74,6 +74,10 @@ existing "every named test/eval exists in the diff" check absorbs contract-tests
 - **Tests and golden cases are authored from the confirmed spec** (schema, resolved ledger,
   operator/domain sources) — never from the implementation or from what the code currently does.
 
+## Feature design view (Itinerary companion)
+
+Itinerary offers views from `specs/{feature}/views/design/*.json` while this stage is selected. After the triad and contracts are drafted, compose a small planned view only when it answers a concrete question about this feature's design (for example, a sequence for one important use case or a state machine for a lifecycle). Use `itinerary/prompts/stage-view-composer.md`; ground it in the confirmed schema, `design.md`, contracts and the chosen system architecture. This is an explanatory companion: the triad/contracts remain the source of truth, and the view cannot resolve ambiguity, change architecture, or bypass the operator's existing fidelity gate. If the design is stopped for a fidelity question or architecture deviation, do not publish a view that implies the design is settled. Cite exact lines from planned documents; do not claim implementation. The orchestrator stamps and validates the view before it is offered.
+
 ## Fidelity gate ("is this really what we want?")
 After the four outputs exist, the orchestrator presents a plain-language summary of the triad and
 contracts **and a "provisional" list** — every contract/criterion resting on an
@@ -112,6 +116,8 @@ that is an architecture change → Stage 02.5 amend mode, not a local redesign.
 >
 > Name tests, don't write them. Output the file paths + a 3-bullet design summary + the contracts
 > written (or the deviation file). Stop.
+
+Before offering these views, the orchestrator runs the stage composer prompt's `stage_views.py check` command for this stage folder after stamping and notation validation. The collection must be valid and current, including comparison references and coverage; JSON validation alone is insufficient. If the check fails, repair or regenerate the views before offering them, without advancing or changing any existing gate.
 
 ## Stop condition
 All of `requirements.md`, `design.md`, `eval-spec.md` exist and are committed; `contracts/` exists

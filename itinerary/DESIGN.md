@@ -105,6 +105,32 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   subscription credentials and no `--bare` (it ignores the subscription and skips hooks/subagents). A distributed
   or hosted version would need each user's own API key / provider credentials instead.
 
+### 3.4 One viewer for understanding and building software
+
+The same analysis tools serve two entry points: investigate an existing system from a concrete problem, or
+inspect a proposed system while Jacquard builds it. Diagrams are useful before code exists. **Planned design**
+means that cited requirements, contracts and architecture documents describe an intention; **Implementation
+view** means that cited code and recorded runs support an observation. Approval of a plan never changes that
+distinction.
+
+Jacquard uses the shared composer, fact extractors, validator, renderer, evidence panel and context basket at
+three points. Architecture produces one planned view for each serious candidate before Gate B and a separate
+view of the chosen architecture after finalization. Feature design produces a planned view when one concrete
+design question benefits from it. The walking skeleton produces a plan before code, then an implementation
+view with an evidence-backed comparison after the run. Missing coverage is explicitly **not checked**; a
+source declaration alone cannot prove runtime behavior. These views inform the existing gates and verdicts.
+
+Stage `view_sources` rules in the profile declare where artifacts live. The viewer discovers them on refresh
+and offers **Explore design** inside the relevant step. They reuse the existing view switcher, with no extra
+default toolbar. Sources are stamped with whole-file hashes after exact citation checks; changed sources make
+the view stale and prevent it being drawn until regeneration and review. The stage collection check also
+validates comparison coverage and references. Checking file structure or freshness cannot judge whether a
+domain claim is sound; that remains the conditional role of Caramel.
+
+The implementation contract is [prompts/stage-view-composer.md](prompts/stage-view-composer.md). The browser
+reads saved artifacts; the Jacquard stage orchestrator creates them as part of its normal work. Refreshing the
+browser never starts a provider, changes code or decides a gate.
+
 ## 4. Outer layers (each only after the previous one proves itself)
 
 - **A. Ask / Comment** via the action primitive.

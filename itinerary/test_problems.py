@@ -185,6 +185,50 @@ class ProblemViewsTests(unittest.TestCase):
         self.assertFalse(view["valid"])
         self.assertTrue(any("unknown fact id" in e for e in view["errors"]))
 
+    def test_full_composer_keeps_valid_sibling_views_and_reports_scoped_errors(self):
+        original = json.loads((self.folder / "views" / "saving-an-item.json").read_text(encoding="utf-8"))
+        good = original["views"][0]
+        bad = json.loads(json.dumps(good))
+        bad["view_id"] = "broken-sibling"
+        bad["edges"][0]["evidence"] = []
+        original["views"] = [bad, good]
+        (self.folder / "views" / "composer.json").write_text(json.dumps(original), encoding="utf-8")
+        loaded = problems.load_views(self.root, DEMO_PROBLEM)
+        siblings = {v["view_id"]: v for v in loaded["views"] if v["file"].endswith("composer.json")}
+        self.assertFalse(siblings["broken-sibling"]["valid"])
+        self.assertTrue(any(e.startswith("views[0]") for e in siblings["broken-sibling"]["errors"]))
+        self.assertTrue(siblings[good["view_id"]]["valid"])
+        self.assertIn("spec", siblings[good["view_id"]])
+
+    def test_facts_catalog_symlink_must_stay_inside_problem_folder(self):
+        outside = Path(self.temp.name) / "outside-facts.json"
+        outside.write_text('{"facts": []}', encoding="utf-8")
+        (self.folder / "facts.json").unlink()
+        try:
+            os.symlink(outside, self.folder / "facts.json")
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink creation is unavailable")
+        loaded = problems.load_views(self.root, DEMO_PROBLEM)
+        self.assertTrue(any("facts.json: outside the problem folder" in e for e in loaded["errors"]))
+        self.assertIsNone(loaded["facts_file"])
+        self.assertTrue(all(not view["valid"] for view in loaded["views"]))
+
+    def test_generic_view_folder_can_read_direct_artifacts_with_namespace(self):
+        artifact = self.root / "specs" / "isolated-stage" / "views"
+        artifact.mkdir(parents=True)
+        spec = json.loads((self.folder / "views" / "saving-an-item.json").read_text(encoding="utf-8"))
+        (artifact / "overview.json").write_text(json.dumps(spec), encoding="utf-8")
+        shutil.copyfile(self.folder / "facts.json", artifact / "facts.json")
+        loaded = problems.load_view_folder(self.root, artifact, "architecture", view_dir=artifact)
+        self.assertEqual(len(loaded["views"]), 1)
+        self.assertTrue(loaded["views"][0]["valid"])
+        self.assertTrue(loaded["views"][0]["id"].startswith("view:architecture/"))
+        outside = Path(self.temp.name) / "outside-views"
+        outside.mkdir()
+        escaped = problems.load_view_folder(self.root, artifact, "outside", view_dir=outside)
+        self.assertEqual(escaped["views"], [])
+        self.assertIn("views: outside the artifact folder", escaped["errors"])
+
     def test_build_state_lists_problems_and_adds_model_elements(self):
         bad = {"view_id": "broken", "question": "?", "notation": "uml.sequence", "why_this_notation": "x",
                "elements": [], "edges": []}
@@ -211,6 +255,87 @@ class ProblemViewsTests(unittest.TestCase):
                             for r in contains))
         self.assertFalse(any(e["kind"] == "file" and e["path"].startswith("specs/problems/") for e in model["elements"]))
         self.assertFalse(any(f.startswith("specs/problems") for f in data["folders"]))
+
+
+class InvestigatePreambleTests(unittest.TestCase):
+    """The fixed task: instructions, validator command and the model-id allow-list for `brief_basket`."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name) / "project"
+        (self.root / "src").mkdir(parents=True)
+        self.problem = problems.create_problem(self.root, "Expired items stay listed", "They never leave",
+                                               ["decision:A-02", "file:src/expiry.py"])
+        ev = [{"path": "specs/x.md", "line": 3, "snippet": "x"}]
+        els = ["decision:A-02", "decision:REQ-03", "criterion:E-03.1", "file:src/expiry.py", "file:specs/far.md",
+               "problem:" + self.problem["id"]]
+        self.state = {"model": {"elements": [{"id": i, "kind": i.split(":")[0], "label": i} for i in els],
+                                "relations": [
+            {"from": "criterion:E-03.1", "to": "decision:A-02", "type": "trace", "evidence": ev},
+            {"from": "file:src/expiry.py", "to": "decision:REQ-03", "type": "code", "evidence": ev},
+            {"from": "file:specs/far.md", "to": "criterion:E-03.1", "type": "trace", "evidence": ev},   # two hops away
+            {"from": "decision:A-02", "to": "decision:GHOST", "type": "trace", "evidence": ev},       # not in the model
+        ], "index": {"by_path": {}}}}
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_allow_list_is_selection_plus_one_hop_neighbours_from_the_model(self):
+        ids = problems.allowed_basket_ids(self.problem, self.root, self.state)
+        self.assertEqual(ids[0], "problem:" + self.problem["id"])
+        self.assertEqual(set(ids), {"problem:" + self.problem["id"], "decision:A-02", "file:src/expiry.py",
+                                    "criterion:E-03.1", "decision:REQ-03"})
+        self.assertEqual(len(ids), len(set(ids)))
+        # without a model: the recorded selection only
+        self.assertEqual(problems.allowed_basket_ids(self.problem, self.root, None),
+                         ["problem:" + self.problem["id"], "decision:A-02", "file:src/expiry.py"])
+
+    def test_allow_list_is_found_beside_the_project_and_capped(self):
+        (self.root / "state.json").write_text(json.dumps(self.state), encoding="utf-8")
+        self.assertIn("decision:REQ-03", problems.allowed_basket_ids(self.problem, self.root))
+        many = dict(self.state, model=dict(self.state["model"], elements=self.state["model"]["elements"] + [
+            {"id": f"decision:N{i}", "kind": "decision", "label": "n"} for i in range(80)],
+            relations=[{"from": "decision:A-02", "to": f"decision:N{i}", "type": "trace",
+                        "evidence": [{"path": "a", "line": 1, "snippet": "s"}]} for i in range(80)]))
+        self.assertEqual(len(problems.allowed_basket_ids(self.problem, self.root, many)), problems.MAX_ALLOWED_IDS)
+
+    def test_preamble_carries_the_validator_flags_and_the_dry_run_lessons(self):
+        text = problems.investigate_preamble(self.problem, self.root, self.root, self.state)
+        self.assertIn("views/viewspec.py", text)
+        self.assertIn('--facts "specs/problems/', text)
+        self.assertRegex(text, r'--allow-ids "@specs/problems/[^\"]+/allowed-ids\.txt"')
+        self.assertIn("The allow-list is: `problem:", text)
+        self.assertIn("decision:A-02", text)
+        self.assertIn("decision:REQ-03", text)
+        self.assertIn("`views[i]`", text)
+        self.assertIn("`<file>: valid`", text)
+        self.assertIn("prefer a fact id from `facts.json` wherever one exists", text)
+        self.assertIn("contradicts the problem statement", text)
+        self.assertIn("Every `likely_missing` item needs evidence", text)
+        self.assertIn('facts/extract.py" "', text)
+        self.assertIn('--out "specs/problems/', text)
+        self.assertIn('viewspec.py" "specs/problems/', text)
+        self.assertNotIn("python_facts.py", text)
+        self.assertNotIn("<code folders>", text)
+
+    def test_preamble_validator_command_accepts_a_basket_naming_neighbours(self):
+        import subprocess
+        import sys
+        folder = problems.problem_dir(self.root, self.problem["id"])
+        spec = {"problem": "p", "hypotheses": ["h"], "brief_basket": ["file:src/expiry.py", "decision:REQ-03", "criterion:E-03.1"],
+                "likely_missing": [], "views": [{"view_id": "v1", "question": "q?", "notation": "uml.activity", "why_this_notation": "steps matter", "elements": [
+                    {"id": "a", "kind": "action", "label": "a", "model_ref": "file:src/expiry.py",
+                     "evidence": [{"path": "src/expiry.py", "line": 2, "snippet": "x"}]}], "edges": []}]}
+        (folder / "views" / "composer.json").write_text(json.dumps(spec), encoding="utf-8")
+        ids = ",".join(problems.allowed_basket_ids(self.problem, self.root, self.state))
+        script = HERE / "views" / "viewspec.py"
+        glob_arg = str(folder / "views" / "*.json")
+        strict = subprocess.run([sys.executable, str(script), glob_arg], capture_output=True, text=True)
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn("decision:REQ-03", strict.stderr)
+        allowed = subprocess.run([sys.executable, str(script), glob_arg, "--allow-ids", ids], capture_output=True, text=True)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+        self.assertIn("composer.json: valid", allowed.stdout)
 
 
 class ProblemServerTests(unittest.TestCase):
@@ -298,10 +423,10 @@ class ProblemServerTests(unittest.TestCase):
         context = preview["context_md"]
         self.assertIn("From the itinerary map — Investigate", context)
         self.assertIn("prompts/view-composer.md", context)
-        self.assertIn("facts/python_facts.py", context)
+        self.assertIn("facts/extract.py", context)
         self.assertIn("views/viewspec.py", context)
         self.assertIn(f"specs/problems/{self.problem['id']}/views", context)
-        self.assertIn("Never change code", context)
+        self.assertIn("Do not change code", context)
         self.assertIn("Since Tuesday", context)
         self.assertIn("problem:" + self.problem["id"], context)
         status, queued = self.request("/__action", dict(body, preview_hash=preview["delivery_hash"],

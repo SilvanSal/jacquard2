@@ -295,17 +295,24 @@ def _load_json_strict(path: Path, limit: int):
 
 def _evidence_ids(view: dict) -> set[str]:
     out: set[str] = set()
-    items = list(view.get("elements") or []) + list(view.get("edges") or []) + list(view.get("highlight") or [])
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        for ev in item.get("evidence") or []:
-            if isinstance(ev, str):
-                out.add(ev)
-            elif isinstance(ev, dict):
-                ref = ev.get("fact_id") or ev.get("fact")
-                if isinstance(ref, str):
-                    out.add(ref)
+    def visit(value):
+        if isinstance(value, dict):
+            evidence = value.get("evidence")
+            if isinstance(evidence, list):
+                for ev in evidence:
+                    if isinstance(ev, str):
+                        out.add(ev)
+                    elif isinstance(ev, dict):
+                        ref = ev.get("fact_id") or ev.get("fact")
+                        if isinstance(ref, str):
+                            out.add(ref)
+            for key, child in value.items():
+                if key != "evidence":
+                    visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    visit(view)
     return out
 
 
@@ -316,29 +323,74 @@ def _line_of(text: str, needle: str) -> int:
     return 1
 
 
-def load_views(project_root: Path, problem_id: str) -> dict:
-    """-> {views: [...], facts: {id: fact} (only referenced ones), composer: [...], facts_file, errors: [...]}.
+def load_view_folder(project_root: Path, folder: Path, namespace: str, allowed_ids=None,
+                     view_dir: Path | None = None) -> dict:
+    """Load validated view files from a project-local artifact folder, without writing.
+
+    `namespace` is used in rendered ids as `view:{namespace}/{key}`. The folder, facts catalog and view files
+    must resolve within their containing project/artifact folders.
+
+    -> {views: [...], facts: {id: fact} (only referenced ones), composer: [...], facts_file, errors: [...]}.
 
     Each view record: {id, file, line, view_id, question, title, notation, notation_name, valid, errors, spec?}.
     Only a valid spec carries `spec`; an invalid one lists its validation errors instead.
     """
-    folder = problem_dir(project_root, problem_id)
+    project = Path(project_root).resolve()
+    folder = Path(folder)
+    if not folder.is_absolute():
+        folder = project / folder
+    if not isinstance(namespace, str) or not namespace or len(namespace) > 120 or any(c in namespace for c in "/\\"):
+        raise ProblemError("invalid view namespace")
+    try:
+        folder.resolve().relative_to(project)
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise ProblemError("view folder leaves the project") from exc
+    view_namespace = namespace
     out = {"views": [], "facts": {}, "composer": [], "facts_file": None, "errors": []}
     facts = None
     facts_path = folder / "facts.json"
-    if facts_path.is_file():
+    catalog_errors: list[str] = []
+    try:
+        facts_path.resolve().relative_to(folder.resolve())
+        facts_inside = True
+    except (OSError, ValueError, RuntimeError):
+        facts_inside = False
+    if (facts_path.exists() or facts_path.is_symlink()) and not facts_inside:
+        catalog_errors.append("facts.json: outside the problem folder")
+    if facts_inside and facts_path.is_file():
         try:
             facts = _load_json_strict(facts_path, MAX_FACTS_BYTES)
+            catalog_errors.extend(viewspec._validate_fact_catalog(facts))
+            if isinstance(facts, dict) and isinstance(facts.get("facts"), list):
+                for i, fact in enumerate(facts["facts"]):
+                    if not isinstance(fact, dict) or not viewspec._relative_path(fact.get("path")):
+                        continue
+                    source = project.joinpath(*fact["path"].replace("\\", "/").split("/"))
+                    try:
+                        source.resolve().relative_to(project)
+                    except (OSError, ValueError, RuntimeError):
+                        catalog_errors.append(f"facts[{i}].path: resolves outside the project")
             out["facts_file"] = _rel(project_root, facts_path)
         except (OSError, ValueError) as exc:
-            out["errors"].append(f"facts.json: {exc}")
+            catalog_errors.append(f"facts.json: {exc}")
             facts = None
-    view_dir = folder / "views"
-    files = sorted(p for p in view_dir.glob("*.json") if p.is_file()) if view_dir.is_dir() else []
+    elif facts_inside and (facts_path.exists() or facts_path.is_symlink()):
+        catalog_errors.append("facts.json: expected a regular file")
+    out["errors"].extend(catalog_errors)
+    view_dir = (Path(view_dir) if Path(view_dir).is_absolute() else folder / Path(view_dir)) if view_dir is not None else folder / "views"
+    try:
+        view_dir.resolve().relative_to(folder.resolve())
+        view_dir_inside = True
+    except (OSError, ValueError, RuntimeError):
+        view_dir_inside = False
+    if (view_dir.exists() or view_dir.is_symlink()) and not view_dir_inside:
+        out["errors"].append("views: outside the artifact folder")
+        return out
+    files = sorted(p for p in view_dir.glob("*.json") if p.is_file() and p.name.lower() != "facts.json") if view_dir.is_dir() else []
     if len(files) > MAX_VIEW_FILES:
         out["errors"].append(f"only the first {MAX_VIEW_FILES} view files are read")
         files = files[:MAX_VIEW_FILES]
-    fact_index = {f.get("id"): f for f in (facts or {}).get("facts", []) if isinstance(f, dict)} if isinstance(facts, dict) else {}
+    _, fact_index = viewspec._facts_index(facts)
     seen_ids: set[str] = set()
     for path in files:
         try:
@@ -353,39 +405,40 @@ def load_views(project_root: Path, problem_id: str) -> dict:
             text = path.read_text(encoding="utf-8")
             spec = _load_json_strict(path, MAX_VIEW_BYTES)
         except (OSError, ValueError, UnicodeDecodeError) as exc:
-            out["views"].append(dict(base, id=f"view:{problem_id}/{path.stem}", errors=[f"cannot read: {exc}"]))
+            out["views"].append(dict(base, id=f"view:{view_namespace}/{path.stem}", errors=[f"cannot read: {exc}"]))
             continue
         if isinstance(spec, dict) and isinstance(spec.get("views"), list):
-            errors = viewspec.validate(spec, facts)
+            errors = viewspec.validate(spec, facts, allowed_ids)
+            errors.extend(catalog_errors)
             views = spec["views"]
-            if not errors:
-                out["composer"].append({"file": rel, "problem": spec.get("problem"), "hypotheses": spec.get("hypotheses"),
-                                        "brief_basket": spec.get("brief_basket"), "likely_missing": spec.get("likely_missing")})
+            composer_errors = [e for e in errors if not e.startswith("views[")]
+            out["composer"].append({"file": rel, "problem": spec.get("problem"), "hypotheses": spec.get("hypotheses"),
+                                    "brief_basket": spec.get("brief_basket"), "likely_missing": spec.get("likely_missing"),
+                                    "errors": composer_errors})
         else:
-            errors = []
-            if facts is not None:
-                errors.extend(viewspec._validate_fact_catalog(facts))
-            fact_ids = set(fact_index)
-            viewspec._validate_view(spec, 0, errors, fact_ids, facts is not None, facts, set(), set())
+            errors = viewspec.validate_document(spec, facts) + catalog_errors
             views = [spec]
         for i, view in enumerate(views):
             view = view if isinstance(view, dict) else {}
             vid = view.get("view_id") if isinstance(view.get("view_id"), str) and view.get("view_id").strip() else f"{path.stem}-{i + 1}"
             key = re.sub(r"[^A-Za-z0-9_.-]+", "-", vid)[:80] or f"v{i + 1}"
-            eid = f"view:{problem_id}/{key}"
+            eid = f"view:{view_namespace}/{key}"
             n = 2
             while eid in seen_ids:
-                eid, n = f"view:{problem_id}/{key}-{n}", n + 1
+                eid, n = f"view:{view_namespace}/{key}-{n}", n + 1
             seen_ids.add(eid)
             notation = view.get("notation") if isinstance(view.get("notation"), str) else None
             question = view.get("question") if isinstance(view.get("question"), str) and view["question"].strip() else vid
             title = view.get("title") if isinstance(view.get("title"), str) and view["title"].strip() else question
-            mine = [e for e in errors if len(views) == 1 or e.startswith(f"views[{i}]") or not e.startswith("views[")]
+            if isinstance(spec, dict) and isinstance(spec.get("views"), list):
+                mine = [e for e in errors if e.startswith(f"views[{i}]") or not e.startswith("views[")]
+            else:
+                mine = errors
             rec = dict(base, id=eid, view_id=vid, question=question.strip(), title=" ".join(title.split())[:120],
                        notation=notation, notation_name=NOTATION_NAMES.get(notation or "", notation),
-                       line=_line_of(text, f'"{vid}"'), valid=not errors, errors=mine[:MAX_ERRORS_SHOWN],
+                       line=_line_of(text, f'"{vid}"'), valid=not mine, errors=mine[:MAX_ERRORS_SHOWN],
                        error_count=len(mine))
-            if not errors:
+            if not mine:
                 rec["spec"] = view
                 for ref in sorted(_evidence_ids(view)):
                     fact = fact_index.get(ref)
@@ -393,6 +446,14 @@ def load_views(project_root: Path, problem_id: str) -> dict:
                         out["facts"][ref] = {k: fact.get(k) for k in ("id", "kind", "path", "line", "snippet")}
             out["views"].append(rec)
     return out
+
+
+def load_views(project_root: Path, problem_id: str) -> dict:
+    """Load a problem's saved views using its currently available model ids for brief-basket validation."""
+    folder = problem_dir(project_root, problem_id)
+    record = read_problem(project_root, problem_id)
+    allowed = allowed_basket_ids(record, project_root)
+    return load_view_folder(project_root, folder, problem_id, allowed)
 
 
 def state_problems(project_root: Path) -> list[dict]:
@@ -424,34 +485,76 @@ def _shown(path: Path, session_root: Path) -> str:
         return path.resolve().as_posix()
 
 
-def investigate_preamble(problem: dict, project_root: Path, session_root: Path) -> str:
-    """The fixed, deterministic task for verb `investigate` (the person's problem text follows it)."""
+MAX_ALLOWED_IDS = 40
+
+
+def _find_state(project_root: Path) -> dict | None:
+    """The built itinerary state of this project (state.json beside it), or None. Never raises."""
+    for cand in (Path(project_root) / "state.json", Path(project_root) / "itinerary" / "state.json"):
+        try:
+            st = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(st, dict) and isinstance(st.get("model"), dict):
+            return st
+    return None
+
+
+def allowed_basket_ids(problem: dict, project_root: Path, state: dict | None = None) -> list[str]:
+    """Model ids the composer's `brief_basket` may name besides what its elements cite: the problem, its selected
+    elements and their one-hop evidenced neighbours in the itinerary model (selection first, capped, no duplicates).
+    Only ids that exist in the model are listed (the selection is kept as recorded when no model is available)."""
+    selected = ["problem:" + problem["id"]] + [i for i in problem.get("elements", []) if isinstance(i, str)]
+    state = state if state is not None else _find_state(project_root)
+    ids: list[str] = []
+    if state is not None:
+        model = actions.Model(state)
+        known = [i for i in selected if i in model.by_id]
+        ids = list(known)
+        for sel in known:
+            for r in model.adj.get(sel, []):
+                for other in (r.get("from"), r.get("to")):
+                    if isinstance(other, str) and other in model.by_id and other not in ids:
+                        ids.append(other)
+    else:
+        ids = list(selected)
+    ids = [i for i in dict.fromkeys(ids) if "," not in i and '"' not in i and not any(c.isspace() for c in i)]
+    return ids[:MAX_ALLOWED_IDS]
+
+
+def investigate_preamble(problem: dict, project_root: Path, session_root: Path, state: dict | None = None) -> str:
+    """The fixed, deterministic task for verb `investigate` (the person's problem text follows it).
+
+    `state`: the built itinerary state (looked up beside the project when omitted) - it supplies the model ids
+    `brief_basket` may name."""
     folder = problem_dir(project_root, problem["id"])
     proj = _shown(Path(project_root), session_root)
     tools = _shown(HERE, session_root)
     out_dir = _shown(folder / "views", session_root)
     facts = _shown(folder / "facts.json", session_root)
-    code_dirs = [d for d in ("src", "tests", "test", "lib", "app") if (Path(project_root) / d).is_dir()]
-    paths = " ".join(code_dirs) if code_dirs else "<code folders>"
+    ids_file = _shown(folder / "allowed-ids.txt", session_root)
     title = " ".join(problem["title"].split())
+    allowed = ",".join(allowed_basket_ids(problem, project_root, state))
     lines = [
         f"**Investigate the problem “{title}” (`problem:{problem['id']}`) as problem-scoped views.**",
         "",
-        "Do exactly this; it is read-only for the project's code:",
-        f"1. Follow `{tools}/prompts/view-composer.md` exactly: procedure (§3), question → notation table (§4), "
-        "notation rules (§5), output format (§6) and self-check (§7). At most 3 views; evidence or nothing.",
-        f"2. Extract code facts with `python -B {tools}/facts/python_facts.py {proj} {paths}` and save its JSON "
-        f"output (UTF-8) as `{facts}` (Python code; for other languages read the code and cite path + line + "
-        "snippet inline). "
-        "Evidence paths are relative to the project root.",
-        f"3. Write the view specs as JSON into `{out_dir}/` — one file with the full composer output "
-        "(`{problem, hypotheses, views: [...], brief_basket, likely_missing}`) or one file per view. Give each view "
-        "a short `title` (2–5 words) for the view switcher, and `model_ref` (an element id from the selection "
-        "below, e.g. `file:<path>`) where an element corresponds to one.",
-        f"4. Validate: `python -B {tools}/views/viewspec.py \"{out_dir}/*.json\" --facts {facts}` and fix the specs "
-        "until every file prints `valid`.",
-        f"5. Never change code or any other project file; write only inside `{_shown(folder, session_root)}/`.",
-        "6. Report in the chat: one line per view (title · notation · the question it answers), then the brief "
-        "basket and the likely-missing items. The map shows the views by itself once the files exist.",
+        f"Read and follow the fixed instructions in `{tools}/prompts/view-composer.md` for the procedure, "
+        "notation, evidence, JSON shape and self-check. They are authoritative; do not replace them with a different "
+        "diagram or invent unsupported facts. If code contradicts the problem statement, say so in `hypotheses` and "
+        "in your chat report.",
+        f"Extract facts by scanning the project root with `python -B \"{tools}/facts/extract.py\" \"{proj}\" "
+        f"--out \"{facts}\"`. This dispatcher selects available language extractors. For evidence, prefer a fact id "
+        "from `facts.json` wherever one exists; otherwise cite project-relative path + line + snippet.",
+        f"Write up to 3 view specs as JSON under `\"{out_dir}\"` (one full composer output or separate view files). "
+        "Every `likely_missing` item needs evidence. `brief_basket` may use model ids from the problem selection and "
+        "its one-hop evidenced neighbours, plus model refs or paths cited by an evidenced element. Save the allowed "
+        f"ids below as one comma-separated line in `\"{ids_file}\"` before validating.",
+        f"Validate with `python -B \"{tools}/views/viewspec.py\" \"{out_dir}/*.json\" --facts \"{facts}\" "
+        f"--allow-ids \"@{ids_file}\"`. The allow-list is: `{allowed}`. Fix all errors; errors name `views[i]`, "
+        "and every valid file prints "
+        "`<file>: valid`.",
+        f"Do not change code or any other project file. Write only under `\"{_shown(folder, session_root)}\"/`.",
+        "Report one line per view (title · notation · question), then the brief basket and likely-missing items. "
+        "Report any contradiction with the problem statement explicitly.",
     ]
     return "\n".join(lines)

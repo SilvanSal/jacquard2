@@ -541,7 +541,7 @@ views shows **No views yet — Investigate ›**, or **Views being prepared…**
 **New problem…** (menu) or **Investigate…** (basket tray, starting from the basket) asks for a title, what happens,
 and whether to include the basket's items as starting points. **Save and investigate…** opens the frozen preview of
 the new verb `investigate` — the same reviewed bridge as Ask/Brief (preview hash, source fingerprint, inbox,
-receipts). Claude is told to follow `prompts/view-composer.md` exactly, extract facts with `facts/python_facts.py`
+receipts). Claude is told to follow `prompts/view-composer.md` exactly, extract facts with `facts/extract.py`
 into the problem's `facts.json`, write up to three view specs into the problem's `views/` folder, validate each with
 `views/viewspec.py` until valid, never change code, and report the views in the chat. The page picks the files up
 by itself on its next poll. **About this problem…**, **Mark as resolved** / **Reopen**, **Investigate again…** and
@@ -560,13 +560,58 @@ an invalid spec is listed with its errors (struck through in the row, errors on 
 adds `problem:<id>` and `view:<id>/<view_id>` elements with `contains` relations to the model, so problems and views
 can be selected and briefed like anything else. Only the facts a view cites are copied into `state.json`. The
 optional view field `title` (2–5 words) labels the view in the row; otherwise the question is used. Valid views in
-notations the renderer does not draw yet (activity, class, ER, deployment, lineage) show their elements as a list.
+notations the renderer does not draw yet (deployment) show their elements as a list.
 `POST /__problems {operation: list | create | update | resolve | reopen}` has the same guards as `/__action`
 (token, Host/Origin, JSON, size cap); ids are confined to `specs/problems/`, writes are atomic and revision-checked.
 
 The demo has one problem with the two example views: open
 <http://localhost:8765/itinerary/?state=demo/state.json&view=graph&problem=items-saved-without-best-before>.
 Its `facts.json` is a copy of `facts/demo-facts.json`; refresh both when the demo sources change.
+
+## Design views during the Jacquard build
+
+Open the architecture, detailed specs or walking skeleton step and choose **Explore design ›**. The existing
+view switcher shows that stage's saved diagrams. The same stage collections are available inside the existing
+Problems menu. Views say **Planned design** or **Implementation view**, and use the same source evidence,
+file reader, model links and context basket as an investigation. Stage collections have no problem-editing controls.
+
+Jacquard's stage and agent instructions now produce these companions as part of their normal work:
+
+- Architecture: one planned view per serious candidate before Gate B, then a separate chosen-architecture view.
+- Feature design: a planned view when a concrete design question benefits from a diagram.
+- Walking skeleton: a planned thin path before code, followed by observed implementation and, where useful,
+  a comparison accounting for every planned part. Open **Scope and open questions** for the comparison and its evidence.
+
+The browser discovers saved artifacts on refresh; it never starts an agent. Stage gates and source documents
+remain authoritative. A source change makes an affected view stale, lists the reason, and prevents drawing it
+until the composer regenerates and reviews it. Snapshot checks establish freshness, not semantic truth.
+
+The profile's `view_sources` rules reserve dedicated artifact folders, whose contents do not count as pipeline
+outputs or change the active feature. The current profile uses:
+
+```
+specs/architecture/views/*.json
+specs/<feature>/views/design/*.json
+specs/<feature>/views/skeleton/*.json  # colocated facts.json for implementation evidence
+```
+
+Follow [prompts/stage-view-composer.md](prompts/stage-view-composer.md). After composing, the orchestrator stamps
+sources, validates notation, then runs the collection check. From the Jacquard checkout, for example:
+
+```
+python -B itinerary/stage_views.py stamp "<project-root>" "specs/architecture/views/*.json"
+python -B itinerary/stage_views.py check "<project-root>" "specs/architecture/views/*.json"
+```
+
+Use concrete quoted roots; patterns resolve from the target project. `check` also checks exact source citations,
+unique view IDs, comparison baselines, references and complete coverage. It prints errors per view and exits nonzero
+when a collection is invalid. It does not approve a design or a stage. Existing artifacts require composition
+once; the viewer cannot reconstruct a past architecture decision merely from its completion marker.
+
+The demo has seven stage views: three candidates, the chosen architecture, feature design, skeleton plan and
+implementation comparison. Open <http://localhost:8765/itinerary/?state=demo/state.json&view=graph&design=stage-skeleton&pview=skeleton-observed>.
+Its report claims a browser tracer; the supplied code slice does not establish that path, so the comparison
+marks it **not checked** instead of claiming a reproduced run.
 
 ## Where the data comes from (nothing is narrated)
 

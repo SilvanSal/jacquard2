@@ -243,6 +243,9 @@ class ViewSpecTests(unittest.TestCase):
             "edges": [{"id": "x", "kind": "flows_to", "from": "k", "to": "t", "label": "v", "evidence": citation()}, {"id": "y", "kind": "flows_to", "from": "t", "to": "s", "label": "v", "evidence": citation()}]}
         errors = validate(base(lineage))
         self.assertTrue(any("sink has no outgoing" in e for e in errors) and any("source has no incoming" in e for e in errors))
+        backwards = copy.deepcopy(lineage)
+        backwards["edges"] = [{"id": "x", "kind": "flows_to", "from": "t", "to": "s", "label": "v", "evidence": citation()}]
+        self.assertTrue(any("lineage must flow from source" in e for e in validate(base(backwards))))
 
     def test_er_nullable_must_be_boolean(self):
         view = er_view()
@@ -261,6 +264,7 @@ class ViewSpecTests(unittest.TestCase):
     def test_fact_ids_must_exist_when_catalog_provided(self):
         spec = base(sequence_view())
         spec["views"][0]["elements"][0]["evidence"] = ["fact:missing"]
+        self.assertTrue(any("require a readable facts catalog" in error for error in validate(spec)))
         facts = {"facts": [{"id": "fact:known", "kind": "function", "path": "src/example.py", "line": 1}]}
         self.assertTrue(any("unknown fact id" in error for error in validate(spec, facts)))
         spec["views"][0]["elements"][0]["evidence"] = ["fact:known"]
@@ -524,6 +528,14 @@ class ViewSpecTests(unittest.TestCase):
         self.assertTrue(any("facts[0].path" in error for error in errors))
         self.assertTrue(any("facts[0].line" in error for error in errors))
 
+    def test_inline_source_citations_must_be_relative_and_confined(self):
+        spec = base(sequence_view())
+        for path in ("../outside.py", "src/../../outside.py", "/etc/passwd", "C:/outside.py", "\\\\server\\share\\x.py"):
+            with self.subTest(path=path):
+                spec["views"][0]["elements"][0]["evidence"] = citation(path)
+                errors = validate(spec)
+                self.assertTrue(any("path must be project-relative" in e for e in errors), errors)
+
     def test_cli_accepts_multiple_specs_and_globs(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -535,6 +547,75 @@ class ViewSpecTests(unittest.TestCase):
             result = subprocess.run([sys.executable, str(script), str(root / "*.json")], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.count(": valid"), 2)
+
+    def test_basket_accepts_allowed_model_ids_but_nothing_invented(self):
+        spec = base(sequence_view())
+        spec["brief_basket"] = ["file:src/example.py", "decision:REQ-03"]
+        self.assertTrue(any("'decision:REQ-03'" in error for error in validate(spec)))
+        self.assertEqual(validate(spec, None, ["decision:REQ-03", "criterion:E-03.1"]), [])
+        self.assertEqual(validate(spec, allowed_ids={"decision:REQ-03"}), [])
+        spec["brief_basket"] = ["decision:REQ-03", "decision:INVENTED"]
+        errors = validate(spec, None, ["decision:REQ-03"])
+        self.assertEqual(len(errors), 1)
+        self.assertIn("'decision:INVENTED'", errors[0])
+        for junk in (None, [], [None, 3, ""], "decision:REQ-03", {"x": 1}):
+            self.assertTrue(isinstance(validate(spec, None, junk), list))
+
+    def test_basket_accepts_file_ids_of_cited_paths(self):
+        spec = base(sequence_view())
+        spec["brief_basket"] = ["file:src/store.py", "src/store.py"]
+        self.assertEqual(validate(spec), [])
+        spec["brief_basket"] = ["file:src/never_cited.py"]
+        self.assertTrue(validate(spec))
+
+    def test_likely_missing_needs_evidence_like_any_element(self):
+        spec = base(sequence_view())
+        spec["likely_missing"] = [{"what": "config/rounding.yaml", "why": "defines rounding mode; no file links to it"}]
+        self.assertTrue(any(error.startswith("likely_missing[0].evidence") for error in validate(spec)))
+        spec["likely_missing"][0]["evidence"] = []
+        self.assertTrue(any(error.startswith("likely_missing[0].evidence") for error in validate(spec)))
+        spec["likely_missing"][0]["evidence"] = citation("src/billing/service.py", 88, "ROUNDING = load('rounding.yaml')")
+        self.assertEqual(validate(spec), [])
+        facts = {"facts": [{"id": "py-call-1", "kind": "call", "path": "src/billing/service.py", "line": 88}]}
+        for form in ("py-call-1", {"fact_id": "py-call-1"}):
+            spec["likely_missing"][0]["evidence"] = [form]
+            self.assertEqual(validate(spec, facts), [], form)
+        spec["likely_missing"][0]["evidence"] = ["py-call-unknown"]
+        self.assertTrue(any("unknown fact id" in error for error in validate(spec, facts)))
+
+    def test_cli_allow_ids_and_forward_slash_paths(self):
+        script = Path(__file__).with_name("viewspec.py")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            spec = base(sequence_view())
+            spec["brief_basket"] = ["file:src/example.py", "decision:REQ-03"]
+            good, bad = root / "views" / "good.json", root / "views" / "bad.json"
+            good.parent.mkdir()
+            good.write_text(json.dumps(spec), encoding="utf-8")
+            spec["brief_basket"] = ["decision:NOPE"]
+            bad.write_text(json.dumps(spec), encoding="utf-8")
+            pattern = str(root / "views" / "*.json")          # native separators: backslashes on Windows
+            run = lambda *extra: subprocess.run([sys.executable, str(script), pattern, *extra], capture_output=True, text=True)
+            plain = run()
+            self.assertEqual(plain.returncode, 1)
+            self.assertNotIn("\\", plain.stdout + plain.stderr)
+            self.assertIn(f"{root.as_posix()}/views/good.json: brief_basket[1]", plain.stderr)
+            listed = run("--allow-ids", "decision:REQ-03, criterion:E-03.1")
+            self.assertEqual(listed.returncode, 1, "bad.json still names an id that is not allowed")
+            self.assertIn(f"{root.as_posix()}/views/good.json: valid", listed.stdout)
+            self.assertNotIn("good.json: brief_basket", listed.stderr)
+            self.assertIn("bad.json: brief_basket[0]", listed.stderr)
+            self.assertNotIn("\\", listed.stdout + listed.stderr)
+            bad.unlink()
+            ids_file = root / "ids.json"
+            ids_file.write_text(json.dumps(["decision:REQ-03"]), encoding="utf-8")
+            from_file = run("--allow-ids", f"@{ids_file}")
+            self.assertEqual(from_file.returncode, 0, from_file.stderr)
+            ids_file.write_text("decision:REQ-03" + chr(10) + "criterion:E-03.1" + chr(10), encoding="utf-8")
+            self.assertEqual(run("--allow-ids", f"@{ids_file}").returncode, 0)
+            missing = run("--allow-ids", f"@{root / 'nope.txt'}")
+            self.assertEqual(missing.returncode, 1)
+            self.assertIn("--allow-ids", missing.stderr)
 
 
 if __name__ == "__main__":

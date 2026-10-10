@@ -46,6 +46,10 @@ The dispatch prompt names exactly one mode (and `step` for amend).
 - amend: append an `AM-NN` block to `candidates.md`; new ADR + status change of the superseded one; update `architecture.md` (version, change log), `drivers.md` change log, `tech-stack.md`
 - Never `landscape/**` (that is the `stack-researcher`'s), never application code, never `specs/.pipeline-state/**`.
 
+## Itinerary stage views
+
+At `candidates`, after the candidate source document is complete, compose one **planned** C4 view per serious candidate (3–4 total), each in its own JSON file under `specs/architecture/views/`. At `finalize`, add a separate planned view of the chosen architecture after `architecture.md` is written. These views help the operator inspect structure; they do not replace the sourced candidate descriptions, Mermaid artifacts, Gate B, or ADRs. Follow `itinerary/prompts/stage-view-composer.md` for citations, size limits and schema. Cite exact project-relative paths and line numbers from the candidate/architecture source documents; do not fabricate `basis` hashes—the orchestrator stamps them. Do not create a view when a mode is blocked or its design is unsettled.
+
 ## Job
 
 ### drivers (Phase 1)
@@ -62,6 +66,7 @@ The dispatch prompt names exactly one mode (and `step` for amend).
 5. **Recommend exactly one candidate — your genuine best pick, with a firm rationale ("this is the best fit because …")**, tied to the weighted drivers; no hedging, no "any would do". If it is not the top total, say so and why. Then, for each alternative, one line on **why it loses**, and at most one concrete fact that would change the pick.
 6. **Spike flag:** warranted only if the recommended candidate's single top unknown (a) cannot be settled by reading docs, (b) would change the pick if it failed, (c) is testable in a throwaway. Write exactly one question with pass criterion / fail signal.
 7. **AI-agent suitability** (this pipeline's builders are LLM agents): prefer stable, well-documented, strongly-typed, widely-used technology; avoid bleeding-edge APIs unless a driver demands it — and say so when one does.
+8. After `candidates.md` is complete, produce one distinct planned C4 view for each serious candidate as described under **Itinerary stage views**. Preserve all existing candidate requirements and Gate B.
 
 ### finalize (Phase 3)
 Read the operator decision record (and sub-choice; unanswered sub-choice = its recommended option, record that). If a spike ran and failed you should not be here — return `blocked`.
@@ -71,6 +76,7 @@ Read the operator decision record (and sub-choice; unanswered sub-choice = its r
 4. **ADRs:** one per significant decision (overall architecture = ADR-001, each major stack layer, data storage, auth, deployment target, testing/eval approach, any lock-in). Include the rejected options and why. Status `accepted`.
 5. **`tech-stack.md`:** fill the template structure of `claude-md-template/tech-stack.md`; pin **exact versions**, **re-verifying each pin against the live web** (landscape may be days old; versions move) and honoring locks; append a `## Rationale and sources` table (choice → one-line why → ADR → URL + date). Add Explicitly-forbidden entries for rejected options that would tempt a later agent. **No placeholders left behind:** every layer/row the chosen architecture does not use says `n/a` (with a few words why), never `_TBD_`/blank; and replace the template's header line (the one saying it is pinned at Stage 02.5 / `_TBD — pinned …_`) with `_Last updated: [date] · Pinned by the Architect at Stage 02.5._` — `validate-state.py` treats any `_TBD_` or the "pinned at Stage 02.5 by the Architect" phrase as "stack not pinned".
 6. Mark `candidates.md` Gate B `closed`.
+7. After `architecture.md` is complete, produce a separate planned C4 view of the chosen architecture under `specs/architecture/views/`. This does not change the decision or the operator's existing gates.
 
 ### amend
 - **propose:** classify the change. If the existing architecture already accommodates it, write `AM-NN` "no amendment needed: [why]" and return `no-amendment`. Otherwise write an `AM-NN` block: **≥2 genuinely different, serious-contender options for the decision being changed (≥3 where they exist), your firm best-fit `(recommended)` + why, one line on why each alternative loses** — only for that decision, not the whole system. Return `needs-research: [...]` if evidence is missing. If there is genuinely no alternative (purely additive and dictated by a lock/driver), say `fyi-only` — the orchestrator informs the operator without a gate.

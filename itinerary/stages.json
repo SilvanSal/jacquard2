@@ -140,6 +140,7 @@
       ],
       "decides": ["(Maybe) up to 3 priorities that would change the pick", "Which architecture to build on - the recommended one or an alternative"],
       "doc": "pipeline/02.5-architecture.md",
+      "view_sources": [{ "glob": "specs/architecture/views/*.json" }],
       "done": { "all": ["specs/architecture/architecture.md"], "checks": ["stack_pinned"] },
       "ladder": "02.5 architecture"
     },
@@ -173,6 +174,7 @@
       "gates": [{ "id": "fidelity", "title": "Confirm the specs", "optional": false, "what": "You confirm the specs capture what you meant, including the provisional items (Go)." }],
       "decides": ["Whether the specs say what you meant (including provisional items)"],
       "doc": "pipeline/03-spec-authoring.md",
+      "view_sources": [{ "glob": "specs/{feature}/views/design/*.json" }],
       "done": { "any": ["specs/*/design.md"] },
       "ladder": "03 design"
     },
@@ -201,6 +203,7 @@
       "returns": [{ "to": "architecture", "when": "the chosen technology does not fit" }],
       "decides": ["Nothing, unless the foundation does not fit - then the architecture choice is revisited"],
       "doc": "pipeline/04.7-walking-skeleton.md",
+      "view_sources": [{ "glob": "specs/{feature}/views/skeleton/*.json" }],
       "done": { "all": ["specs/{feature}/walking-skeleton.md"] }
     },
     {

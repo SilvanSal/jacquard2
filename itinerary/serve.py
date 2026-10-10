@@ -432,7 +432,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             req = dict(req, elements=["problem:" + problem["id"]] + list(problem["elements"]),
                        text=problem["description"] or problem["title"])
-            preamble = problems.investigate_preamble(problem, TARGETS[key], ROOT)
         els = req.get("elements")
         if (not isinstance(els, list) or not els or len(els) > actions.MAX_ELEMENTS
                 or not all(isinstance(i, str) and 0 < len(i) <= 300 for i in els)):
@@ -481,6 +480,8 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "unknown element ids", "unknown": [u[:80] for u in unknown[:5]]})
             return
         project = TARGETS[key]
+        if problem is not None:
+            preamble = problems.investigate_preamble(problem, project, ROOT, state)
         inbox = INBOX_OVERRIDE or actions.inbox_path(project)
         # Detect changes during composition as well as changes since the person's preview.
         fingerprint = source_fingerprint(state, project, els)

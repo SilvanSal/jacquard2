@@ -18,6 +18,8 @@ graph TD
 
 ## 2. Components and boundaries
 
+A planned Itinerary view accompanies this architecture at `specs/architecture/views/`. It is a navigable companion to these source-of-truth sections, not a substitute for the Mermaid diagram, component table, deployment plan, ADRs or constraint traceability. Keep its evidence tied to cited lines in this document.
+
 ```mermaid
 %% Major components grouped in subgraphs; edges labeled with protocol/format
 graph TD

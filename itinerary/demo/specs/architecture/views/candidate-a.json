@@ -1,0 +1,38 @@
+{
+  "view_id": "candidate-a",
+  "title": "Candidate A",
+  "question": "What application shape does candidate A propose?",
+  "notation": "c4.component",
+  "why_this_notation": "Responsibilities and connections between the selected parts.",
+  "perspective": "planned",
+  "basis": [
+    {
+      "path": "specs/architecture/candidates.md",
+      "sha256": "3773f74e30bc1035fff1f72d64c300ee83df7a4006bf88182b1b7b8538d926ca"
+    }
+  ],
+  "elements": [
+    {
+      "id": "application",
+      "kind": "component",
+      "label": "Local browser application",
+      "technology": "FastAPI + HTMX",
+      "model_ref": "file:specs/architecture/candidates.md",
+      "evidence": [
+        {
+          "path": "specs/architecture/candidates.md",
+          "line": 18,
+          "snippet": "| web-framework | FastAPI 0.115 + HTMX 2.0 | `landscape/web-framework.md` |"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "excluded": [
+    {
+      "what": "Internal connections",
+      "why": "The candidate summary does not describe exact calls; inspect the source and chosen architecture for more detail."
+    }
+  ],
+  "uncertainties": []
+}

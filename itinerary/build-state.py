@@ -203,9 +203,14 @@ class Project:
             pattern = pattern.replace("{slice}", slice_id)
         try:
             return sorted(p for p in self.root.glob(pattern) if p.is_file()
-                          and not p.relative_to(self.root).as_posix().startswith(UI_RECORDS))
+                          and not self.is_ui_record(p.relative_to(self.root).as_posix()))
         except (OSError, ValueError):
             return []
+
+    def is_ui_record(self, rel: str) -> bool:
+        return rel.startswith(UI_RECORDS) or any(
+            fnmatch.fnmatchcase(rel.rstrip('/'), folder) or fnmatch.fnmatchcase(rel, folder + '/*')
+            for folder in getattr(self, 'view_folders', []))
 
     def times(self, p: Path) -> tuple[float | None, float | None]:
         """(first, last) time for a file: git commit times when committed, else mtime."""
@@ -625,7 +630,7 @@ class RefIndex:
 
     def rel_ok(self, rel: str) -> bool:
         # User annotations are a separate layer; their anchors do not become inferred dependencies.
-        return (bool(rel) and not rel.startswith(UI_RECORDS)
+        return (bool(rel) and not self.p.is_ui_record(rel)
                 and not any(part.startswith(".") or part == ".." for part in rel.split("/")))
 
     def scan_set(self) -> list[str]:
@@ -992,6 +997,11 @@ class Builder:
         self.out = out
         self.cat = catalogue
         self.stages = catalogue["stages"]
+        # Profile-declared collections are explanatory sidecars, not pipeline outputs.
+        self.p.view_folders = sorted({rule['glob'].replace('\\', '/').replace('{feature}', '*').rsplit('/', 1)[0]
+            for stage in self.stages for rule in stage.get('view_sources', [])
+            if isinstance(rule, dict) and isinstance(rule.get('glob'), str) and '/' in rule['glob']
+            and not rule['glob'].startswith(('/', '\\')) and '..' not in rule['glob'].split('/')})
         self.by_id = {s["id"]: s for s in self.stages}
         self.order = [s["id"] for s in self.stages]
         self.warnings: list[str] = []
@@ -1015,7 +1025,8 @@ class Builder:
                     return cand
         if not feats:
             return None
-        return max(feats, key=lambda f: max((p.stat().st_mtime for p in (self.p.specs / f).rglob("*") if p.is_file()),
+        return max(feats, key=lambda f: max((p.stat().st_mtime for p in (self.p.specs / f).rglob("*")
+                                            if p.is_file() and not self.p.is_ui_record(self.p.rel(p))),
                                             default=0))
 
     def slices(self, feature) -> list[dict]:
@@ -1204,7 +1215,7 @@ class Builder:
         cand_times = []
         for f in cand_files:
             r = p.rel(f)
-            if r.startswith(("specs/.pipeline-state/",) + UI_RECORDS):
+            if r.startswith("specs/.pipeline-state/") or p.is_ui_record(r):
                 continue
             mt = p.mtime(f)
             if mt is not None:
@@ -1330,6 +1341,7 @@ class Builder:
 
         other_files = self.place_unlisted(stages_out, feature, slices)
         self.problems_state = problems_section(p.root)
+        self.design_views_state = design_views_section(p.root, self.cat, feature)
 
         # since when Claude has been waiting for the person: the last sign of work before it (the resume note,
         # a helper's end) — the map lets a long wait tremble harder
@@ -1383,6 +1395,7 @@ class Builder:
             "model": model,
             # problem records and their validated views (itinerary/problems.py; DESIGN.md §4 layer C)
             "problems": self.problems_state,
+            "design_views": self.design_views_state,
         }
 
     # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
@@ -1399,7 +1412,7 @@ class Builder:
             out.append(top + "/")
             for dirpath, dirnames, _ in os.walk(base):
                 dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "__pycache__")
-                                     and not (Path(dirpath, d).relative_to(root).as_posix() + "/").startswith(UI_RECORDS))
+                                     and not self.p.is_ui_record(Path(dirpath, d).relative_to(root).as_posix() + "/"))
                 depth = Path(dirpath).relative_to(root).as_posix().count("/")
                 if depth >= 4:
                     dirnames[:] = []
@@ -1428,7 +1441,7 @@ class Builder:
                     if fn.startswith(".") or fn.endswith((".tmp", "~")):
                         continue
                     h = Path(dirpath) / fn
-                    if p.rel(h).startswith(UI_RECORDS):
+                    if p.is_ui_record(p.rel(h)):
                         continue
                     if p.rel(h) not in claimed:
                         found.append(h)
@@ -1761,6 +1774,7 @@ class ModelBuilder:
         self.make_relations()
         self.finish_phases()
         self.make_problems()
+        self.make_design_views()
         for eid, (_, level, reason) in self.alert.items():
             if eid in self.els:
                 self.els[eid]["attention"] = {"level": level, "reason": reason}
@@ -2128,6 +2142,22 @@ class ModelBuilder:
                 self.rel(pid, v["id"], "contains", {"path": v["file"], "line": int(v.get("line") or 1),
                                                      "snippet": str(v.get("view_id") or "")[:110], "via": "specs/problems"})
 
+    def make_design_views(self):
+        """Profile-declared views belong to their stage; they never complete a gate."""
+        for group in getattr(self.b, "design_views_state", None) or []:
+            parent = "stage:" + group["stage"]
+            if parent not in self.els:
+                continue
+            for view in group.get("views", []):
+                facts = [{"label": "Notation", "value": view.get("notation_name") or "unknown"},
+                         {"label": "Valid", "value": "yes" if view.get("valid") else "no — review source and view errors"}]
+                if view.get("spec", {}).get("perspective"):
+                    facts.append({"label": "Perspective", "value": view["spec"]["perspective"]})
+                self.el(view["id"], "view", view.get("title") or view["question"], parent=parent,
+                        path=view["file"], defined_at={"path": view["file"], "line": view.get("line") or 1}, facts=facts)
+                self.rel(parent, view["id"], "contains", {"path": view["file"], "line": view.get("line") or 1,
+                         "snippet": view.get("view_id") or "", "via": "profile view_sources"})
+
     def finish_phases(self):
         b = self.b
         for ph in self.cat["phases"]:
@@ -2259,8 +2289,8 @@ def validate_model(model: dict, relation_types=()) -> list[str]:
             errs.append(f"{where}: weight {r.get('weight')} != number of evidence items {len(ev)}")
         if r.get("type") == "contains" and not (
                 (str(r.get("from")).startswith("phase:") and str(r.get("to")).startswith(("stage:", "piece:")))
-                or (str(r.get("from")).startswith("problem:") and str(r.get("to")).startswith("view:"))):
-            errs.append(f"{where}: contains must run phase -> stage/piece or problem -> view")
+                or (str(r.get("from")).startswith(("problem:", "stage:")) and str(r.get("to")).startswith("view:"))):
+            errs.append(f"{where}: contains must run phase -> stage/piece or problem/stage -> view")
     idx = model.get("index") or {}
     for path, eid in (idx.get("by_path") or {}).items():
         if eid not in ids or ids[eid].get("path") != path:
@@ -2309,6 +2339,15 @@ def problems_section(root: Path) -> list[dict]:
         return problems_mod.state_problems(root)
     except Exception as e:  # noqa: BLE001 — a broken problem folder must not break the itinerary
         return [{"id": "problems", "error": f"{type(e).__name__}: {e}", "views": []}]
+
+
+def design_views_section(root: Path, catalogue: dict, feature: str | None = None) -> list[dict]:
+    try:
+        import stage_views
+        return stage_views.stage_collections(root, catalogue, feature)
+    except Exception as exc:  # A malformed artifact must not stop the map updating.
+        return [{"id": "stage-views", "stage": "", "title": "Design views", "readonly": True,
+                 "views": [], "errors": [f"{type(exc).__name__}: {exc}"]}]
 
 
 def write_atomic(path: Path, data: dict):

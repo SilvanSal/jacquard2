@@ -1050,6 +1050,8 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .gc-list .gc-k { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--g-muted); }
 .gc-list .gc-change { justify-self: start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--g-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .gc-list .gc-change:hover, .gc-list .gc-change:focus-visible { color: var(--g-ink); }
+.gc-design-link { padding: 0; color: var(--g-muted); font-size: 12.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.gc-design-link:hover, .gc-design-link:focus-visible { color: var(--g-ink); }
 .g-cellcard .mini { margin: 6px 0 0; }
 .g-cell-more { margin: 12px -6px 0; padding-top: 8px; border-top: 1px solid #eef0f2; }
 /* the phase cell's steps (and pieces): each drawn with the map's own state form, tiny; a step grows into its cell */
@@ -1735,7 +1737,7 @@ html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
 .pb-res .pb-item-t { font-weight: 550; color: var(--muted); }
 
 /* the view row: Map · view · view — slim, directly under the header, only while a problem is active */
-.pv-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 2px var(--sp-4) 4px; overflow-x: auto; scrollbar-width: thin; }
+.pv-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 2px var(--sp-4) 4px; overflow-x: auto; scrollbar-width: thin; }
 .pv-row[hidden] { display: none; }
 @media (min-width: 640px) { .pv-row { padding-inline: var(--sp-6); } }
 .app:not([data-mode="graph"]) .pv-row { max-width: 720px; margin-inline: auto; padding-top: var(--sp-3); }
@@ -1770,6 +1772,16 @@ html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
 .pv-q:focus { outline: none; }
 .pv-why { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; max-width: 980px; }
 .pv-chip { display: inline-block; margin-right: 7px; padding: 0 7px; border-radius: var(--r-full); border: 1px solid var(--border); color: var(--text-2); font-size: 11px; font-weight: 600; line-height: 18px; }
+.pv-perspective { color: #315ea8; border-color: #c8d7ef; background: #f5f8fd; }
+.pb-group-label { margin: 1px 10px 4px; color: var(--faint); font-size: 10px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+.pv-collection-errors { flex: none; font-size: 11px; color: var(--warn); }
+.pv-collection-errors summary { cursor: pointer; white-space: nowrap; }
+.pv-collection-errors ul { max-width: min(520px, 80vw); max-height: 35vh; overflow: auto; margin: 4px 0; padding: 8px 12px 8px 28px; background: #fff; border: 1px solid var(--border); border-radius: var(--r-sm); box-shadow: var(--shadow-card); white-space: normal; }
+.pv-compare-note { margin: 2px 0 6px; color: var(--muted); }
+.pv-comparison { list-style: none; padding-left: 0 !important; }
+.pv-comparison li { margin: 4px 0; }
+.pv-compare-status { display: inline-block; min-width: 76px; color: var(--text); font-weight: 650; text-transform: capitalize; }
+.pv-compare-reason { color: var(--muted); }
 .pv-zoom { flex: none; display: inline-flex; border: 1px solid #e6e8eb; border-radius: var(--r-full); overflow: hidden; }
 .pv-zoom[hidden] { display: none; }
 .pv-z { min-width: 30px; height: 28px; padding: 0 8px; color: var(--text-2); font-size: 14px; font-weight: 600; }
