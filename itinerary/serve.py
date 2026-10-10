@@ -72,6 +72,7 @@ import comments
 import intent
 import problems
 import research_checks
+import feedback
 
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
@@ -97,6 +98,8 @@ MAX_ACTION_BODY = 32 * 1024
 INBOX_OVERRIDE: Path | None = None         # --inbox FILE (tests): where /__action writes instead of the project's inbox
 COMMENTS_ROOT_OVERRIDE: Path | None = None # --comments-root DIR (tests): isolated annotation project root
 STATE_FILES: dict[str, Path] = {}          # --demo-root DIR (tests): a state key built from / into a project copy
+FEEDBACK_ROOT = HERE / "feedback"         # central viewer feedback, including testing the demo
+GRANOLA_ROOT = Path(os.environ.get("ITINERARY_GRANOLA_ROOT") or str(ROOT.parent.parent / "GRANOLA_VIBECODED"))
 MAX_CHANGE_TARGET_ID = 2000
 
 
@@ -202,6 +205,8 @@ class Handler(SimpleHTTPRequestHandler):
         return unquote(urlsplit(self.path).path).lstrip("/")
 
     def _hidden(self, rel: str) -> bool:
+        if rel.replace("\\", "/").strip("/") == "itinerary/feedback" or rel.replace("\\", "/").startswith("itinerary/feedback/"):
+            return True
         parts = [p for p in rel.replace("\\", "/").split("/") if p]
         for i, p in enumerate(parts):
             if p == ".pipeline-state" and i > 0 and parts[i - 1] == "specs":
@@ -354,6 +359,9 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "__research_checks":
             self._research_checks()
             return
+        if route == "__feedback":
+            self._feedback()
+            return
         if route != "__open":
             self.send_error(405)
             return
@@ -374,6 +382,42 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(500, {"ok": False, "error": f"could not start the {'file manager' if action == 'reveal' else 'app'} ({e.__class__.__name__})"})
             return
         self._json(200, {"ok": True, "action": action, "kind": "folder" if target.is_dir() else "file"})
+
+    def _feedback(self):
+        req = self._guarded_json(feedback.MAX_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict):
+            self._json(400, {"ok": False, "error": "bad request"})
+            return
+        operation = req.get("operation")
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        try:
+            if operation == "status":
+                result = {"ok": True, "speech": feedback.speech_status(GRANOLA_ROOT), "folder": str(FEEDBACK_ROOT),
+                          "history": feedback.history(FEEDBACK_ROOT)}
+            elif operation == "record":
+                result = feedback.record(FEEDBACK_ROOT, req, key)
+            elif operation == "transcribe":
+                result = feedback.transcribe(FEEDBACK_ROOT, req.get("recording"), key, GRANOLA_ROOT)
+            elif operation == "save":
+                result = feedback.save(FEEDBACK_ROOT, req, key)
+            elif operation == "open":
+                FEEDBACK_ROOT.mkdir(parents=True, exist_ok=True)
+                launch(FEEDBACK_ROOT, "open")
+                result = {"ok": True}
+            else:
+                raise feedback.FeedbackError("Unknown feedback operation.")
+        except (ValueError, TypeError) as error:
+            self._json(400, {"ok": False, "error": str(error)})
+            return
+        except OSError:
+            self._json(500, {"ok": False, "error": "Could not save feedback locally. Your draft is still in the panel."})
+            return
+        self._json(200, result)
 
     # ── the action primitive: POST /__action ──
     @staticmethod
@@ -885,8 +929,14 @@ def main() -> int:
     ap.add_argument("--comments-root", default=None, help="save notes under this isolated project directory (tests)")
     ap.add_argument("--demo-root", default=None, help="serve ?state=demo/state.json from this copy of itinerary/demo, "
                                                       "with its state.json kept inside the copy (tests)")
+    ap.add_argument("--feedback-root", default=None, help="save testing feedback in this folder (default itinerary/feedback)")
+    ap.add_argument("--granola-root", default=None, help="reuse this Granola project's offline Parakeet transcription setup")
     args = ap.parse_args()
-    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE
+    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE, FEEDBACK_ROOT, GRANOLA_ROOT
+    if args.feedback_root:
+        FEEDBACK_ROOT = Path(args.feedback_root).resolve()
+    if args.granola_root:
+        GRANOLA_ROOT = Path(args.granola_root).resolve()
     if args.inbox:
         INBOX_OVERRIDE = Path(args.inbox).resolve()
     if args.comments_root:

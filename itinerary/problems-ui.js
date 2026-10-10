@@ -228,7 +228,7 @@
   }
   function onDiagramKey(event) {
     if (event.key !== 'Escape' || event.defaultPrevented || !viewId || el.sheet.hidden || menuOpen) return;
-    if (document.querySelector('dialog[open], #reader-body') || event.target.closest('textarea, input:not([type="checkbox"]), select, [contenteditable="true"]')) return;
+    if (document.querySelector('dialog[open], #reader-body') || event.target.closest('#feedback-widget, textarea, input:not([type="checkbox"]), select, [contenteditable="true"]')) return;
     const evidence = el.sheet.querySelector('.pv-ev');
     event.preventDefault();
     event.stopImmediatePropagation();
