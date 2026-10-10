@@ -131,6 +131,10 @@
       const checked=measuredBoxes(result.boxes,view.elements);
       return {...result,boxes:checked.boxes,diagnostics:[...new Set([...result.diagnostics,...checked.diagnostics])]};
     }
+    if(view && ['c4.deployment','uml.deployment'].includes(view.notation)) {
+      if(!scope.ItineraryDeployment)throw Error('The deployment renderer (deployment.js) is not loaded.');
+      return scope.ItineraryDeployment.render(view, options);
+    }
     if(view && ['er.diagram','uml.class','uml.activity','lineage'].includes(view.notation)) {
       if(!scope.ItineraryDiagrams)throw Error('The diagram renderer (diagrams.js) is not loaded.');
       return scope.ItineraryDiagrams.render(view, options);

@@ -71,6 +71,7 @@ sys.dont_write_bytecode = True     # no __pycache__/ inside itinerary/
 import comments
 import intent
 import problems
+import research_checks
 
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
@@ -205,7 +206,8 @@ class Handler(SimpleHTTPRequestHandler):
         for i, p in enumerate(parts):
             if p == ".pipeline-state" and i > 0 and parts[i - 1] == "specs":
                 rest = parts[i + 1:]
-                if rest and (rest[0] == "actions" or rest[0].startswith("inbox.jsonl")):
+                if rest and (rest[0] == "actions" or rest[0].startswith("inbox.jsonl")
+                             or rest[0].startswith("itinerary-research-") or rest[0] == "research-inputs"):
                     return True
             if p.startswith(".") and not (p == ".pipeline-state" and i > 0 and parts[i - 1] == "specs"):
                 return True
@@ -348,6 +350,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if route == "__problems":
             self._problems()
+            return
+        if route == "__research_checks":
+            self._research_checks()
             return
         if route != "__open":
             self.send_error(405)
@@ -763,6 +768,38 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(500, {"ok": False, "error": f"could not access notes ({e.__class__.__name__})"})
             return
         self._json(200, {"ok": True, "comment": note})
+
+    def _research_checks(self):
+        """Save a research preference. Browser requests never import or execute a checker."""
+        req = self._guarded_json(MAX_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict) or type(req.get("enabled")) is not bool:
+            self._json(400, {"ok": False, "error": "expected a research collection and enabled boolean"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        state = self._load_model_state(key, force=True)
+        if state is None:
+            self._json(503, {"ok": False, "error": "the model is not available yet"})
+            return
+        collection = next((c for c in state.get("design_views", [])
+                           if c.get("id") == req.get("collection") and c.get("research_checks", {}).get("available")), None)
+        if collection is None:
+            self._json(400, {"ok": False, "error": "choose a stage with a saved research network"})
+            return
+        try:
+            research_checks.set_enabled(TARGETS[key], collection["id"], req["enabled"])
+        except ValueError as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
+            return
+        except (OSError, TimeoutError):
+            self._json(500, {"ok": False, "error": "could not save research preference"})
+            return
+        _last.pop(key, None)
+        self._json(200, {"ok": True, "enabled": req["enabled"]})
 
     def _problems(self):
         """Problem records (problems.py): create / update / resolve / reopen. Views are written by Claude, never here."""

@@ -65,3 +65,7 @@ specs/itinerary-comments.jsonl.lock
 specs/itinerary-comments.jsonl.*.tmp
 itinerary/demo/specs/itinerary-comments.jsonl.lock
 itinerary/demo/specs/itinerary-comments.jsonl.*.tmp
+
+# Optional local research assessment: provider paths and evidence snapshots stay local.
+**/specs/.pipeline-state/itinerary-research-*
+**/specs/.pipeline-state/research-inputs/

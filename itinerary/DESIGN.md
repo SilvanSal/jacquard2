@@ -144,7 +144,10 @@ Every connection has evidence for its specific relationship: investigates, recor
 and reasoning; a researcher's lean cannot become a selected decision. Source hosts and recorded access dates
 appear on cards, with missing dates left absent. A collectively cited source remains attached to the decision
 instead of inventing a claim-to-source proof. The conditional Caramel boundary still applies only to assessing
-whether an underlying domain claim is sound and applicable.
+whether an underlying domain claim is sound and applicable. The owner's 2026-10-10 decision confines Caramel
+to **optional checks during research**. The opt-in research control and claim-specific assessment overlay
+are implemented as described in CARAMEL.md; ordinary research statuses remain separate. Keep reviewer independence, applicability and freshness
+inspectable, and leave the remaining Jacquard stages on their existing workflow.
 
 Architecture research companions appear beside design choices, before Gate B; decision provenance appears
 after the choice is recorded. Per-slice research companions appear after `knowledge.md` is complete. The
@@ -180,9 +183,7 @@ See [prompts/research-view-composer.md](prompts/research-view-composer.md).
 - **D. Domain-claim assessment, when needed.** Inspect whether the external/domain assertions behind a
   requirement, calculation or rule are sound and applicable to the selected task. **Caramel is the candidate
   optional local provider for this role only**; ordinary repository evidence and dependency tracking stay in
-  Itinerary. See [CARAMEL.md](CARAMEL.md) for the conditional boundary and observed prerequisites. Build an
-  integration only when a concrete domain task demonstrates the need, never just because the projects fit
-  together. Reveal it from the relevant selection, with no new permanent chrome. Assessment and applicability
+  Itinerary. See [CARAMEL.md](CARAMEL.md) for the conditional boundary and observed prerequisites. The bounded research-only adapter projects explicitly bound Caramel results without importing a default provider dependency. Reveal it from the relevant selection, with no new permanent chrome. Assessment and applicability
   remain separate from lifecycle state.
 
 ## 5. Visual language

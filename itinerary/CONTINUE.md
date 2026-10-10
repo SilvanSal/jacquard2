@@ -4,7 +4,19 @@ _2026-10-09. Read DESIGN.md first. This note continues the saved Ask/Brief work 
 
 ## Completed in this continuation
 
-### Latest: 2026-10-10 — Research networks in the shared viewer
+### Latest: 2026-10-10 — Optional research checks and user-test readiness
+
+Owner authorized the small research-only Caramel integration and asked for a testable baseline today. `research_checks.py` provides default-off stage preferences, an explicit offline export in Caramel's own interpreter and a defensive read-only projection. The architecture and Stage 06 orchestrator instructions follow `prompts/research-assessment.md`; restricted researcher scopes stay unchanged. No checker runs on browser refresh or checkbox changes, and there is no downstream Caramel workflow.
+
+The checkbox lives under **Scope and open questions** on a saved research network; configure CLI can set it before the first view. Badges attach only to exactly bound finding statements and preserve ordinary recorded/unverified statuses. Evidence details include current failures, source passages and recorded entailment, reviewer independence, task/scope, conditions, assumptions and freshness. Provider/corpus/source/checker/adapter snapshots and binding identity are checked. The local provider configuration and snapshots are ignored by Git and hidden from the static server. No runtime dependency is added to normal Itinerary, and no Caramel source was modified.
+
+A real stored MCU claim was exported and displayed in a disposable stage-view project: it failed the current gate despite stored `verified`, and its revision-A scope excluded task revision B. This is adapter verification, not hardware truth or an independent review. Pantry Pal research intentionally has no Caramel binding; enabled means **No bound results yet**. See CARAMEL.md for setup/limits and CARAMEL-COMPETITORS.md for the primary-source comparison; the latter is research, not a benchmark or provider migration.
+
+The user's diagram-close issue is fixed: every sheet has **Back to map** and guarded Escape dismisses evidence before closing. Deep links update and map focus/viewport are preserved. C4 and UML deployment are now drawn with nested hosts, instances/artifacts and notation-specific links; synthetic fixture and geometry diagnostics are available. Browser QA caught and fixed missing native SVG dimensions that had caused a blank deployment preview.
+
+The full Python regression passed 233 tests; the final adapter/bridge/stage changes were rechecked with 32 passing tests. All 78 JavaScript renderer/UI checks passed after the deployment dimensions fix. Model checks passed. Browser verification covered the saved research option, honest empty state, actual bound check details and a changed binding becoming stale, diagram closure/Escape and deployment fixtures. These remain functional checks, not first-time comprehension or a live provider build. USER-TESTING.md gives the next practical sequence.
+
+### Completed: 2026-10-10 — Research networks in the shared viewer
 
 The owner requested an Obsidian-like research network with richer elements and different aspects/views.
 `research.network` now draws question, option, finding, source and decision cards, with summaries, status,
@@ -140,7 +152,7 @@ Demo: `demo/specs/problems/items-saved-without-best-before/` with the two exampl
 concurrent writes, valid/invalid/single-view specs, build-state listing and model, investigate through the bridge).
 
 Sequence, state machine, BPMN, C4 container/component, ER, class, activity and lineage are now drawn. Deployment
-remains validation-only. The live composer check remains outstanding as described in the latest entry above;
+rendering is now implemented (see the latest entry). The live composer check remains outstanding as described in the latest entry above;
 offering "regenerate after the fix" for a resolved problem is a later extension.
 
 ## Next build, in order
@@ -158,14 +170,7 @@ offering "regenerate after the fix" for a resolved problem is a later extension.
 
 ## Caramel decision
 
-Keep Caramel only for **assessing underlying domain claims**: whether a formula, rule or external assertion
-behind the software is sound and applies here. Ordinary repository evidence and dependency tracking stay in
-Itinerary. [CARAMEL.md](CARAMEL.md) preserves the investigation and conditional design, including observed gate
-and transport prerequisites. No runtime integration has been built.
-
-A concrete domain task can pull it forward. First record the claim, task conditions and unresolved judgment;
-demonstrate what the existing lens/Brief cannot adequately assess or carry. Build the smallest boundary that
-closes that actual gap. No permanent Caramel chrome, provider dependency by default or automatic research.
+Caramel is optional during **research only**, for underlying domain assertions that merit assessment. The owner authorized the bounded adapter above; the rest of the pipeline keeps its existing workflow. Ordinary repository dependency evidence stays in Itinerary. Default off, no permanent chrome, no default provider dependency or autonomous research service. See CARAMEL.md for the exact supported boundary, setup and limits.
 
 ## Verification and working state
 
@@ -194,7 +199,7 @@ closes that actual gap. No permanent Caramel chrome, provider dependency by defa
   explicit removal. Recheck these boundaries whenever modifying preview caching or state refresh behaviour.
 - Frozen inbox context, attachments and annotation locks/replacement files are excluded from git. Actual notes
   are normal project records. Runtime inboxes/attachments are not served as public static files.
-- No Caramel runtime integration, provider call or sibling-project modification has been made.
+- Earlier verification entries predate the bounded Caramel adapter. No external model/provider call or sibling-project modification has been made; local offline checker export is now tested as described above.
 
 The next task is proving **Change intent** in a real session (see Next build). Keep the R1/R2/R3 contracts
-intact while extending the workflow; Caramel remains conditional on a concrete underlying domain-claim need.
+intact while extending the workflow; Caramel stays optional and limited to research claims.

@@ -10,7 +10,50 @@
     selects: [['decision'], ['option']]};
   const TEXT = {question: 'Question', option: 'Option', finding: 'Recorded claim', source: 'Source', decision: 'Decision'};
   const STATUS = {recorded: 'Recorded', unverified: 'Unverified', reasoning: 'Reasoning', selected: 'Selected'};
+  const CHECK_STATUS = {pass: 'Caramel checks pass', review: 'Caramel review needed', stale: 'Caramel check stale', unavailable: 'Caramel checks unavailable'};
   const str = v => typeof v === 'string' ? v : '';
+  // These fields are projected by the state builder; provider filesystem locations are not UI evidence.
+  const checkText = v => (typeof v === 'string' ? v : typeof v === 'boolean' ? String(v) : '')
+    .replace(/\b[A-Za-z]:[\\/][^\s,;)]*|(^|[\s(])\/(?:Users|home|tmp|var|private|opt|root|workspace|mnt|srv|etc|run)\/[^\s,;)]*/g, (match, prefix) => (prefix || '') + '[local path omitted]');
+  function checkValue(value) {
+    if (Array.isArray(value)) return value.map(checkValue).filter(Boolean).join('; ');
+    if (value && typeof value === 'object') return Object.entries(value).map(([key, v]) => {
+      const text = checkValue(v); return text ? checkText(key.replace(/_/g, ' ')) + ': ' + text : '';
+    }).filter(Boolean).join('; ');
+    return checkText(value);
+  }
+  function assessmentOf(item) {
+    return item && item.kind === 'finding' && item.assessment && Object.hasOwn(CHECK_STATUS, item.assessment.status) ? item.assessment : null;
+  }
+  function assessmentLabel(item) {
+    const a = assessmentOf(item);
+    if (!a) return '';
+    if (a.applicability === 'excluded' && ['pass', 'review'].includes(a.status)) return 'Outside selected scope';
+    return CHECK_STATUS[a.status];
+  }
+  function assessmentText(item) {
+    const a = assessmentOf(item);
+    if (!a) return '';
+    const lines = [assessmentLabel(item)];
+    if (a.status === 'stale' || a.status === 'unavailable') lines.push('These details describe the saved assessment; its result is not current.');
+    const add = (label, value) => { const text = checkValue(value); if (text) lines.push(label + ': ' + text); };
+    add('Claim ID', a.claim_id); add('Claim', a.claim_text);
+    add('Check failures', a.failing_items); add('Review notes', a.review_notes);
+    add('Reviewer', a.checked_by);
+    lines.push('Review relationship: ' + (a.independent === true ? 'independent review' : a.independent === false && a.checked_by ? 'self-review' : 'not recorded'));
+    if (a.applicability === 'excluded') lines.push('Applicability: excluded from this task or scope');
+    else if (a.applicability === 'unassessed') lines.push('Applicability: not assessed');
+    add('Scope exclusion', a.scope_exclusion); add('Task', a.task); add('Scope', a.scope);
+    add('Conditions', a.conditions); add('Assumptions', a.assumptions); add('Checked at', a.checked_at); add('Diagnostics', a.diagnostics);
+    for (const [index, support] of (Array.isArray(a.evidence) ? a.evidence : []).entries()) {
+      if (!support || typeof support !== 'object') continue;
+      lines.push('\nSupport ' + (index + 1));
+      add('Source ID', support.source_id); add('Locator', support.locator);
+      lines.push('Support passage: ' + (checkValue(support.passage) || 'not recorded'));
+      lines.push('Recorded entailment: ' + (checkValue(support.entailment) || 'not recorded'));
+    }
+    return lines.join('\n');
+  }
   function el(tag, attrs = {}, text) {
     const n = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) if (v !== undefined) n.setAttribute(k, String(v));
@@ -68,7 +111,8 @@
       const id = typeof e === 'string' ? e : e.fact_id || e.fact;
       const rec = id ? facts.get(id) : e;
       return rec ? rec.path + ':' + rec.line + (rec.snippet ? '\n' + rec.snippet : '') : 'Unresolved fact reference: ' + id;
-    }).join('\n\n') + (item.inferred ? '\n\nInterpretation (' + item.confidence + '): ' + item.reason : '');
+    }).join('\n\n') + (item.inferred ? '\n\nInterpretation (' + item.confidence + '): ' + item.reason : '')
+      + (assessmentText(item) ? '\n\n' + assessmentText(item) : '');
   }
   function put(parent, lines, x, y, size, extra = {}) {
     const t = el('text', {x, y, fill: INK, 'font-size': size, 'font-family': 'Geist,sans-serif', ...extra});
@@ -135,9 +179,10 @@
       const title = wrap(n.label, 27), summary = wrap(n.summary, 31), host = wrap(sourceHost(n), 31);
       const badge = n.status ? STATUS[n.status] : n.kind === 'finding' ? 'Recorded claim' : null;
       const footer = [...host, ...(n.accessed ? ['Accessed ' + n.accessed] : []), ...(badge ? [badge] : [])];
+      const assessment = wrap(assessmentLabel(n), 31);
       const degree = view.edges.filter(e => e.from === n.id || e.to === n.id).length;
-      const height = Math.max(76 + (title.length + summary.length + footer.length) * 17, 48 + degree * 10);
-      details.set(n.id, {title, summary, footer, height});
+      const height = Math.max(76 + (title.length + summary.length + footer.length + assessment.length) * 17 + (assessment.length ? 8 : 0), 48 + degree * 10);
+      details.set(n.id, {title, summary, footer, assessment, height});
     }
     columns.forEach((kind, col) => {
       let y = 52;
@@ -196,7 +241,11 @@
       let y = b.y + 49;
       const title = put(g, d.title, b.x + 14, y, 13, {'font-weight': 600}); measured.push({id: n.id, text: title, box: b}); y += d.title.length * 17 + 8;
       if (d.summary.length) { const summary = put(g, d.summary, b.x + 14, y, 11, {fill: MUTED}); measured.push({id: n.id, text: summary, box: b}); y += d.summary.length * 17 + 8; }
-      if (d.footer.length) { const footer = put(g, d.footer, b.x + 14, y, 10, {fill: uncertain ? AMBER : MUTED}); measured.push({id: n.id, text: footer, box: b}); }
+      if (d.footer.length) { const footer = put(g, d.footer, b.x + 14, y, 10, {fill: uncertain ? AMBER : MUTED}); measured.push({id: n.id, text: footer, box: b}); y += d.footer.length * 17 + 8; }
+      if (d.assessment.length) {
+        const check = put(g, d.assessment, b.x + 14, y, 10, {fill: n.assessment.status === 'review' ? AMBER : MUTED, 'data-research-assessment': n.assessment.status});
+        measured.push({id: n.id, text: check, box: b});
+      }
     }
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (hits(boxes[i], boxes[j])) diagnostics.push('Overlapping research cards: ' + boxes[i].id + ', ' + boxes[j].id);
     for (const rt of routes) { const e = view.edges.find(e => e.id === rt.id); for (const b of boxes) if (b.id !== e.from && b.id !== e.to && segments(rt.points).some(([p, q]) => segmentHits(p, q, b))) diagnostics.push('Research relation crosses card: ' + rt.id + ', ' + b.id); }
@@ -217,5 +266,5 @@
     const inferredNote = inferred.length ? `${inferred.length} research item${inferred.length === 1 ? ' is' : 's are'} interpreted from the cited documents (confidence: ${[...new Set(inferred.map(item => item.confidence))].join('/')}). Reasons are available with each item's evidence; an interpretation does not verify a claim.` : '';
     return {svg, width, height, boxes, labels, routes, diagnostics, verify, inferredNote};
   }
-  scope.ItineraryResearch = {render};
+  scope.ItineraryResearch = {render, assessmentText};
 })(typeof window !== 'undefined' ? window : globalThis);

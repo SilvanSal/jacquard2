@@ -560,7 +560,7 @@ an invalid spec is listed with its errors (struck through in the row, errors on 
 adds `problem:<id>` and `view:<id>/<view_id>` elements with `contains` relations to the model, so problems and views
 can be selected and briefed like anything else. Only the facts a view cites are copied into `state.json`. The
 optional view field `title` (2–5 words) labels the view in the row; otherwise the question is used. Valid views in
-notations the renderer does not draw yet (deployment) show their elements as a list.
+accepted C4/UML deployment views render nested nodes, instances/artifacts and connections; unsupported renderer forms fall back to an inspectable element list.
 `POST /__problems {operation: list | create | update | resolve | reopen}` has the same guards as `/__action`
 (token, Host/Origin, JSON, size cap); ids are confined to `specs/problems/`, writes are atomic and revision-checked.
 
@@ -582,6 +582,8 @@ Architecture companions live in the existing `specs/architecture/views/` collect
 reserved viewer artifacts and never count as stage completion. The orchestrator creates the companions after
 the restricted researcher returns; those agents keep their original scopes. See
 [research-view-composer.md](prompts/research-view-composer.md).
+
+Research networks disclose **Use Caramel checks for this research** under Scope and open questions. Default off; the saved preference applies to the next research pass. An explicit local exporter projects exact bound claim results, with check failures, support passages, reviewer independence, task/scope and source freshness. Refresh never starts research or a checker. Pantry Pal has no bound assessments, so enabling it shows no results yet. See [CARAMEL.md](CARAMEL.md) for setup and limits, and [USER-TESTING.md](USER-TESTING.md) for the manual test sequence. Every diagram has **Back to map**; Escape dismisses evidence first, then exits the diagram.
 
 Demo: `?state=demo/state.json&view=graph&design=stage-architecture&pview=research-recipe-options`
 shows recorded recipe research; `pview=research-decision` shows decision provenance. The research stage has

@@ -843,6 +843,9 @@ def _validate_view(view: Any, index: int, errors: list[str], fact_ids: set[str],
     if notation == "bpmn.process":
         _validate_bpmn(elements, edges, element_map, outgoing, where, errors)
     elif notation == "research.network":
+        for i, element in enumerate(elements):
+            if isinstance(element, dict) and "assessment" in element:
+                errors.append(f"{where}.elements[{i}].assessment: reserved for checked runtime results, not saved view specs")
         pairs = {"investigates": ({"question"}, {"option"}), "records": ({"option"}, {"finding"}),
                  "cites": ({"finding", "option", "decision"}, {"source"}),
                  "informs": ({"finding", "option"}, {"decision"}), "selects": ({"decision"}, {"option"})}

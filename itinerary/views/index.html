@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
   <title>Problem views · Itinerary</title><link rel="stylesheet" href="style.css">
-  <script defer src="bpmn.js"></script><script defer src="diagrams.js"></script><script defer src="render.js"></script><script defer src="page.js"></script>
+  <script defer src="bpmn.js"></script><script defer src="diagrams.js"></script><script defer src="deployment.js"></script><script defer src="render.js"></script><script defer src="page.js"></script>
 </head>
 <body>
   <main>
@@ -17,7 +17,7 @@
       </optgroup>
       <optgroup label="Notation checks (synthetic, not the pantry)">
         <option value="../fixtures/er-notation.json">ER crow's-foot symbols</option><option value="../fixtures/class-notation.json">UML class symbols</option>
-        <option value="../fixtures/activity-notation.json">UML activity and lineage symbols</option><option value="../fixtures/bpmn-notation.json">BPMN symbols</option>
+        <option value="../fixtures/activity-notation.json">UML activity and lineage symbols</option><option value="../fixtures/bpmn-notation.json">BPMN symbols</option><option value="../fixtures/deployment-notation.json">C4 and UML deployment symbols</option>
       </optgroup>
     </select><label id="view-label" for="view" hidden>View</label><select id="view" hidden></select></div>
     <h1 id="question">Loading view…</h1><p id="explanation"></p>
@@ -28,7 +28,7 @@
     <details id="evidence"><summary>Evidence <span id="evidence-name"></span></summary><pre id="evidence-body">Select a diagram item to inspect its source.</pre></details>
     <details><summary>Scope and open questions</summary><div id="scope"></div></details>
     <details><summary>Open a local view specification</summary>
-      <p>Validated view specs only. Nothing is sent or applied to your project. The renderer supports sequence, state machine, activity, class, ER, lineage, BPMN and C4.</p>
+      <p>Validated view specs only. Nothing is sent or applied to your project. The renderer supports sequence, state machine, activity, class, ER, lineage, BPMN, C4 and UML deployment.</p>
       <label for="spec-file">View JSON</label><input id="spec-file" type="file" accept=".json,application/json">
       <label for="facts-file">Fact JSON (optional for fact references)</label><input id="facts-file" type="file" accept=".json,application/json">
       <p class="small">Use viewspec.py for the complete semantic check. This page checks the supported drawing shape and evidence references.</p>

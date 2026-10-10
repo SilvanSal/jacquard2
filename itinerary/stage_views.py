@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import problems
+import research_checks
 from views import viewspec
 
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
@@ -140,6 +141,7 @@ def _comparison_errors(view: dict, by_id: dict) -> list[str]:
 def stage_collections(project_root: Path, catalogue: dict, feature: str | None = None) -> list[dict]:
     """Profile rules, rather than Jacquard names in the engine, choose artifact folders."""
     root = Path(project_root).resolve()
+    check_preferences = research_checks.preferences(root)
     collections = []
     for stage in catalogue.get("stages", []):
         rules = stage.get("view_sources") or []
@@ -179,7 +181,18 @@ def stage_collections(project_root: Path, catalogue: dict, feature: str | None =
                     rec = dict(rec)
                     if rec.get("valid"):
                         view = rec["spec"]
+                        # Assessments are a separate, checked projection, never composer-authored verdicts.
+                        for element in view.get("elements", []):
+                            element.pop("assessment", None)
                         rec["errors"] = audit(root, view, catalog, cache)
+                        if view.get("perspective") == "research" and view.get("notation") == "research.network":
+                            record["research_checks"] = {"available": True,
+                                                         "enabled": check_preferences.get(namespace, False)}
+                            if record["research_checks"]["enabled"] and not rec["errors"]:
+                                assessments = research_checks.load_assessments(root, view, rec["file"])
+                                for element in view.get("elements", []):
+                                    if element.get("kind") == "finding" and element.get("id") in assessments:
+                                        element["assessment"] = assessments[element["id"]]
                         if view.get("view_id") in raw_by_id:
                             rec["errors"].append("Duplicate view_id in stage collection")
                         raw_by_id[view["view_id"]] = view

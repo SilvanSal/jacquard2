@@ -267,7 +267,7 @@
     // Ask & Brief (actions-ui.js): the context basket, its tray and the composer
     if (window.ItineraryActions) window.ItineraryActions.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, copy });
     // Problems & their views (problems-ui.js): one header control; a view row only while a problem is active
-    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []) });
+    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []) });
     await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens');
     if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {

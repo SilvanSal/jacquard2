@@ -9,6 +9,7 @@ class Node {
 }
 global.document={createElementNS(ns,tag){assert.equal(ns,'http://www.w3.org/2000/svg');return new Node(tag);}};
 require('./render.js');
+require('./deployment.js');
 const ev=[{path:'src/example.py',line:1,snippet:'recorded()'}];
 const node=(id,kind,extra={})=>({id,kind,label:id,evidence:ev,...extra});
 const edge=(id,from,to,extra={})=>({id,from,to,evidence:ev,...extra});
@@ -50,6 +51,59 @@ test('C4 shows type, technology and described relationship',()=>{
   const r=ItineraryViews.render({question:'Where?',notation:'c4.component',elements:[node('s','software_system'),node('c','component',{parent:'s',technology:'Python'})],edges:[edge('r','c','s',{kind:'relationship',description:'Stores records'})]});
   assert.ok(all(r.svg).some(n=>n.tagName==='tspan'&&n.textContent.includes('Python')));assert.deepEqual(r.diagnostics,[]);
 });
+test('C4 and UML deployment render nested nodes, instances, artifacts and evidenced links',()=>{
+  const elements=[
+    node('region','deployment_node',{label:'EU region',technology:'Cloud provider',environment:'Production'}),
+    node('cluster','deployment_node',{parent:'region',label:'App cluster',technology:'Kubernetes',environment:'Production'}),
+    node('db','deployment_node',{parent:'region',label:'Database service',technology:'Managed SQL',environment:'Production'}),
+    node('api','container_instance',{parent:'cluster',label:'Pantry API',technology:'Python'}),
+    node('image','artifact',{parent:'cluster',label:'pantry-api:1.4'}),
+    node('volume','artifact',{parent:'db',label:'pantry-data'}),
+  ];
+  for(const notation of ['c4.deployment','uml.deployment']) {
+    const kind=notation==='c4.deployment'?'relationship':'communication_path'; let selected=null, inspected=null;
+    const r=ItineraryViews.render({question:'Where does it run?',notation,elements,edges:[edge('serves','api','db',{kind,label:'TLS / SQL',protocol:'TLS'})]},
+      {onSelect(item){selected=item;},onInspect(item,text){inspected={item,text};}});
+    const nodes=all(r.svg), ids=nodes.filter(n=>n.attributes['data-view-item']).map(n=>n.attributes['data-view-item']);
+    for(const id of ['region','cluster','db','api','image','volume','serves']) assert.ok(ids.includes(id),id+' is accessible');
+    assert.ok(nodes.some(n=>n.tagName==='tspan'&&n.textContent==='Kubernetes'));
+    assert.ok(nodes.some(n=>n.tagName==='text'&&n.textContent==='ARTIFACT'));
+    const relationship=nodes.find(n=>n.attributes['data-view-item']==='serves');
+    relationship.listeners.keydown({key:'Enter',preventDefault(){}});
+    assert.equal(selected.id,'serves');assert.equal(inspected.item.id,'serves');assert.match(inspected.text,/src\/example.py:1/);
+    assert.equal(r.diagnostics.length,0);assert.ok(r.routes.some(route=>route.id==='serves'));
+  }
+});
+test('deployment renderer rejects validator-incompatible forms instead of drawing empty output',()=>{
+  const base={question:'q',notation:'c4.deployment',elements:[node('server','deployment_node',{technology:'VM',environment:'prod'})],edges:[]};
+  const clone=()=>JSON.parse(JSON.stringify(base));
+  let v=clone();v.elements[0].technology='';assert.throws(()=>ItineraryViews.render(v),/technology/);
+  v=clone();v.elements.push(node('artifact','artifact'));assert.throws(()=>ItineraryViews.render(v),/belong to a deployment_node/);
+  v=clone();v.edges.push(edge('bad','server','missing',{kind:'relationship'}));assert.throws(()=>ItineraryViews.render(v),/Unknown edge endpoint/);
+  v=clone();v.edges.push(edge('wrong','server','server',{kind:'communication_path',label:'x'}));assert.throws(()=>ItineraryViews.render(v),/Invalid deployment edge kind/);
+  v=clone();v.notation='uml.deployment';v.edges.push(edge('path','server','server',{kind:'communication_path'}));assert.throws(()=>ItineraryViews.render(v),/label or protocol/);
+  v=clone();v.elements[0].parent='child';v.elements.push(node('child','deployment_node',{parent:'server',technology:'VM',environment:'prod'}));assert.throws(()=>ItineraryViews.render(v),/Containment cycle/);
+});
+test('shared viewer deployment fixture renders parent-after-child, nested-host and self links without hidden truncation',()=>{
+  const spec=JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname,'fixtures','deployment-notation.json'),'utf8'));
+  assert.equal(spec.views.length,2);
+  for(const view of spec.views){
+    const r=ItineraryViews.render(view); assert.deepEqual(r.diagnostics,[]); assert.deepEqual(r.verify(),[]);
+    assert.equal(Number(r.svg.attributes.width),r.width); assert.equal(Number(r.svg.attributes.height),r.height);
+    assert.equal(r.svg.attributes.viewBox,`0 0 ${r.width} ${r.height}`);
+    assert.ok(r.routes.every(route=>route.points.length>=4));
+    const renderedText=all(r.svg).filter(n=>n.tagName==='tspan').map(n=>n.textContent).join(' ');
+    if(view.notation==='uml.deployment'){
+      assert.ok(all(r.svg).some(n=>n.attributes['data-uml-node-glyph']==='node'));
+      assert.match(renderedText,/sample artifact/); assert.match(renderedText,/rather than truncation/);
+      const host=r.boxes.find(b=>b.id==='host');
+      assert.ok(r.routes.find(route=>route.id==='self-path').points.some(p=>p[0]>host.x+host.width));
+    }
+    const parent=r.boxes.find(b=>b.id=== (view.notation==='c4.deployment'?'region':'site'));
+    const child=r.boxes.find(b=>b.id=== (view.notation==='c4.deployment'?'runtime':'host'));
+    assert.ok(parent.x<=child.x&&parent.y<=child.y&&parent.x+parent.width>=child.x+child.width&&parent.y+parent.height>=child.y+child.height);
+  }
+});
 test('spec strings stay text, evidence inspection is accessible, and IDs are unique per render',()=>{
   let inspected=null;const v=seq([message(1)]);v.elements[0].label='<script>alert(1)</script>';
   const a=ItineraryViews.render(v,{onInspect(item,text){inspected={item,text};}}),b=ItineraryViews.render(v);
@@ -58,7 +112,7 @@ test('spec strings stay text, evidence inspection is accessible, and IDs are uni
   const aIDs=all(a.svg).filter(n=>n.attributes.id).map(n=>n.attributes.id);const bIDs=all(b.svg).filter(n=>n.attributes.id).map(n=>n.attributes.id);assert.ok(!aIDs.some(id=>bIDs.includes(id)));
 });
 test('invalid or unsupported diagrams fail before drawing',()=>{
-  assert.throws(()=>ItineraryViews.render({notation:'c4.deployment',elements:[],edges:[]}),/supports/);
+  assert.throws(()=>ItineraryViews.render({notation:'unknown.notation',elements:[],edges:[]}),/supports/);
   const v=seq([message(2)]);assert.throws(()=>ItineraryViews.render(v),/ascending/);
   v.edges=[message(1)];v.elements[0].evidence=[];assert.throws(()=>ItineraryViews.render(v),/evidence/);
   v.elements[0].evidence=ev;v.elements[1].id='a';assert.throws(()=>ItineraryViews.render(v),/unique/);

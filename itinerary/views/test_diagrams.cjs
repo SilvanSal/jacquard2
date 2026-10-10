@@ -378,8 +378,8 @@ test('long labels wrap rather than run off, and unusual input stays safe', () =>
   const empty = render({question: 'q', notation: 'er.diagram', elements: [node('t', 'entity')], edges: []});
   checkGeometry(empty, 'bare entity');
 });
-test('the dispatcher still draws the older notations and refuses unknown ones', () => {
-  assert.throws(() => render({notation: 'uml.deployment', elements: [], edges: []}), /supports/);
+test('the dispatcher draws deployment and older notations, and refuses unknown ones', () => {
+  assert.throws(() => render({notation: 'unknown.notation', elements: [], edges: []}), /supports/);
   const r = render({question: 'q', notation: 'uml.state_machine', elements: [node('i', 'initial'), node('s', 'state')], edges: [{id: 't', kind: 'transition', from: 'i', to: 's', evidence: ev}]});
   assert.deepEqual(r.diagnostics, []);
 });

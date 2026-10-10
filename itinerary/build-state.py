@@ -38,7 +38,8 @@ HERE = Path(__file__).resolve().parent
 CATALOGUE = HERE / "stages.json"
 NON_FEATURE_DIRS = {"architecture", "research", "product-map", "drafts"}
 # UI-owned project records (notes, problems and their saved views): a separate layer, never pipeline files
-UI_RECORDS = ("specs/itinerary-comments.jsonl", "specs/problems/")
+UI_RECORDS = ("specs/itinerary-comments.jsonl", "specs/problems/",
+              "specs/.pipeline-state/itinerary-research-", "specs/.pipeline-state/research-inputs/")
 STALE_RUN_HOURS = 12          # a start with no stop older than this is shown as "no finish recorded"
 SUMMARY_CHARS = 600
 

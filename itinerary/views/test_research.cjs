@@ -57,6 +57,67 @@ test('cards expose recorded claim, unverified, reasoning, selection, source host
   assert.equal(r.inferredNote, '', 'ordinary recorded items need no interpretation notice');
   assert.ok(!all(r.svg).some(n => n.tagName === 'a' || n.attributes.href), 'source click does not navigate');
 });
+
+test('Caramel checks add a distinct finding footer while preserving recorded status and card colour', () => {
+  const v = fixture();
+  v.elements[3].assessment = {status: 'pass', label: 'must not imply an option passed', claim_id: 'claim-a', independent: false};
+  v.elements[4].assessment = {status: 'review', failing_items: ['missing source']};
+  v.elements[5].assessment = {status: 'stale'};
+  v.elements[1].assessment = {status: 'pass'};
+  const r = render(v), t = text(r).join(' ');
+  for (const value of ['Recorded claim', 'Unverified', 'Reasoning', 'Caramel checks pass', 'Caramel review needed', 'Caramel check stale']) assert.ok(t.includes(value), value);
+  assert.equal(all(group(r, 'a')).filter(n => n.attributes['data-research-assessment']).length, 0, 'option has no assessment badge');
+  const passed = group(r, 'fa').children.find(n => n.tagName === 'rect');
+  assert.equal(passed.attributes.fill, '#fff'); assert.equal(passed.attributes.stroke, '#22252a', 'pass does not turn card green');
+  assert.ok(!t.includes('must not imply an option passed'), 'projected status determines a consistent badge');
+  geometry(r, v);
+});
+
+test('assessment evidence includes bound claim, failures, review relationship, task and scope without local provider paths', () => {
+  const v = fixture(); v.elements[3].assessment = {
+    status: 'review', claim_id: 'claim-a', claim_text: 'Multiple ingredients are supported at /recipes',
+    failing_items: [{id: 'check-source', label: 'Source trace', reason: 'Source does not support the full claim'}],
+    review_notes: ['Confirm the saved source'], checked_by: 'researcher-a', independent: false,
+    applicability: 'excluded', scope_exclusion: 'Paid tiers are outside this task', task: 'Compare ingredient searches',
+    scope: 'Free plans', assumptions: ['Public endpoints only'], checked_at: '2026-10-10T10:20:30Z',
+    diagnostics: ['Log at C:\\Users\\Admin\\provider\\run.json', 'Runner in /home/provider/run.json']
+  };
+  let inspected; const r = render(v, {onInspect(item, evidence) { inspected = evidence; }});
+  group(r, 'fa').listeners.focus();
+  for (const value of ['specs/architecture/landscape/example.md:1', 'Claim ID: claim-a', 'Claim: Multiple ingredients', 'Check failures:', 'Source does not support', 'Review notes:', 'Reviewer: researcher-a', 'self-review', 'Applicability: excluded', 'Paid tiers', 'Task: Compare', 'Scope: Free plans', 'Assumptions: Public endpoints', 'Checked at: 2026-10-10', 'Diagnostics:']) assert.ok(inspected.includes(value), value);
+  assert.ok(!inspected.includes('C:\\Users')); assert.ok(!inspected.includes('/home/provider'));
+  assert.ok(inspected.includes('[local path omitted]'));
+  assert.ok(inspected.includes('at /recipes'), 'API routes in claim text remain readable');
+  assert.equal(ItineraryResearch.assessmentText(v.elements[3]), inspected.split('\n\n').at(-1), 'sticky evidence uses the same assessment details');
+});
+
+test('stale and unavailable evidence remain inspectable and independence never implies scope applicability', () => {
+  const v = fixture();
+  v.elements[3].assessment = {status: 'stale', checked_by: 'reviewer-b', independent: true, applicability: 'unassessed', diagnostics: ['Claim or source changed since this check']};
+  v.elements[4].assessment = {status: 'unavailable', diagnostics: ['No saved check is bound to this claim']};
+  const r = render(v), t = text(r).join(' ');
+  assert.ok(t.includes('Caramel check stale')); assert.ok(t.includes('Caramel checks unavailable'));
+  const evidence = ItineraryResearch.assessmentText(v.elements[3]);
+  assert.match(evidence, /independent review/); assert.match(evidence, /Applicability: not assessed/); assert.match(evidence, /source changed/);
+  assert.equal(ItineraryResearch.assessmentText(v.elements[1]), '', 'default unset has no assessment details');
+  assert.equal(ItineraryResearch.assessmentText({...v.elements[4], kind: 'option'}), '', 'only finding cards expose check details');
+});
+
+test('support passages and recorded entailment stay in details, with scope exclusion and freshness separate', () => {
+  const v = fixture(); v.elements[3].assessment = {status: 'pass', independent: true, checked_by: 'reviewer-b',
+    applicability: 'excluded', scope_exclusion: 'Applies only to the paid plan', claim_id: 'claim-a', claim_text: 'Search accepts several ingredients',
+    evidence: [{source_id: 'api-docs', locator: '#ingredients', passage: 'The endpoint accepts a comma-separated ingredient list.',
+      entailment: {verdict: 'entailed', method: 'nli', model: 'recorded-model', checked_at: '2026-10-10T10:20:30Z'}}]};
+  let details; const r = render(v, {onInspect(item, evidence) { details = evidence; }});
+  group(r, 'fa').listeners.focus();
+  const cards = text(r).join(' ');
+  assert.match(cards, /Outside selected scope/); assert.doesNotMatch(cards, /comma-separated|entailed|recorded-model/);
+  for (const value of ['Source ID: api-docs', 'Locator: #ingredients', 'Support passage: The endpoint accepts a comma-separated ingredient list.', 'Recorded entailment: verdict: entailed', 'method: nli', 'model: recorded-model', 'checked at: 2026-10-10', 'independent review', 'Applicability: excluded', 'Applies only to the paid plan']) assert.ok(details.includes(value), value);
+  for (const [status, label] of [['stale', 'Caramel check stale'], ['unavailable', 'Caramel checks unavailable']]) {
+    v.elements[3].assessment.status = status;
+    const next = text(render(v)).join(' '); assert.ok(next.includes(label)); assert.ok(!next.includes('Outside selected scope'), 'freshness takes precedence over exclusion on cards');
+  }
+});
 test('all cards and relations inspect evidence through click, focus and keyboard, including resolved fact IDs', () => {
   const v = fixture(); v.elements[0].evidence = ['fact-q'];
   const calls = [], r = render(v, {facts: [{id: 'fact-q', path: 'specs/question.md', line: 7, snippet: 'question'}], onInspect(item, evidence) { calls.push({item, evidence}); }});

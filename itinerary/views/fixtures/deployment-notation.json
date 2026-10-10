@@ -1,0 +1,42 @@
+{
+  "problem": "Synthetic notation check only; these nodes are not a real deployment.",
+  "hypotheses": ["The sample diagrams exercise deployment symbols only."],
+  "brief_basket": ["file:src/example.py"],
+  "likely_missing": [],
+  "views": [
+    {
+      "view_id": "c4-deployment-fixture",
+      "question": "How might the sample service be deployed?",
+      "notation": "c4.deployment",
+      "why_this_notation": "Synthetic C4 deployment fixture for renderer and shared-viewer checks. It does not describe the Pantry demo or a real system.",
+      "elements": [
+        {"id":"service","kind":"container_instance","parent":"runtime","label":"sample service instance with a deliberately long descriptive label","technology":"Python runtime inside a container","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"image","kind":"artifact","parent":"runtime","label":"sample-service-image-with-a-deliberately-long-artifact-name.tar","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"runtime","kind":"deployment_node","parent":"region","label":"Container runtime","technology":"Kubernetes cluster","environment":"Synthetic production-like environment","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"region","kind":"deployment_node","label":"Sample region","technology":"Cloud provider","environment":"Synthetic environment","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"database","kind":"deployment_node","label":"Database node","technology":"Managed SQL","environment":"Synthetic environment","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]}
+      ],
+      "edges": [
+        {"id":"serves","kind":"relationship","from":"service","to":"database","description":"talks to the sample database","technology":"TLS","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]}
+      ],
+      "uncertainties": [{"what":"All deployment contents","why":"These are invented notation examples, not observed infrastructure."}]
+    },
+    {
+      "view_id": "uml-deployment-fixture",
+      "question": "Which UML deployment symbols are drawn?",
+      "notation": "uml.deployment",
+      "why_this_notation": "Synthetic UML deployment fixture. Generic deployment nodes use the UML Node cube glyph; no device or execution-environment stereotype is inferred.",
+      "elements": [
+        {"id":"artifact","kind":"artifact","parent":"host","label":"sample artifact with a very long title to check full wrapping rather than truncation","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"instance","kind":"container_instance","parent":"host","label":"long sample instance label that wraps across multiple lines","technology":"a deliberately verbose runtime technology label for geometry checks","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"host","kind":"deployment_node","parent":"site","label":"Generic node","technology":"Linux","environment":"Synthetic environment","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"site","kind":"deployment_node","label":"Synthetic site","technology":"Cloud","environment":"Synthetic environment","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]}
+      ],
+      "edges": [
+        {"id":"host-path","kind":"communication_path","from":"instance","to":"site","label":"TLS path","protocol":"TLS","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]},
+        {"id":"self-path","kind":"communication_path","from":"host","to":"host","label":"self communication loop","evidence":[{"path":"src/example.py","line":1,"snippet":"synthetic deployment fixture"}]}
+      ],
+      "uncertainties": [{"what":"All deployment contents","why":"These are invented notation examples, not observed infrastructure."}]
+    }
+  ]
+}

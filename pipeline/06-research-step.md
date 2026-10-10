@@ -118,6 +118,10 @@ The Step-Researcher does NOT edit either file. They are read-and-reference only 
 
 After `knowledge.md` and `step-spec.md` are complete, use `itinerary/prompts/research-view-composer.md` when one research question benefits from a view. Save it under `specs/[feature]/slices/[N]/views/research/[n-lowercase]-<topic>.json`, with the slice ID in the view ID. This is a saved-research provenance view (`research.network`, `perspective: research`), not execution evidence. The orchestrator composes it after the restricted Step-Researcher returns; do not broaden that agent's file access or write scope. Supply concrete quoted absolute tools/project paths; stamp exact citations with `itinerary/stage_views.py stamp`, run `itinerary/views/viewspec.py` on the absolute view path, and run `itinerary/stage_views.py check` on the project root and root-relative research view glob. Preserve unverified findings and absent source dates. The companion neither changes the stop condition nor delays the Coder on a purely visual issue; document any view errors for repair.
 
+## Optional Caramel checks (research only)
+
+Before this research pass, the orchestrator reads the saved research preference and follows `itinerary/prompts/research-assessment.md` if it is enabled for this stage. Default off. Keep the restricted researcher's scope unchanged; the orchestrator performs the separate assessment/binding step after research returns, using the existing local Caramel environment. Missing provider/binding or incomplete checks are reported as unavailable/unassessed, never as verified. The viewer projects claim-specific check results; this does not change any gate or extend Caramel into later stages.
+
 ## Stop condition
 
 Both files exist under `specs/[feature]/slices/[N]/`, step-spec has sub-tasks and eval criteria copied by ID, knowledge.md has timestamp and pinned versions at the top, every API claim has a source URL or explicit "unverified" tag, the dedup pass has been run (reuses noted or "none" recorded), and any hallucination-trap / error-registry matches for the slice's libraries have been surfaced as one-line pointers in `knowledge.md` § "Gotchas and footguns".

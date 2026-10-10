@@ -1,39 +1,40 @@
 # Itinerary × Caramel — domain-claim assessment
 
-_2026-10-09. Conditional design, not an implemented integration or authorization to modify Caramel. Updated after the owner's clarification: retain Caramel only for assessing underlying domain claims, and build it only when a concrete task needs it. Based on the local `../../caramel/project/` checkout; older overview documents describe only P1–P3, while the checked code also contains scope, packet, report and gap-loop capabilities._
+_2026-10-10. Research-only integration, authorized by the owner; Caramel itself remains unchanged. Based on the local `../../caramel/project/` checkout; older overview documents describe only P1–P3, while the checked code also contains scope, packet, report and gap-loop capabilities._
 
-## 1. Recommendation and the reason for it
+## 1. Current scope: optional checks during research only
 
-**Keep Caramel for assessing the underlying domain claims on which the software relies. Build an integration only when a real task demonstrates that need.** This replaces the earlier broad recommendation for a general knowledge/warrant layer. Ordinary file references, imports, requirement-to-test links, decisions, context selection and progress belong to Itinerary's own model. Architectural compatibility alone does not justify another subsystem. The full software-understanding and intent-steering ambition and manual selection remain intact.
+_2026-10-10 owner decision: Caramel is optional during Jacquard research; its results should be visualized on relevant research statements. Do not extend it through the rest of the pipeline. The owner subsequently authorized the small integration for testing._
 
-The useful distinction is between “the code follows this requirement” and “the requirement rests on a sound, applicable domain claim.” A calculation can faithfully implement a formula whose assumptions do not hold for the intended inputs; a driver can follow an erratum for a different hardware revision. Itinerary reveals the recorded dependency. Caramel can help assess the claim's grounds, conditions and unresolved assumptions. Neither a citation nor a deterministic gate proves semantic truth by itself.
+**Keep Caramel for the soundness and applicability of underlying domain claims, only within research.** A person can choose whether a research pass uses Caramel. Architecture technology research and Stage 06 per-slice research are the entry points. Default off; no mandatory assessment of every research file, and no provider/checker started by browser polling.
 
-There is no reason to add Caramel to the Pantry Pal demo merely because it contains a knowledge file. A person's preference is intent, not a domain assertion requiring verification. Integration starts from a concrete claim and task conditions that ordinary references cannot adequately assess.
+The existing research viewer shows recorded questions, options, findings, sources and decisions. Its `recorded`, `unverified` and `reasoning` labels describe the research document; these labels remain separate from Caramel results. The research opt-in, explicit local exporter and checked claim-specific overlay are implemented. The bundled Pantry Pal research has no bound Caramel claims; switching it on honestly shows no results yet.
 
-The two projects have complementary responsibilities:
+The useful distinction is between “this document cites a source” and “this particular assertion has been assessed against that evidence, under these conditions.” Caramel can record support judgments, eligibility failures, reviewer provenance and remaining assumptions. A formula can be implemented faithfully while its assumptions fail for the intended inputs. A source link or deterministic checklist alone cannot settle that question.
 
-- **Itinerary:** what is happening, what the software does, what depends on what, what the person intends, and what changed.
-- **Caramel:** which domain claims the work relies on, where their support comes from, what checks currently license their use, where they apply, and which assumptions or knowledge gaps remain.
-- **Jacquard / the normal agent session:** carries an authorized request into work, runs gates and reviews, and produces an outcome.
+**Outside scope:** automatic Caramel enrichment of Brief, coding context, Change impact, software behavior views, implementation gates, reviews, handoff or outcomes. Normal context selection can still carry a research document like any other file; that does not create a separate Caramel workflow downstream. The broader integration previously considered here is superseded by this research-only decision.
 
-The combined interaction can answer: **“I want to change this behaviour. What rules and decisions govern it, why should I rely on them here, what becomes affected, and what was actually checked afterward?”** This makes the knowledge layer useful across the existing layers A–C, rather than a detached future knowledge browser.
+A person's preference or accepted intent is not an empirical assertion to certify. Bind only statements that actually need domain/evidence assessment. There is no reason to invent Caramel claims for the Pantry Pal demo merely to fill the UI.
 
-The sections below preserve the source investigation and a conditional design for that specific domain role. They are not a build queue. The checked Caramel routing path and eligibility gate disagree on real demo data (§3); importing stored `verified` labels would make Itinerary's trust problem worse.
+## 2. Small visual integration
 
-## 2. What the combination can do
+The control lives under **Scope and open questions** on a saved stage research network: **Use Caramel checks for this research**. Turning it on saves a stage-scoped preference for the next research pass. The orchestrator reads it through `prompts/research-assessment.md`, then performs the separate assessment/binding step in the normal agent session with the selected claims and task conditions. It does not authorize a new autonomous research service or a browser-launched model run. Turning it off leaves ordinary research and its views usable.
 
-Every row applies only when a selected software element depends on an explicitly bound domain claim. It is not a proposal to put all project evidence, decisions or dependencies into Caramel. **Simple surface, depth on demand:** expose the domain basis from the relevant element's details/lens; no permanent Caramel panel or global trust colour. With no domain binding, the normal interface stays as it is.
+Show a small assessment badge only on an explicitly bound finding/statement card. Keep research provenance and Caramel assessment separate; never replace `unverified` merely because a source was cited or a stored status says `verified`. No whole-option, whole-decision or whole-stage “verified” colour.
 
-| Itinerary capability | Caramel contribution | Necessary qualification |
-|---|---|---|
-| Document lens | A requirement or symbol can lead to a claim, its supporting passage, derivations, applicability decision and verification record. | A recorded link establishes provenance; it does not prove the implementation honours the claim. |
-| Brief | Attach the selected task's eligible claims, applicable procedures, constraints, explicit assumptions and gaps as a reproducible packet. | Seed selection and applicability still require judgment; a routed closure is not a complete domain model. |
-| Likely missing | Separate nearby context from declared missing knowledge, incomplete coverage and required supporting evidence. | Caramel cannot infer every absent requirement from arbitrary code. Unassessed coverage stays unassessed. |
-| Change intent / impact preview | Follow support changes into dependent findings and declared code/test links; compare predicted impact with the resulting diff and checks. | Show declared and discovered impact separately. Missing links are a coverage limitation, not evidence of no impact. |
-| Problem-scoped software views | Annotate a relevant calculation, transition or interaction with the constraint it implements and the evidence for that constraint. | Runtime sequence and state-machine edges still need code facts/traces; Caramel does not extract those for Itinerary. |
-| Handoff / outcome | Show which claims were used, withheld or flagged, why a gate passed/failed, and what the review tested. | A cite-or-flag pass establishes declared citation coverage, not semantic correctness of the whole product. |
+Opening the badge should reveal:
 
-A substantial opportunity is **change impact over evidence**, not only over files. An amended rule can invalidate a finding's support, then identify a checker, test or component whose declared basis needs review. The code can remain syntactically unchanged while its justification has become invalid. That is information a process-progress view alone cannot supply.
+- the exact assessed claim, corpus identity and finding ID, plus the exact local research statement it is bound to;
+- the evidence/passages and recorded entailment judgment; current validation/eligibility results and their failure reasons;
+- who checked it and whether that review was independent; absent review stays absent, self-check stays visible;
+- applicability conditions for the selected research task, unevaluated conditions and remaining assumptions/gaps;
+- assessment input/source versions and freshness. A changed claim, source, task or checker policy makes the result historical until rechecked.
+
+Prefer labels such as **Caramel checks pass**, **Needs review**, **Outside selected scope**, **Applicability unassessed**, and **Assessment out of date**. Passing the checks describes those checks; it is not a universal truth verdict. “Not mechanically excluded” cannot become “applicable”, especially when task dimensions or free-text conditions are unevaluated. Display the review and applicability axes separately rather than compressing everything into one green marker.
+
+The implementation is a read-only projection of results for **explicitly bound claims** into the existing research card/evidence panel. A real stored MCU claim was exercised in a disposable project, without adding unrelated hardware claims to Pantry Pal. Reuse Caramel's assessment logic in its own environment; Itinerary must not reimplement it. Use a small versioned local result artifact with claim/task/source/checker fingerprints and diagnostics. The normal Itinerary install remains independent of Caramel. Missing provider, unresolved binding, invalid result or stale inputs display unavailable/unassessed; they never supply a positive badge. A bare stored status or parsed report prose is insufficient to establish a current positive assessment.
+
+Regression cases cover: passing checks with self-review visible; failed checks despite stored `verified`; absent/unevaluated applicability; changed source; unresolved binding; provider unavailable. No larger knowledge graph, downstream routing system or repair of Caramel's unrelated subsystems is implied.
 
 ## 3. Existing capabilities and observed integration risks
 
@@ -75,151 +76,54 @@ Code inspection found further contract gaps:
 - `Scope.condition` is free text; `scope.py` does not evaluate arbitrary conditions. Missing scope dimensions exclude nothing. “Not mechanically excluded” must not be rendered as “applicability established”.
 - Apply-pass machinery, numeric grounding validators and requirement-trigger rules exist in demo-specific modules. They are useful designs and evidence of work, but they are not a generic core API. A numeric grounding pass is not proof that a derivation or implementation is semantically correct.
 
-These are prerequisites if a concrete domain task warrants integration. They do not themselves create an Itinerary task to repair Caramel. Do not weaken a gate or silently rewrite a corpus's status/confidence. Preserve discrepancies for reviewed work in Caramel's own project.
+These are historical contract observations. The claim-level export below bypasses routing and runs validation/eligibility directly; route-policy alignment is not a prerequisite for that projection. They do not themselves create an Itinerary task to repair Caramel. Do not weaken a gate or silently rewrite a corpus's status/confidence. Preserve discrepancies for reviewed work in Caramel's own project.
 
-## 4. The architecture: separate ownership, one inspectable projection
+## 4. Running the integration
 
-```mermaid
-flowchart LR
-    R[Project files and code facts] --> I[Itinerary base model]
-    K[Claims, sources and task manifests] --> C[Caramel checks and routing]
-    C --> X[Versioned local snapshot]
-    X --> I
-    I --> V[Map, lens and software views]
-    V --> B[Selected context and Brief preview]
-    B --> A[Normal agent session]
-    A --> G[Tests, reviews and knowledge gates]
-    G --> O[Outcome and support changes]
-    O --> I
+`research_checks.py` uses only the standard library during ordinary build/serve. It imports Caramel only during an explicit `export` run in Caramel's existing interpreter. It does not launch a model, independently judge entailment, fetch sources, fix Caramel or route packets downstream. Research-stage instructions invoke `prompts/research-assessment.md` only when opted in, after the restricted researcher returns.
+
+Before the first companion exists, set the preference explicitly (replace the project path):
+
+```powershell
+python itinerary/research_checks.py configure --project "C:/path/to/project" --collection stage-architecture --enabled true
 ```
 
-Three integration approaches were considered:
+Stage 06 uses `stage-research`. Once a saved network exists, the viewer checkbox saves the same preference. It is default off, applies to the stage's research passes, and does not queue an action or execute a check when changed.
 
-| Approach | Benefit | Cost / weakness | Assessment |
-|---|---|---|---|
-| Import Caramel throughout the Itinerary builder/server | Direct access to rich objects | Couples Itinerary's standard-library setup, runtime version and release cycle to proprietary provider code | Avoid as the engine boundary. |
-| Read only generated packet/report Markdown | Easy way to expose existing work | Loses typed meaning; can reuse stale output; parsing prose for trust states is fragile | Useful as a readable artifact, insufficient as the authority contract. |
-| Optional provider adapter emitting a versioned JSON snapshot | Keeps provider logic separate, preserves diagnostics and enables caching and capability negotiation | Requires an export/compile contract | **Recommended.** |
+Prepare a project-relative binding manifest. Its `view_id`/`element_id` must resolve one research finding. The full `summary` (or `label` when there is no summary) must exactly equal the Caramel finding's claim; shorter display titles can use `label` with the full claim in `summary`.
 
-The adapter runs in Caramel's own installed environment. Itinerary consumes ordinary JSON with no Caramel imports in its default engine. Use a subprocess argument array and a bounded read-only request; do not interpolate shell text or accept an executable path from a browser action. Today the CLI has Markdown/report/verdict/gap outputs, but no unified typed export endpoint. The proposed export is new work, not an existing command.
+```json
+{
+  "schema": 1,
+  "bindings": [{
+    "view_file": "specs/architecture/views/research-topic.json",
+    "view_id": "research-topic",
+    "element_id": "claim-1",
+    "claim_path": "knowledge/findings/F-domain-001.md",
+    "corpus_dir": "knowledge/findings",
+    "sources_dir": "knowledge/sources",
+    "task": {"device_family": "the selected family", "silicon_revision": "A"}
+  }]
+}
+```
 
-By default, corpora and manifests belong to the target project. A shared corpus can be configured as an explicit read root with its own identity and version; this must not broaden the local HTTP server's static file root. Private corpus content stays private to the configured project/session. This also respects Caramel's recorded open-core split: preserve the optional integration contract in Itinerary and keep Caramel implementation and corpora separately distributed.
+Paths and task dimensions here are placeholders, not a new corpus or an assertion of support. Caramel currently supports device family, silicon revision and `as_of` dimensions; arbitrary task conditions remain unassessed. A generic software requirement must not be dressed up as an assessed hardware scope.
 
-## 5. The model boundary
+Run the explicit local export with the configured Caramel interpreter:
 
-### Keep distinct kinds of knowledge distinct
+```powershell
+& "C:/path/to/caramel/.venv/Scripts/python.exe" -B "C:/path/to/tools/itinerary/research_checks.py" export --project "C:/path/to/project" --caramel-root "C:/path/to/caramel" --bindings specs/research-bindings.json --output specs/.pipeline-state/itinerary-research-assessments.json
+```
 
-There are four connected but different structures:
+The **full manifest replaces** the saved results artifact; include every claim whose result should remain displayed. Export runs validation, verified-eligibility, dependency/dirty checks and scope exclusion against the exact claim. It retains support passages, recorded entailment verdicts, review provenance and diagnostics. Passing describes those checks only; stored entailment is not an independently re-established judgment.
 
-1. Process flow: steps, runs, gates and pieces.
-2. Software structure/behaviour: files, symbols, calls, routes, entities and tests.
-3. Support: claims, sources/passages, derivations, contradictions and supersession.
-4. Task applicability: which claims apply to a specific task and why; assessed coverage and residual assumptions.
+The loader checks exact statement identity plus hashes of binding, saved view, claim/corpus/source Markdown, checker policy files, corpus/source directory inventories and the adapter itself. External input snapshots and the explicitly configured originals must both match. Changed, malformed, duplicate, unavailable or unbound inputs never receive a positive badge. Changing any part of a bound view conservatively requires export again. Provider paths and snapshots stay local, are ignored by Git and cannot be fetched from the page server. Results are local records, not cryptographically attested proof against an operator manually editing them.
 
-Join them through explicit links. Do not reinterpret a process arrow as a dependency, a textual mention as an implementation link, or a citation as proof of behaviour.
+The inspected Caramel checks read the passage material stored in `S-*.md`. They do not freshly retrieve linked PDFs/web pages or watch a remote source URL for changes. Missing provider/binding leaves ordinary research usable. No checks run on browser refresh.
 
-**Lifecycle and warrant are independent axes.** A completed implementation may rely on a disputed claim. A verified claim may be inapplicable to the selected task. Imported findings should normally have lifecycle `state: null`; their declared status, computed eligibility, invalidated support, verification provenance and task applicability belong in separate metadata/assessment objects. Keep the existing lifecycle vocabulary and visual language.
+Verification used actual `F-same70-001` from Caramel's existing MCU demo: current eligibility failed despite stored `verified`; revision B was excluded from its declared revision-A scope. A disposable stage-view project displayed the claim, exclusion, failures and support passage. This verifies the adapter behavior, not the hardware claim's truth or a new independent review.
 
-### Stable identities and evidence
-
-- Namespace every provider identity from the first import, e.g. `finding:caramel/<corpus-id>/F-001`. Do not add a namespace only after a collision: that would break saved selections when a second corpus appears.
-- Give corpus identity an explicit stable key. Repository location, source URL, filename and local short ID are attributes, not interchangeable identities.
-- Preserve source editions and passage locators. Two sources with the same URL can have different text, versions and validity.
-- Preserve relation meaning/direction: `supported_by` (finding → passage), `derived_from` (finding → finding), `implemented_by` (finding → symbol), `supersedes_source` (finding → passage), and `contradicts` with its recorded disposition. Generic “draws on” wording is inadequate for these relations.
-- Every projected declaration cites its actual metadata path, field/line and snippet. A support edge additionally carries its passage locator and hash; an applicability edge cites its manifest binding and reason.
-- Imported contradictions are recorded assessments, not contradictions independently discovered by Itinerary. Derived dirty/eligibility assessments cite the input records, check IDs and provider version that produced them.
-- Do not create an evidenced code edge when the declared symbol cannot be resolved. Preserve it as a missing target with a diagnostic.
-
-The current model needs a versioned extension for typed provider metadata and assessments. Unknown kinds already have a generic fallback, but new metadata, relation semantics and references require validation. Keep inferred view-composer interpretations outside the deterministic base model; a person/agent's hypothesis is not promoted by rendering it.
-
-### Proposed provider response
-
-Use a typed response with these groups, rather than parsing terminal prose:
-
-- `schema_version`, provider version/code fingerprint and capability list.
-- Stable corpus/task identities, selection-to-manifest mapping and task scope.
-- A content fingerprint of findings, source passages, manifest/bindings, relevant code/declared symbols and policy configuration.
-- Typed elements/relations with original evidence locations.
-- Per-finding declared status, validation errors/warnings, eligibility checklist, dirty reasons and verification provenance.
-- Routing classifications: included, flagged/withheld, adjacent, scope-excluded and unresolved, each with reasons.
-- Coverage declaration, who/what adjudicated it, coverage note and explicit gap records. Preserve `unassessed`; “complete” describes the declared assessment for this task, not universal completeness.
-- Structured delivery blocks with required dependencies, qualifications and evidence references; packet/report representations and their hashes.
-- Explicit gate/results references tied to the relevant inputs. A gate result for another code revision is historical, not current.
-
-A failing provider/schema/validation pass produces an unavailable or needs-review assessment. A previous snapshot can remain inspectable as history, but its positive assessments must not silently remain current.
-
-## 6. Brief composition and delivery
-
-The person keeps selecting elements and choosing Ask, Brief, Comment or Change. The adapter enriches that workflow when a selection has explicit knowledge bindings.
-
-1. Resolve selected elements to a **task-local manifest**, preserving feature/piece identity. A stage alone does not uniquely identify the task.
-2. Obtain seeds from explicit bindings and selected findings. Additional candidates may be proposed and explained; the system does not silently label all neighbouring claims applicable.
-3. Validate, assess applicability and route under the same scope. Report absent dimensions and unresolved bindings.
-4. Present separate groups: selected context, eligible applicable knowledge, necessary support, warnings/assumptions, declared gaps and optional related candidates. Show why required support accompanies a selected claim.
-5. Compose a packet that keeps each claim with its conditions, validity, caveats and evidence. A first-40-lines file excerpt is insufficient for a structured finding.
-6. Freeze the final submission and its input/content hashes. Validate again at use time; changed inputs invalidate the earlier assessment rather than silently rewriting an approved submission.
-
-Transport must respect [REVIEW.md R3](REVIEW.md#r3-make-preview-and-delivery-a-reliable-contract). The measured packet is too large for the current hook budget. Fit whole packets before final preview, defer them intact across turns, or deliver a frozen project-confined artifact plus its hash and a required read acknowledgement. If artifact delivery is used, distinguish the exact inline handoff from the file the agent must read. Never claim that rendering a path ensures the file was read.
-
-Essential qualifications and gap warnings are not optional trimming material. If the transport cannot carry a complete claim block, visibly defer that block or mark knowledge context unavailable. Keep the person's request intact. Preserve action ID, submitted payload and receipt state, so a model response or retry can be reconciled with a particular Brief.
-
-## 7. Change, investigation and the gap loop
-
-### Change impact
-
-For a selected rule or source change, show two distinct outputs:
-
-- **Known support impact:** dependent findings from recorded justification edges; declared symbols/tests whose support needs rechecking.
-- **Possible implementation impact:** code-extracted links and labelled investigation hypotheses, with explicit coverage limits.
-
-A source hash change or retraction invalidates support. An arbitrary file's later timestamp creates a review suggestion. They deserve different labels. Do not propagate invalidity indiscriminately over `reads`, `contains`, `flow` or every mention.
-
-After the normal agent session applies the authorized delta, show the actual changed files/symbols, regenerated support assessments, test/review outcomes and unresolved assumptions. Keep the earlier basis as history. A passing citation check is reported in its own terms; semantic conformity needs appropriate tests, review or domain-specific validators.
-
-### Decisions and empirical claims
-
-A person choosing “keep discarded-item history for 90 days” is expressing intent. Record it as an accepted decision with provenance; do not require it to masquerade as an empirically verified claim. A statement about a framework limitation or an external rule needs supporting evidence and applicability assessment. An expert attestation records who asserted what; it is not independent proof merely because the answer was captured.
-
-Likewise, Comment writes feedback, not automatically a finding. A proposed knowledge extraction starts as a draft, with its source and review requirements intact. Promotion and applicability are explicit assessments; the extracting agent cannot silently certify its own interpretation.
-
-### Gap resolution
-
-Use Caramel's coverage notes and gap specifications to show what is missing. Expose the existing bounded-loop results (`fixpoint`, `stalled`, `budget_exhausted`) with their unresolved gaps. A fixpoint does not prove completeness.
-
-“Ask the person” and “research this gap” can route through the existing action primitive and normal authorized agent session. The page's polling/building only reads and checks local artifacts. It never starts an LLM, research run or paid provider call on its own. Keep the chosen scope, sources, budget and resulting drafts inspectable.
-
-The trigger-rule / apply-pass work can eventually improve requirement discovery and delivery. Import it behind declared provider capabilities after it becomes a supported contract. Do not advertise the demo's domain-specific validators as general software verification.
-
-## 8. Conditional sequence — only after a demonstrated domain need
-
-**Ask/Brief comes first; its saved UI is now completed (see [CONTINUE.md](CONTINUE.md)). Reliable handoff and task-relevant context follow, before Comment, Change and product views.** Caramel is not next merely because it was discussed. A real domain investigation may pull it forward: record the claim, task conditions and uncertainty; try the existing lens/Brief; identify what those cannot carry or assess. Build only the provider boundary required to close that demonstrated gap.
-
-If that trigger is met, the following dependency sequence applies; it does not reduce Itinerary's product goal:
-
-1. **Unify Caramel's assessment boundary.** Strict loading, unresolved-ID diagnostics, validation plus eligibility, invalidity propagation, and one task envelope shared by route and citation gate. Resolve corpus/core mismatches through Caramel's own reviewed work.
-2. **Specify and implement the provider export.** Version/capability negotiation, typed diagnostics, immutable input fingerprints, source evidence locations and deterministic JSON output. Keep the default Itinerary install independent of Caramel.
-3. **Project knowledge into the model/lens.** Stable corpus-scoped IDs, typed relations, separate warrant/lifecycle/applicability axes, source passage inspection and useful reasons.
-4. **Connect selection and Brief.** Task-local binding, explicit recommended context, complete claim blocks, transport planning, exact final previews and receipt history.
-5. **Connect Change and outcomes.** Support impact before changes, actual implementation/support results afterward, and knowledge-aware gates alongside tests/reviews.
-6. **Connect software views and gap resolution.** Cite applicable rules at relevant code facts, trace an investigation through the shared model, and incorporate supported requirement-discovery/apply-pass capabilities.
-
-These steps line up with Caramel's recorded Jacquard splice direction (research → findings; coder context → warranted delivery; gates/review → cited outcomes). Itinerary can supply the common inspection and steering surface without duplicating the provider's rules.
-
-## 9. Acceptance cases for the integration
-
-- A stored `verified` finding with a failing current gate is withheld and its precise failure remains inspectable; invalid support propagates to derived findings.
-- A claim true for device revision A is excluded from a revision-B packet **and** from revision-B citation coverage. Generic unevaluated conditions remain visible.
-- Duplicate IDs in one corpus are errors; the same local ID in two named corpora remains distinct. Missing seeds/parents/symbols produce diagnostics.
-- An incomplete or unassessed manifest cannot appear as complete because the loop stopped or the selected graph has no neighbours.
-- A selected active piece retrieves its explicit applicable knowledge rather than another piece's equally connected material. The person retains control of optional additions.
-- Hash changes between preview and use invalidate the assessment. A final delivered body matches its preview/hash, with no clipped claim qualifications.
-- A completed step can simultaneously show invalidated support. Lifecycle appearance never supplies a trust verdict.
-- A changed source leads to supported impact links with coverage limits; an unlinked component is not asserted unaffected.
-- A citation-only gate pass is not displayed as a semantic implementation pass. Gate scope and code/input fingerprint are visible.
-- A missing or unavailable Caramel provider leaves ordinary Itinerary navigation/actions usable while clearly marking knowledge assessment unavailable.
-- Every research/answer/change remains attached to an explicit action in the normal session; polling causes no autonomous agent or network activity.
-
-## 10. Evidence and boundaries of this assessment
+## 5. Evidence and boundaries of the prior investigation
 
 Local sources inspected:
 
@@ -231,6 +135,8 @@ Local sources inspected:
 - Demo-specific `scicode_flagship/infra/build_apply.py`, `validate_grounding.py`, and `loop_adapters.py`, plus the location of requirement-trigger/apply-pass modules.
 - Itinerary `MODEL.md`, `actions.py`, `serve.py`, `actions-ui.js`, and `prompts/view-composer.md`.
 
-The probes were read-only local calls to corpus loading, propagation, eligibility, routing and rendering. They did not alter Caramel, run research, call a subject model, execute counted benchmarks or validate every demo/worktree. Counts are a snapshot of the checked checkout on the stated date. No integration code has been shipped by this assessment.
+The probes were read-only local calls to corpus loading, propagation, eligibility, routing and rendering. They did not alter Caramel, run research, call a subject model, execute counted benchmarks or validate every demo/worktree. Counts are a snapshot of the checked checkout on the stated date. These historical probes preceded the research-only adapter described above.
 
-**The decisive boundary:** Caramel can make the grounds and limitations of a claim inspectable. Itinerary can connect them to the person's intent and the software's observed structure. The remaining judgment—whether the grounds are semantically sound, sufficient and applicable—must stay visible rather than being hidden behind a green node.
+**The decisive boundary:** Caramel can make the grounds and limitations of a research claim inspectable. Itinerary visualizes that assessment at the relevant research statement. Whether those grounds are sufficient and applicable remains visible; the rest of the pipeline keeps its existing workflow.
+
+Current competitor review: [CARAMEL-COMPETITORS.md](CARAMEL-COMPETITORS.md). This comparison proposes trials; it does not establish a better replacement or change the provider.

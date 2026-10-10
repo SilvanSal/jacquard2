@@ -30,6 +30,9 @@
   let picked = null;          // the inspected diagram item
   let returnFocus = null;
   let sheetResize = null;
+  let renderedViewId = null;
+  const scopeOpen = {};
+  const researchCheckRequests = new Map();
   const el = {};
 
   // ───────── data ─────────
@@ -217,6 +220,28 @@
     renderRow();
     renderSheet({ focus: true });
   }
+  function closeDiagram() {
+    if (!viewId) return;
+    showView(null);
+    const map = el.row.querySelector('[data-pv=""]');
+    if (map) map.focus({preventScroll: true});
+  }
+  function onDiagramKey(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented || !viewId || el.sheet.hidden || menuOpen) return;
+    if (document.querySelector('dialog[open], #reader-body') || event.target.closest('textarea, input:not([type="checkbox"]), select, [contenteditable="true"]')) return;
+    const evidence = el.sheet.querySelector('.pv-ev');
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (evidence && !evidence.hidden) {
+      const selected = picked && [...el.sheet.querySelectorAll('[data-view-item]')].find(group => group.getAttribute('data-view-item') === picked.id);
+      picked = null; markPicked(null);
+      if (selected) selected.focus({preventScroll: true});
+      else focusTitle();
+      evidence.hidden = true;
+      return;
+    }
+    closeDiagram();
+  }
   async function setStatus(op) {
     const p = current();
     if (!p) return;
@@ -296,15 +321,20 @@
       return;
     }
     if (app) app.setAttribute('data-pview', '');
-    const key = JSON.stringify([v.id, v.spec || v.errors, p.facts && Object.keys(p.facts).length]);
+    const key = JSON.stringify([v.id, v.spec || v.errors, p.facts && Object.keys(p.facts).length, p.research_checks]);
     el.sheet.hidden = false;
     if (key === sheetKey && !opts.force) return;
+    const previousScope = el.sheet.querySelector('.pv-scope');
+    if (previousScope && renderedViewId) scopeOpen[renderedViewId] = previousScope.open;
+    const previousPicked = renderedViewId === v.id && picked ? picked.id : null;
+    const checksHadFocus = renderedViewId === v.id && document.activeElement && document.activeElement.matches('[data-pv-research-checks]');
+    renderedViewId = v.id;
     if (sheetResize) sheetResize.disconnect();
     sheetKey = key;
     picked = null;
     const perspective = v.spec && v.spec.perspective;
     const perspectiveLabel = perspective === 'planned' ? 'Planned design' : perspective === 'implemented' ? 'Implementation view' : perspective === 'research' ? 'Recorded research' : '';
-    const head = `<header class="pv-head"><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question || v.title || v.view_id || 'View')}</h2>
+    const head = `<header class="pv-head"><button type="button" class="pv-close" data-pv-close aria-label="Close diagram">← Back to map</button><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question || v.title || v.view_id || 'View')}</h2>
         <p class="pv-why">${perspectiveLabel ? `<span class="pv-chip pv-perspective">${perspectiveLabel}</span>` : ''}${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${v.spec && v.spec.why_this_notation ? esc(v.spec.why_this_notation) : ''}</p></div>
         ${v.valid ? `<div class="pv-zoom" role="group" aria-label="Zoom"><button type="button" class="pv-z" data-pz="-" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="pv-z pv-zfit" data-pz="fit" title="Fit the view to the sheet">Fit</button><button type="button" class="pv-z" data-pz="+" aria-label="Zoom in" title="Zoom in">+</button></div>` : ''}</header>`;
     if (!v.valid) {
@@ -351,11 +381,15 @@
       }
     } catch (err) {
       draw.innerHTML = `<div class="pv-cant"><p><strong>This view is valid but cannot be drawn here yet.</strong></p><p>${esc(err && err.message ? err.message : String(err))}</p>
-        <p class="pv-err-sub">The renderer draws sequence, state machine, BPMN, C4 container/component, ER, class, activity and lineage views. The elements are listed below.</p>
+        <p class="pv-err-sub">The renderer draws sequence, state machine, BPMN, C4 container/component, deployment, ER, class, activity, lineage and research views. The elements are listed below.</p>
         <ul class="pv-list">${(v.spec.elements || []).map((x) => `<li><button type="button" class="pv-link" data-pv-item="${esc(x.id)}">${esc(x.label || x.id)}</button> <span class="pv-err-sub">${esc(x.kind)}</span></li>`).join('')}</ul></div>`;
       el.sheet.querySelector('.pv-zoom') && (el.sheet.querySelector('.pv-zoom').hidden = true);
     }
     renderScope(p, v, result);
+    const scope = el.sheet.querySelector('.pv-scope');
+    if (scope) scope.open = !!scopeOpen[v.id];
+    if (previousPicked) { const item = [...(v.spec.elements || []), ...(v.spec.edges || [])].find(item => item.id === previousPicked); if (item) pick(item); }
+    if (checksHadFocus) { const checkbox = el.sheet.querySelector('[data-pv-research-checks]'); if (checkbox) checkbox.focus({preventScroll: true}); }
     if (opts.focus) focusTitle();
   }
   function focusTitle() { const h = el.sheet.querySelector('.pv-q'); if (h) h.focus({ preventScroll: true }); }
@@ -376,6 +410,14 @@
       ['Worth checking next', (comp && comp.likely_missing) || []],
     ];
     let h = '';
+    if (isResearchChecksView(p, v) && p.research_checks && p.research_checks.available === true) {
+      const request = researchCheckRequests.get(researchChecksKey(p));
+      const enabled = request && request.pending ? request.enabled : p.research_checks.enabled === true;
+      const assessments = (spec.elements || []).filter(item => item.kind === 'finding' && item.assessment && item.assessment.claim_id);
+      h += `<div class="pv-research-checks"><label><input type="checkbox" data-pv-research-checks aria-describedby="pv-research-checks-help pv-research-checks-status"${enabled ? ' checked' : ''}${request && request.pending ? ' disabled' : ''}> Use Caramel checks for this research</label>
+        <p id="pv-research-checks-help" class="pv-err-sub">Off by default. Applies to the next research pass. This page shows saved checks; it does not launch models.</p>
+        <p id="pv-research-checks-status" class="pv-err-sub" role="status" aria-live="polite">${esc(request && request.message || '')}</p>${enabled && !assessments.length ? '<p class="pv-err-sub">No bound results yet.</p>' : ''}</div>`;
+    }
     if (comp && Array.isArray(comp.hypotheses) && comp.hypotheses.length) h += `<strong>Hypotheses</strong><ul>${comp.hypotheses.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     for (const [title, rows] of groups) {
       if (!rows.length) continue;
@@ -398,6 +440,38 @@
     if (isStageDesign(p) && Array.isArray(p.errors) && p.errors.length) h += `<strong>Collection issues</strong><ul>${p.errors.map((x) => `<li>${esc(typeof x === 'string' ? x : JSON.stringify(x))}</li>`).join('')}</ul>`;
     h += `<p class="pv-err-sub">Spec: ${esc(v.file)}${p.facts_file ? ` · facts: ${esc(p.facts_file)}` : ''}${result && result.diagnostics && result.diagnostics.length ? ` · layout check: ${esc(result.diagnostics.join('; '))}` : ''}</p>`;
     box.innerHTML = h;
+  }
+  function isResearchChecksView(p, v) { return isStageDesign(p) && v && v.notation === 'research.network' && v.spec && v.spec.perspective === 'research'; }
+  function researchChecksKey(p) { return JSON.stringify([api.stateParam(), p.id]); }
+  async function onResearchChecksChange(event) {
+    const checkbox = event.target.closest('[data-pv-research-checks]');
+    if (!checkbox) return;
+    const p = current(), v = p && views(p).find(candidate => candidate.id === viewId);
+    if (!isResearchChecksView(p, v) || !p.research_checks || p.research_checks.available !== true) return;
+    const key = researchChecksKey(p), enabled = checkbox.checked;
+    const request = {pending: true, enabled, message: 'Saving the research check preference…'};
+    researchCheckRequests.set(key, request);
+    checkbox.disabled = true;
+    el.sheet.querySelector('#pv-research-checks-status').textContent = request.message;
+    const {status, j} = await postTo('/__research_checks', {collection: p.id, enabled});
+    request.pending = false;
+    if (status === 200 && j.ok) {
+      request.enabled = j.enabled === true;
+      p.research_checks = Object.assign({}, p.research_checks, {enabled: request.enabled});
+      request.message = 'Saved. Applies to the next research pass.';
+    } else {
+      delete request.enabled;
+      request.message = 'Could not save the preference: ' + (j.error || 'HTTP ' + status);
+    }
+    if (current() && researchChecksKey(current()) === key && viewId === v.id) {
+      const currentCheckbox = el.sheet.querySelector('[data-pv-research-checks]');
+      if (currentCheckbox) {
+        currentCheckbox.disabled = false;
+        currentCheckbox.checked = typeof request.enabled === 'boolean' ? request.enabled : current().research_checks.enabled === true;
+        el.sheet.querySelector('#pv-research-checks-status').textContent = request.message;
+      }
+    }
+    if (status === 200 && j.ok && api.reloadState) await api.reloadState();
   }
 
   // evidence of one diagram item: path:line + snippet (the renderer formats it); a model_ref opens its cell / lens
@@ -422,8 +496,10 @@
     const box = el.sheet.querySelector('.pv-ev');
     if (!box || !item) return;
     const ev = evidenceOf(item);
+    const assessment = window.ItineraryResearch && window.ItineraryResearch.assessmentText(item);
     const body = text || ev.map((x) => (x.unresolved ? `Unresolved fact reference: ${x.unresolved}` : `${x.path}:${x.line}${x.snippet ? '\n' + x.snippet : ''}`)).join('\n\n')
-      + (item.inferred ? `\n\nInterpretation (${item.confidence}): ${item.reason}` : item.reason ? `\n\nComparison note: ${item.reason}` : '');
+      + (item.inferred ? `\n\nInterpretation (${item.confidence}): ${item.reason}` : item.reason ? `\n\nComparison note: ${item.reason}` : '')
+      + (assessment ? '\n\n' + assessment : '');
     box.hidden = false;
     box.querySelector('.pv-ev-n').textContent = item.label || item.id;
     box.querySelector('.pv-ev-b').textContent = body || 'No evidence recorded.';
@@ -436,6 +512,7 @@
     box.classList.toggle('is-sticky', !!sticky);
   }
   function onSheetClick(e) {
+    if (e.target.closest('[data-pv-close]')) { closeDiagram(); return; }
     const z = e.target.closest('[data-pz]');
     if (z) { const v = viewId; const cur = currentZoom(); const s = z.dataset.pz; applyZoom(v, s === 'fit' ? null : Math.max(0.3, Math.min(3, cur * (s === '+' ? 1.25 : 0.8)))); return; }
     const open = e.target.closest('[data-pv-open]');
@@ -605,13 +682,15 @@
     el.sheet = document.getElementById('pv-sheet');
     el.row.addEventListener('click', onRowClick);
     el.sheet.addEventListener('click', onSheetClick);
+    el.sheet.addEventListener('change', onResearchChecksChange);
+    document.addEventListener('keydown', onDiagramKey, true);
     el.newDlg = dialog('pb-new', 'New problem');
     el.aboutDlg = dialog('pb-about', 'About this problem');
     el.invDlg = dialog('pb-inv', 'Investigate with Claude');
   }
 
   window.ItineraryProblems = {
-    /* api: { state(), stateParam(), config(), reloadConfig(), toast(text), graphMode(), openElement(id) → bool,
+    /* api: { state(), stateParam(), config(), reloadConfig(), reloadState(), toast(text), graphMode(), openElement(id) → bool,
               readFile(path), basket() → [ids] } */
     init(a) {
       if (api || !document.getElementById('problem-row')) return;
