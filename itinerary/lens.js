@@ -280,6 +280,44 @@
       ? '<path d="M11 15c-2 0-2 1.5-2 3s-1 2-2 2c1 0 2 .5 2 2s0 3 2 3M17 15c2 0 2 1.5 2 3s1 2 2 2c-1 0-2 .5-2 2s0 3-2 3" class="lz-doc-l"/>'
       : kind === 'code' ? '<path d="M11 15.5 7.5 19.5l3.5 4M17 15.5l3.5 4-3.5 4" class="lz-doc-l lz-doc-c"/>'
       : '<path d="M8 15h12M8 19h12M8 23h8" class="lz-doc-l"/>'}</svg>`;
+    // the supported change targets defined in the centre file (the page's own support check decides), in file order
+    function pickTargets() {
+      const A = window.ItineraryActions, st = api.state(), els = st && st.model && Array.isArray(st.model.elements) ? st.model.elements : null;
+      if (!A || !centre || !els) return [];
+      return els.filter((e) => e.defined_at && e.defined_at.path === centre && A.changeable(e.id))
+        .sort((a, b) => (a.defined_at.line || 0) - (b.defined_at.line || 0))
+        .map((e) => ({ id: e.id, key: String(e.id).split(':').slice(1).join(':'), label: String(e.label || '').replace(/\s+/g, ' ').trim() }));
+    }
+    // the element list ("Change an item…"): a small menu under its button; Esc / outside click / scrolling close it
+    let pickEl = null, pickBtn = null;
+    function closePick(focus) {
+      if (!pickEl) return;
+      pickEl.remove(); pickEl = null;
+      document.removeEventListener('pointerdown', onPickOutside, true);
+      if (pickBtn) { pickBtn.setAttribute('aria-expanded', 'false'); if (focus && pickBtn.isConnected) pickBtn.focus({ preventScroll: true }); }
+      pickBtn = null;
+    }
+    function onPickOutside(e) { if (pickEl && !pickEl.contains(e.target) && e.target !== pickBtn) closePick(false); }
+    function openPick(btn) {
+      if (pickEl) { const same = pickBtn === btn; closePick(true); if (same) return; }
+      const items = pickTargets();
+      if (!items.length) return;
+      hideTip();
+      pickBtn = btn; btn.setAttribute('aria-expanded', 'true');
+      const m = document.createElement('div');
+      m.className = 'lz-pick'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', 'Change an item');
+      m.innerHTML = items.map((x) => `<button type="button" role="menuitem" class="lz-pick-i" data-lz-pick="${esc(x.id)}" title="${esc(x.label)}"><b>${esc(x.key)}</b>${x.label ? `<span>${esc(x.label)}</span>` : ''}</button>`).join('');
+      root.appendChild(m);
+      const R = root.getBoundingClientRect(), r = btn.getBoundingClientRect();
+      const w = Math.min(380, R.width - 16);
+      m.style.width = `${w}px`;
+      m.style.left = `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - w / 2 - R.left, R.width - w - 8)))}px`;
+      const below = r.bottom - R.top + 6, h = m.offsetHeight;
+      m.style.top = `${Math.round(below + h > R.height - 6 ? Math.max(6, r.top - R.top - h - 6) : below)}px`;
+      pickEl = m;
+      document.addEventListener('pointerdown', onPickOutside, true);
+      m.firstElementChild.focus({ preventScroll: true });
+    }
     function centreHtml() {
       const fi = info(centre);
       const kind = fi.lang ? 'code' : /\.json$/i.test(centre) ? 'data' : 'doc';
@@ -292,6 +330,8 @@
       if (window.ItineraryActions) acts += window.ItineraryActions.button('file:' + centre, 'lz-act');
       // quiet "Change…" only where the file is a supported change target (the page's own support check)
       if (window.ItineraryActions && window.ItineraryActions.changeable('file:' + centre)) acts += b('change', 'Change…');
+      // a document holding several supported items (A-NN answers, REQ / US / E lines): one quiet entry that lists them
+      else if (pickTargets().length) acts += b('pick', 'Change an item…', ' aria-haspopup="menu" aria-expanded="false"');
       return `<div class="lz-centre${fi.exists ? '' : ' is-missing'}" data-col="C" data-el="${esc('file:' + centre)}">${DOC(kind, !fi.exists)}
         <h2 class="lz-title" id="lz-title-${uid}" tabindex="-1">${esc(fi.title)}</h2>
         <p class="lz-path" title="${esc(fi.abs)}">${esc(centre)}${fi.lang ? ` <span class="lz-lang">${esc(fi.lang)}</span>` : ''}</p>
@@ -319,6 +359,7 @@
     // ── render + layout ──
     function render(opts = {}) {
       cancelAnimationFrame(raf);
+      closePick(false);
       const st = api.state();
       lastState = st;
       const I0 = I();
@@ -667,6 +708,12 @@
     root.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b || !root.contains(b)) return;
+      if (b.dataset.lzPick) {
+        const id = b.dataset.lzPick, from = pickBtn;
+        closePick(false);
+        if (window.ItineraryActions) window.ItineraryActions.change(id, from);
+        return;
+      }
       if (b.dataset.lz === 'back') { hideTip(); if (api.back) api.back(); return; }
       if (b.dataset.lzCrumb) { recentre(trail[+b.dataset.lzCrumb]); return; }
       if (b.dataset.lzLayer) {
@@ -681,6 +728,7 @@
       if (b.dataset.lzAct) {
         const a = b.dataset.lzAct;
         if (a === 'read') { if (api.read) api.read(centre); return; }
+        if (a === 'pick') { openPick(b); return; }
         if (a === 'change') { if (window.ItineraryActions) window.ItineraryActions.change('file:' + centre, b); return; }
         if (api.act) api.act(a, info(centre).abs, b, centre);
         return;
@@ -722,12 +770,21 @@
       hot(k.dataset.key, k.dataset.col); tipFor = 'k' + k.dataset.key + k.dataset.col; showTip(tipForCard(k), k);
       if (!inline) { const body = root.querySelector('.lz-body'); const r = k.getBoundingClientRect(), b = body.getBoundingClientRect(); if (r.top < b.top || r.bottom > b.bottom) k.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
     });
+    root.addEventListener('scroll', () => closePick(false), true);
     root.addEventListener('focusout', (e) => { if (!(e.relatedTarget && root.contains(e.relatedTarget))) { hot(null); hideTip(); } });
     // keyboard: arrows move between neighbours (Up / Down in a column, Left / Right across), Enter centres, Esc leaves
     root.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (pickEl && e.target.closest && e.target.closest('.lz-pick')) {
+        const its = [...pickEl.querySelectorAll('.lz-pick-i')], i = its.indexOf(document.activeElement);
+        const to = e.key === 'ArrowDown' ? its[(i + 1) % its.length] : e.key === 'ArrowUp' ? its[(i - 1 + its.length) % its.length]
+          : e.key === 'Home' ? its[0] : e.key === 'End' ? its[its.length - 1] : null;
+        if (to) { e.preventDefault(); e.stopPropagation(); to.focus({ preventScroll: true }); return; }
+        if (e.key === 'Tab') { closePick(false); return; }
+      }
       if (e.key === 'Escape') {
         e.preventDefault(); e.stopPropagation();
+        if (pickEl) { closePick(true); return; }
         if (!tip().hidden && tipFor && tipFor[0] === 'c') { hideTip(); hot(null); return; }
         hideTip(); if (api.back) api.back();
         return;
@@ -776,7 +833,7 @@
         const b2 = root.querySelector('.lz-body'); if (b2) b2.scrollTop = st;
       },
       relayout() { if (centre && M) place(); },
-      close() { hideTip(); centre = null; trail = []; root.innerHTML = ''; },
+      close() { closePick(false); hideTip(); centre = null; trail = []; root.innerHTML = ''; },
       // gone for good (the host re-renders): stop observing and leave the checker's registry
       destroy() { this.close(); ro.disconnect(); LIVE.delete(self); },
       // the overlap / clearance checker (development): cards that overlap, connectors through a card, connectors

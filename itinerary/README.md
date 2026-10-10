@@ -183,7 +183,12 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   in the lens centre card beside Open / Read here, only where the Change flow supports the element (the page's own
   `ItineraryActions.changeable` check: assumption answers, REQ/US/E lines, `*.schema.json` files) — nothing is shown for the
   rest. It opens the same change composer for that one element without touching the basket (`ItineraryActions.change(ref)`).
-  Whole documents such as `assumptions.md` are not targets (they hold many); use a decision in its step's cell.
+  A document that holds several such items (`assumptions.md`, `requirements.md`) shows one quiet **Change an item…** in the lens
+  instead: a small list (`A-02 · what happens to items already past their date`) built from the model's elements defined in that
+  file that pass the same check; arrows move, Enter picks, Esc closes it, and the pick opens the change composer.
+- **The composer never covers a cell or the lens.** In the graph view Ask / Brief / Change dock as a card on the right edge and the
+  open cell or lens lays out in the space left of it (the cell is re-laid out and re-centred, the lens narrowed; the card tells
+  the page through an `itinerary:composer` event). Under ~760 px the card is a sheet over the map instead (× / Esc return).
 - **Moving around** — wheel / pinch zooms at the pointer, drag pans, double-click zooms in; buttons − + (now) Fit;
   keys `+` `−` `0` and the arrows; Tab walks the steps in reading order (a focused step opens its files to Tab into),
   Enter opens. Hovering or focusing a node lights up what it is related to and dims the rest, with the slim tooltip chip.

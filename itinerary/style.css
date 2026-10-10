@@ -1637,6 +1637,9 @@ html:has(.app[data-mode="graph"]) :is(.ab-tray, .ab-composer, .ab-plus, .ab-hist
   --wait: #9a5300; --wait-soft: #fff5e5; --warn: #b13f17; --warn-soft: #fcebe4;
 }
 html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
+/* graph mode: the card keeps to the right edge and the open cell / lens lays out in the rest (graph.js, `itinerary:composer`);
+   under 760 px it is a sheet over the map (the cell stays behind it; × / Esc return) */
+@media (min-width: 760px) { html:has(.app[data-mode="graph"]) .ab-composer { width: min(430px, 46vw); } }
 @media (prefers-reduced-motion: reduce) {
   .ab-tray, .ab-composer { transition: none; }
   .ab-tray.is-enter, .ab-composer.is-enter { transform: none; opacity: 1; }
@@ -1690,3 +1693,12 @@ html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
 .ab-ch-rec-list > li.is-unresolved .ab-ch-cat { background: var(--warn-soft); color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .ab-ch-impact > summary::after, .ab-ch-diff > summary::after { transition: none; } }
 /* ══ end Change intent ══ */
+
+/* lens: the list behind "Change an item…" (lens.js) — a small menu, not permanent chrome */
+.lz .lz-pick { position: absolute; z-index: 6; max-height: min(280px, 60%); overflow-y: auto; overscroll-behavior: contain; padding: 4px;
+  border: 1px solid var(--lz-line-2); border-radius: 10px; background: var(--lz-bg); box-shadow: 0 14px 34px -16px rgba(16, 24, 40, .4); text-align: left; }
+.lz .lz-pick-i { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 6px 9px; border-radius: 7px; text-align: left; font-size: 12.5px; color: var(--lz-ink-2); }
+.lz .lz-pick-i b { flex: none; font: 600 12px var(--mono); color: var(--lz-ink); }
+.lz .lz-pick-i span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lz .lz-pick-i:hover, .lz .lz-pick-i:focus-visible { background: var(--hover); color: var(--lz-ink); }
+.lz .lz-pick-i:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: -2px; }

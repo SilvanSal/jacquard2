@@ -351,6 +351,8 @@
   }
 
   // ───────── the composer ─────────
+  // The graph map docks the open composer: it listens for this and lays its cell / lens out in the space left of the card.
+  const announce = () => { try { window.dispatchEvent(new Event('itinerary:composer')); } catch (e) { /* no listener: fine */ } };
   function openComposer(v, from) {
     if (sending) return;
     if (ch.open) closeChange({ focus: false });
@@ -372,11 +374,13 @@
     if (!reduced() && !wasOpen) { el.comp.classList.add('is-enter'); requestAnimationFrame(() => requestAnimationFrame(() => el.comp.classList.remove('is-enter'))); }
     el.text.focus({ preventScroll: true });
     schedulePreview(0);
+    announce();
   }
   function closeComposer(opts = {}) {
     if (!open) return;
     open = false;
     el.comp.hidden = true;
+    announce();
     pausePreview();
     renderTray();
     if (opts.focus !== false) {
@@ -988,6 +992,7 @@
     ch.returnFocus = from || document.activeElement;
     el.chValue.value = ''; el.chReason.value = '';
     el.ch.hidden = false;
+    announce();
     renderChange(); renderTray();
     if (!reduced()) { el.ch.classList.add('is-enter'); requestAnimationFrame(() => requestAnimationFrame(() => el.ch.classList.remove('is-enter'))); }
     const seq = ++ch.seq;
@@ -1019,6 +1024,7 @@
     ch.seq++;
     ch.open = false;
     el.ch.hidden = true;
+    announce();
     renderTray();
     if (opts.focus !== false) {
       const back = ch.returnFocus && ch.returnFocus.isConnected && !ch.returnFocus.closest('[hidden]') ? ch.returnFocus : lastElFocus;

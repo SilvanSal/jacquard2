@@ -1518,7 +1518,9 @@
     const lensWrap = host.querySelector('.g-lenswrap'), lensHost = host.querySelector('.g-lenshost');
 
     // ── view transform ──
-    const visW = () => Math.max(120, W - inset);
+    // a docked composer (Ask / Brief / Change) takes the right edge while a cell or the lens is open: they lay out in the rest
+    let dockPx = 0, dockWanted = false;
+    const visW = () => Math.max(120, W - inset - (dockWanted ? dockPx : 0));
     const kMin = () => Math.min(0.3, fitK() * 0.8);
     // file pebbles and their labels show only well past the fitted view (relative to it, so a larger or smaller map
     // or pane doesn't change that), and never below the scale where the pebbles are drawn at their true size
@@ -2593,6 +2595,7 @@
       const switching = !!cellId;
       if (!switching) cellSaved = Object.assign({}, view);
       cellId = id; cellPhase = null;
+      syncDock(false);
       if (api.cellFocus) api.cellFocus({ phase: n.phase && n.phase.id, stage: n.sid });   // the header zooms to its phase
       cellGeo = cellLayout(n);
       const L = cellGeo;
@@ -2635,6 +2638,7 @@
         svg.classList.remove('is-cellmode');
         markCell(null);
         highlight(hoverId || null);
+        syncDock(false);
       };
       if (opts.instant || reduced() || (!n && !wasPhase)) {
         if (back) { view = back; apply(); }
@@ -2737,6 +2741,7 @@
       if (!cellId) cellSaved = Object.assign({}, view);
       markCell(null);
       cellId = 'p:' + pid; cellPhase = pid;
+      syncDock(false);
       if (api.cellFocus) api.cellFocus({ phase: pid, stage: null });
       cellGeo = phaseLayout(pid);
       cellWrap.hidden = false;
@@ -2779,6 +2784,7 @@
         }));
       }
       lensWrap.hidden = false;
+      syncDock(true);
       lens.open(path);
       if (reduced()) lensWrap.classList.add('is-open');
       else requestAnimationFrame(() => lensWrap.classList.add('is-open'));
@@ -2790,6 +2796,7 @@
       lensFrom = null;
       lensWrap.classList.remove('is-open');
       lensWrap.hidden = true;
+      lensWrap.style.right = '';
       if (lens) lens.close();
       svg.classList.remove('is-lensmode');
       // a ?lens= deep link has been used: closing must not reopen it on the next reload
@@ -2815,10 +2822,47 @@
       if (p.x < m || p.x > visW() - m - 110 || p.y < m || p.y > H - PADB - m) animateTo(contain(centreOn(n, Math.max(view.k, 0.85), 40, 20)), 300);
     }
 
+    // ── the docked composer ──
+    // The composer (actions-ui.js) is a card on the right edge. While a cell or the lens is open they lay out in what is
+    // left of the pane (the lens wrap is narrowed, the cell re-laid out and re-centred), so the composer never covers
+    // their content; on a narrow pane (under ~340 px left) it takes the width instead and the content stays behind it.
+    function measureDock() {
+      const c = document.querySelector('.ab-composer:not([hidden])');
+      if (!c || !c.getClientRects().length || !W) return 0;
+      const hr = host.getBoundingClientRect(), px = Math.max(0, Math.round(hr.right - c.getBoundingClientRect().left + 12));
+      return hr.width - px < 340 ? 0 : px;
+    }
+    function relayoutCell() {
+      if (!cellId || !G || !W || !H) return;
+      const sc = cellCard.scrollTop;
+      let target;
+      if (cellPhase) { cellGeo = phaseLayout(cellPhase); target = cellGeo.view; }
+      else {
+        const n = G.byId.get(cellId);
+        if (!n) return;
+        cellGeo = cellLayout(n);
+        target = { k: cellGeo.k, x: cellGeo.cx - n.x * cellGeo.k, y: cellGeo.cy - n.y * cellGeo.k };
+      }
+      cellWrap.classList.toggle('is-narrow', cellGeo.narrow);
+      fillCell(cellPhase ? null : G.byId.get(cellId));
+      cellCard.scrollTop = sc;
+      if (anim) cancelAnimationFrame(anim);
+      if (reduced()) { view = target; apply(); } else animateTo(target, 320);
+    }
+    function syncDock(relayout) {
+      const px = measureDock(), want = px > 0 && !!(cellId || lensFrom);
+      const was = dockWanted ? dockPx : 0, now = want ? px : 0;
+      dockPx = px; dockWanted = want;
+      lensWrap.style.right = lensFrom && want ? `${px}px` : '';
+      if (relayout && was !== now) relayoutCell();
+    }
+    window.addEventListener('itinerary:composer', () => syncDock(true));
+
     // ── size ──
     const ro = new ResizeObserver(() => {
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
+      syncDock(false);
       // linear: a pane that fits the map at a clearly different scale gets its lanes resized
       if (W && H && G && G.layout === 'linear' && Math.abs(Math.max(0.25, Math.min(0.8, fitK())) - G.kd) / G.kd > 0.08) render();
       else if (W && H && G && (!fitted || untouched())) initialView();
