@@ -290,6 +290,8 @@
       if (fi.exists && api.read && (fi.lang || /\.(md|txt|json|ya?ml|csv|toml|html|sql)$/i.test(centre))) acts += b('read', 'Read here');
       acts += b('copy', 'Copy path', ` title="${esc(fi.abs)}"`);
       if (window.ItineraryActions) acts += window.ItineraryActions.button('file:' + centre, 'lz-act');
+      // quiet "Change…" only where the file is a supported change target (the page's own support check)
+      if (window.ItineraryActions && window.ItineraryActions.changeable('file:' + centre)) acts += b('change', 'Change…');
       return `<div class="lz-centre${fi.exists ? '' : ' is-missing'}" data-col="C" data-el="${esc('file:' + centre)}">${DOC(kind, !fi.exists)}
         <h2 class="lz-title" id="lz-title-${uid}" tabindex="-1">${esc(fi.title)}</h2>
         <p class="lz-path" title="${esc(fi.abs)}">${esc(centre)}${fi.lang ? ` <span class="lz-lang">${esc(fi.lang)}</span>` : ''}</p>
@@ -679,6 +681,7 @@
       if (b.dataset.lzAct) {
         const a = b.dataset.lzAct;
         if (a === 'read') { if (api.read) api.read(centre); return; }
+        if (a === 'change') { if (window.ItineraryActions) window.ItineraryActions.change('file:' + centre, b); return; }
         if (api.act) api.act(a, info(centre).abs, b, centre);
         return;
       }

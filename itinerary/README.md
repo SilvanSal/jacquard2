@@ -176,8 +176,14 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   step, its name, a stub or a chord; the details are a click away (the cell). The screen-reader label still says it in
   full ("Reads … · Feeds … · Back to … if …").
 - **Files and folders** (level of detail) are small dots in a straight-lined tree under their step — solid = exists,
-  dashed ring = not made yet; a piece folder has a thin progress ring. They show when zoomed in, or while their step
-  is pointed at, focused or open in the panel; otherwise the map is only circles, halos, lines and names.
+  dashed ring = not made yet; a piece folder has a thin progress ring. They show only once zoomed in past 1.35 × the fit scale (relative to the fitted map, so pane width does not matter;
+  never below scale 0.5, where collisions are still guaranteed), or while their step is pointed at, focused or open in the
+  panel; at the default fit the map is only circles, halos, lines and names.
+- **Change… where it is shown.** A quiet **Change…** text action sits beside a decision (A-NN) in a step or phase cell, and
+  in the lens centre card beside Open / Read here, only where the Change flow supports the element (the page's own
+  `ItineraryActions.changeable` check: assumption answers, REQ/US/E lines, `*.schema.json` files) — nothing is shown for the
+  rest. It opens the same change composer for that one element without touching the basket (`ItineraryActions.change(ref)`).
+  Whole documents such as `assumptions.md` are not targets (they hold many); use a decision in its step's cell.
 - **Moving around** — wheel / pinch zooms at the pointer, drag pans, double-click zooms in; buttons − + (now) Fit;
   keys `+` `−` `0` and the arrows; Tab walks the steps in reading order (a focused step opens its files to Tab into),
   Enter opens. Hovering or focusing a node lights up what it is related to and dims the rest, with the slim tooltip chip.

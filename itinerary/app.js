@@ -629,6 +629,9 @@
   };
   // clicking a file or folder in the graph: show it on this computer (serve.py), else copy its path
   // the graph's enlarged "cell": the essentials of a step, compact (the side panel keeps the full details)
+  // a quiet "Change…" on a decision the Change flow supports (the page's own support check; none for the rest)
+  const changeLink = (d) => (d.id && window.ItineraryActions && window.ItineraryActions.changeable('decision:' + d.id)
+    ? `<button type="button" class="gc-change" data-change="${esc('decision:' + d.id)}" aria-label="${esc('Change ' + d.id)}">Change…</button>` : '');
   function cellCard(sid) {
     const s = stageById(sid);
     if (!s) return '<h2 id="g-cell-title" class="gc-title" tabindex="-1">Unknown step</h2>';
@@ -659,7 +662,7 @@
         const r = open || d.kind === 'adr' ? null : resolveAnswer(d);
         const ans = open ? '<span class="status-blocked">Waiting for your answer — reply in the chat.</span>'
           : r && r.chosen ? `<span>${md(cap(r.chosen))}</span>` : '';
-        return `<li class="${open ? 'is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
+        return `<li class="${open ? 'is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}${changeLink(d)}</li>`;
       }).join('')}</ul>`);
     }
     if (runs.length) {
@@ -706,7 +709,7 @@
         if (d.kind === 'choice' && /^which architecture/i.test(title)) title = 'How to build it';
         const r = open || d.kind === 'adr' ? null : resolveAnswer(d);
         const ans = open ? '<span class="status-blocked">Waiting for your answer — reply in the chat.</span>' : r && r.chosen ? `<span>${md(cap(r.chosen))}</span>` : '';
-        return `<li class="${open ? 'is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}</li>`;
+        return `<li class="${open ? 'is-open' : ''}"${d.id ? ` data-el="${esc('decision:' + d.id)}"` : ''}><span class="gc-k">${esc(KIND[d.kind] || 'Decision')}</span><strong>${esc(title)}</strong>${ans}${changeLink(d)}</li>`;
       }).join('')}</ul>`);
     } else {
       const asks = p.stages.flatMap((s) => s.gates || []);
@@ -2135,7 +2138,7 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-back],[data-look],[data-viewmode],[data-maplayout],#reader-body a[href]');
+    const t = ev.target.closest('[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-look],[data-viewmode],[data-maplayout],#reader-body a[href]');
     if (!t) return;
     if (t.dataset.viewmode) { setMode(t.dataset.viewmode); return; }
     if (t.dataset.maplayout) {
@@ -2162,6 +2165,7 @@
     }
     if (t.dataset.back !== undefined) { back(); return; }
     if (t.dataset.lens) { openLensFor(t.dataset.lens); return; }
+    if (t.dataset.change) { if (window.ItineraryActions) window.ItineraryActions.change(t.dataset.change, t); return; }
     if (t.dataset.act) { localAction(t.dataset.act, t.dataset.path, t); return; }
     if (t.dataset.copy !== undefined) {
       copy(t.dataset.copy).then((ok) => toast(ok ? `Copied: ${t.dataset.copy}` : 'Could not copy the path'));

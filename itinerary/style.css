@@ -1048,6 +1048,8 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
 .gc-list li { display: grid; gap: 0; }
 .gc-list li > span { color: var(--g-ink-2); font-size: 12.5px; }
 .gc-list .gc-k { font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--g-muted); }
+.gc-list .gc-change { justify-self: start; margin-top: 2px; padding: 0; border: 0; background: none; color: var(--g-muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.gc-list .gc-change:hover, .gc-list .gc-change:focus-visible { color: var(--g-ink); }
 .g-cellcard .mini { margin: 6px 0 0; }
 .g-cell-more { margin: 12px -6px 0; padding-top: 8px; border-top: 1px solid #eef0f2; }
 /* the phase cell's steps (and pieces): each drawn with the map's own state form, tiny; a step grows into its cell */

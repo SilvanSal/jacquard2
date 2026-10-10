@@ -284,7 +284,7 @@
     const n = ids.length;
     if (!n) {
       if (open) closeComposer({ focus: false });
-      if (ch.open) closeChange({ focus: false });
+      if (ch.open && !ch.direct) closeChange({ focus: false });
       if (t.contains(document.activeElement) && lastElFocus && lastElFocus.isConnected) lastElFocus.focus({ preventScroll: true });
       t.hidden = true;
       document.documentElement.removeAttribute('data-basket');
@@ -310,7 +310,7 @@
     chBtn.hidden = !(n === 1 && changeable(ids[0]));
     chBtn.setAttribute('aria-expanded', String(ch.open));
     chBtn.classList.toggle('is-active', ch.open);
-    if (ch.open && chBtn.hidden) closeChange({ focus: false });
+    if (ch.open && chBtn.hidden && !ch.direct) closeChange({ focus: false });
     const was = t.hidden;
     t.hidden = false;
     document.documentElement.setAttribute('data-basket', '');
@@ -941,7 +941,7 @@
     decision: 'decision', spec: 'spec', piece: 'piece', step: 'pipeline step', other: 'item' };
   const CAT_ORDER = ['contract', 'requirement', 'criterion', 'test', 'code', 'decision', 'spec', 'piece', 'step', 'other'];
   let ch = { open: false, id: null, targets: [], target: null, impact: null, data: null, key: null, busy: false,
-    seq: 0, ctl: null, err: null, sending: false, timer: null, returnFocus: null, loading: false, brief: false, notice: '' };
+    seq: 0, ctl: null, err: null, sending: false, timer: null, returnFocus: null, loading: false, brief: false, notice: '', direct: false };
   const rawId = (id) => String(id).split('@')[0].split(':').slice(1).join(':');
   function changeable(id) {
     const e = elementOf(id);
@@ -977,11 +977,13 @@
     if (!v.trim()) return false;
     return ch.target.mode === 'json_property' ? v.trim() !== showVal(ch.target.current_value).trim() : v.trim() !== String(ch.target.current_value).trim();
   }
-  async function openChange(from) {
-    if (sending || ids.length !== 1) return;
+  // `direct`: opened from a cell or the lens for that one element, independent of the basket (which stays as it is)
+  async function openChange(from, direct) {
+    if (sending) return;
+    if (!direct && ids.length !== 1) return;
     if (open) closeComposer({ focus: false });
-    const id = ids[0];
-    ch = Object.assign(ch, { open: true, id, targets: [], target: null, impact: null, data: null, key: null, busy: false,
+    const id = direct || ids[0];
+    ch = Object.assign(ch, { open: true, id, direct: !!direct, targets: [], target: null, impact: null, data: null, key: null, busy: false,
       err: null, sending: false, loading: true, brief: false, notice: '' });
     ch.returnFocus = from || document.activeElement;
     el.chValue.value = ''; el.chReason.value = '';
@@ -1182,7 +1184,9 @@
     const draft = `Change request for ${label}:${wanted}${why}`;
     drafts.brief = drafts.brief.trim() ? `${drafts.brief}\n\n${draft}` : draft;
     const from = ch.returnFocus;
+    const cid = ch.direct && ch.id;
     closeChange({ focus: false });
+    if (cid && !has(cid)) add(cid, { quiet: true });
     openComposer('brief', from);
     el.text.value = drafts.brief;
     renderComposerState(); schedulePreview(0);
@@ -1476,5 +1480,9 @@
       return `<button type="button" class="${esc(cls)} ab-toggle" data-ab-toggle="${esc(ref)}" aria-pressed="false" hidden>${G('<path d="M8 3.5v9M3.5 8h9"/>')}<span class="act-label">Add to basket</span></button>`;
     },
     get ids() { return ids.slice(); },
+    // Change intent for one element shown in a cell or the lens: the same support check as the tray's "Change…"
+    // (`changeable`), and `change(ref)` opens the existing composer for that element without touching the basket.
+    changeable(ref) { const id = resolve(ref); return !!id && changeable(id); },
+    change(ref, from) { const id = resolve(ref); if (id && changeable(id)) openChange(from || document.activeElement, id); },
   };
 })();

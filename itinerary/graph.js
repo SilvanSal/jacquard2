@@ -21,7 +21,7 @@
   const LABW = 104;         // step label width (two lines at most), beside the circle
   const ALW = 118;          // file / folder label width
   const AP = 17;            // file tree pitch
-  const K_MAX = 2.6, LOD = 1.0;
+  const K_MAX = 2.6, LOD_REL = 1.35, LOD_MIN = 0.5;   // file pebbles show above fitScale × LOD_REL (never below LOD_MIN, where collisions are still guaranteed: PS_MAX)
   const LS_MAX = 1.5, PS_MAX = 1.7;   // names grow up to this much when zoomed out (see apply); collisions use it
 
   /* The flow line is the owner's hand-drawn stroke (itinerary/owner-spline.json, traced from the drawing): 48
@@ -1520,6 +1520,9 @@
     // ── view transform ──
     const visW = () => Math.max(120, W - inset);
     const kMin = () => Math.min(0.3, fitK() * 0.8);
+    // file pebbles and their labels show only well past the fitted view (relative to it, so a larger or smaller map
+    // or pane doesn't change that), and never below the scale where the pebbles are drawn at their true size
+    const lodK = () => Math.min(K_MAX * 0.9, Math.max(LOD_MIN, fitK() * LOD_REL));
     const clampK = (k) => Math.min(K_MAX, Math.max(kMin(), k));
     // keep at least a part of the map on screen
     function clampView(v) {
@@ -1532,7 +1535,7 @@
     function apply() {
       view = clampView(view);
       vp.setAttribute('transform', `translate(${r1(view.x)} ${r1(view.y)}) scale(${Math.round(view.k * 1000) / 1000})`);
-      svg.classList.toggle('lod-1', view.k >= LOD);
+      svg.classList.toggle('lod-1', view.k >= lodK());
       svg.classList.toggle('lod-0', view.k < 0.42);
       svg.style.setProperty('--ls', Math.min(LS_MAX, Math.max(1, 0.8 / view.k)).toFixed(3));
       svg.style.setProperty('--ps', Math.min(PS_MAX, Math.max(1, 0.85 / view.k)).toFixed(3));
