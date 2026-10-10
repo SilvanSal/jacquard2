@@ -236,8 +236,8 @@ class ProblemViewsTests(unittest.TestCase):
         build_state = load_build_state()
         clock = datetime(2026, 10, 9, tzinfo=timezone.utc).timestamp()
         data = build_state.build(self.root, Path(self.temp.name) / "state.json", clock=clock)
-        [problem] = data["problems"]
-        self.assertEqual(problem["id"], DEMO_PROBLEM)
+        # the demo may hold problems people created while testing; this one is the bundled example
+        problem = next(p for p in data["problems"] if p["id"] == DEMO_PROBLEM)
         self.assertEqual(problem["file"], f"specs/problems/{DEMO_PROBLEM}/problem.json")
         validity = {v["view_id"]: v["valid"] for v in problem["views"]}
         self.assertEqual(validity, {"broken": False, "item-validation": True, "saving-an-item": True})
@@ -280,33 +280,38 @@ class InvestigatePreambleTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_allow_list_is_selection_plus_one_hop_neighbours_from_the_model(self):
+    def test_allow_list_is_the_whole_model_with_the_selection_first(self):
         ids = problems.allowed_basket_ids(self.problem, self.root, self.state)
-        self.assertEqual(ids[0], "problem:" + self.problem["id"])
+        self.assertEqual(ids[:3], ["problem:" + self.problem["id"], "decision:A-02", "file:src/expiry.py"])
+        # the selection points; it does not fence: two hops away and unrelated ids are allowed too
         self.assertEqual(set(ids), {"problem:" + self.problem["id"], "decision:A-02", "file:src/expiry.py",
-                                    "criterion:E-03.1", "decision:REQ-03"})
+                                    "criterion:E-03.1", "decision:REQ-03", "file:specs/far.md"})
+        self.assertNotIn("decision:GHOST", ids)
         self.assertEqual(len(ids), len(set(ids)))
         # without a model: the recorded selection only
         self.assertEqual(problems.allowed_basket_ids(self.problem, self.root, None),
                          ["problem:" + self.problem["id"], "decision:A-02", "file:src/expiry.py"])
 
-    def test_allow_list_is_found_beside_the_project_and_capped(self):
+    def test_allow_list_is_found_beside_the_project_and_not_capped(self):
         (self.root / "state.json").write_text(json.dumps(self.state), encoding="utf-8")
         self.assertIn("decision:REQ-03", problems.allowed_basket_ids(self.problem, self.root))
         many = dict(self.state, model=dict(self.state["model"], elements=self.state["model"]["elements"] + [
             {"id": f"decision:N{i}", "kind": "decision", "label": "n"} for i in range(80)],
             relations=[{"from": "decision:A-02", "to": f"decision:N{i}", "type": "trace",
                         "evidence": [{"path": "a", "line": 1, "snippet": "s"}]} for i in range(80)]))
-        self.assertEqual(len(problems.allowed_basket_ids(self.problem, self.root, many)), problems.MAX_ALLOWED_IDS)
+        self.assertEqual(len(problems.allowed_basket_ids(self.problem, self.root, many)), 6 + 80)
 
     def test_preamble_carries_the_validator_flags_and_the_dry_run_lessons(self):
+        (self.root / "state.json").write_text(json.dumps(self.state), encoding="utf-8")
         text = problems.investigate_preamble(self.problem, self.root, self.root, self.state)
         self.assertIn("views/viewspec.py", text)
         self.assertIn('--facts "specs/problems/', text)
-        self.assertRegex(text, r'--allow-ids "@specs/problems/[^\"]+/allowed-ids\.txt"')
-        self.assertIn("The allow-list is: `problem:", text)
-        self.assertIn("decision:A-02", text)
-        self.assertIn("decision:REQ-03", text)
+        self.assertIn('--allow-model "state.json"', text)
+        self.assertNotIn("--allow-ids", text)
+        self.assertIn("any id in the itinerary model", text)
+        self.assertIn("`decision:A-02`, `file:src/expiry.py` as what this is about", text)
+        self.assertIn("starting point, not a boundary", text)
+        self.assertIn("read anything in the repository (read-only)", text)
         self.assertIn("`views[i]`", text)
         self.assertIn("`<file>: valid`", text)
         self.assertIn("prefer a fact id from `facts.json` wherever one exists", text)
@@ -336,6 +341,19 @@ class InvestigatePreambleTests(unittest.TestCase):
         allowed = subprocess.run([sys.executable, str(script), glob_arg, "--allow-ids", ids], capture_output=True, text=True)
         self.assertEqual(allowed.returncode, 0, allowed.stderr)
         self.assertIn("composer.json: valid", allowed.stdout)
+        # --allow-model: any id of the built model, as the preamble's command passes it
+        (self.root / "state.json").write_text(json.dumps(self.state), encoding="utf-8")
+        whole = subprocess.run([sys.executable, str(script), glob_arg, "--allow-model", str(self.root / "state.json")],
+                               capture_output=True, text=True)
+        self.assertEqual(whole.returncode, 0, whole.stderr)
+        self.assertIn("composer.json: valid", whole.stdout)
+
+    def test_preamble_without_marked_elements_starts_from_the_text(self):
+        bare = problems.create_problem(self.root, "Something is slow", "No idea where", [])
+        text = problems.investigate_preamble(bare, self.root, self.root, None)
+        self.assertIn("The person marked no elements; start from the problem text.", text)
+        self.assertIn("starting point, not a boundary", text)
+        self.assertIn(f'--allow-ids "problem:{bare["id"]}"', text)
 
 
 class ProblemServerTests(unittest.TestCase):

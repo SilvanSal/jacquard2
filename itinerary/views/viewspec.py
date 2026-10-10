@@ -1183,6 +1183,14 @@ def _read_allow_ids(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
 
+def _read_model_ids(path: str) -> list[str]:
+    """`--allow-model`: every element id of an itinerary state (its `model.elements`) or a bare model file."""
+    data = _load_json(path)
+    model = data.get("model", data) if isinstance(data, dict) else {}
+    elements = model.get("elements") if isinstance(model, dict) else None
+    return [e["id"] for e in elements or [] if isinstance(e, dict) and isinstance(e.get("id"), str)]
+
+
 def _posix(path: str) -> str:
     """Printed paths use forward slashes on every platform (glob returns backslashes on Windows)."""
     return path.replace("\\", "/")
@@ -1193,11 +1201,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("paths", nargs="+", help="JSON spec paths or glob patterns")
     parser.add_argument("--facts", help="optional facts JSON catalog with a facts array")
     parser.add_argument("--allow-ids", help="extra itinerary model ids brief_basket may name (comma-separated, or @file)")
+    parser.add_argument("--allow-model", help="itinerary state.json: brief_basket may name any id in its model")
     args = parser.parse_args(argv)
     try:
         allowed = _read_allow_ids(args.allow_ids) if args.allow_ids else []
     except OSError as exc:
         print(f"--allow-ids: {exc}", file=sys.stderr)
+        return 1
+    try:
+        allowed += _read_model_ids(args.allow_model) if args.allow_model else []
+    except (OSError, ValueError) as exc:
+        print(f"--allow-model: {exc}", file=sys.stderr)
         return 1
     try:
         facts = _load_json(args.facts) if args.facts else None

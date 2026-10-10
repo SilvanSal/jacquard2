@@ -10,10 +10,10 @@ itinerary renders. Every element and every edge you output must be backed by evi
   criteria, files, code, tests, sources).
 - `facts`: code facts extracted deterministically for this codebase (imports, call graph, routes/endpoints,
   data schema, state fields/enums, config keys; optionally logs/traces). Each fact has `{id, kind, path, line}`.
-- Optional: a context basket the person already selected, and earlier saved views for this problem.
+- Optional: elements the person marked as what the problem is about, and earlier saved views for this problem.
 
-If something you need is not in `model`/`facts`, you may **read the repository** (read-only) to find it; anything
-found that way must be cited with path + line like any other evidence.
+The marked elements are a **pointer, not a boundary**: start there, but read anything in the repository (read-only)
+that the question needs; anything found that way must be cited with path + line like any other evidence.
 
 ## 2. Hard rules
 1. **Evidence or nothing.** Every element and edge carries `evidence` (path + line + short snippet, or a fact id).
@@ -48,9 +48,8 @@ found that way must be cited with path + line like any other evidence.
 7. **Self-check** (§7). Fix violations before output.
 8. **Hand-off:** propose a `brief_basket` (model ids/paths worth sending to Claude for the fix — the requirements,
    decisions, criteria and files the fix must respect, not only the code you drew) and a `likely_missing` list
-   (relevant things not covered: untested paths, config files nothing links to, stale specs). Basket ids must be model
-   ids from the problem's context (its selected elements and their neighbours in `model`) or ids/paths cited by an
-   element; never invent one. Every `likely_missing` item carries `evidence` like any element.
+   (relevant things not covered: untested paths, config files nothing links to, stale specs). Basket ids must be ids that
+   exist in `model` (any of them, not only the marked ones) or ids/paths cited by an element; never invent one. Every `likely_missing` item carries `evidence` like any element.
 
 ## 4. Which view answers which question
 | The question is about… | View type (`notation`) | Use when |

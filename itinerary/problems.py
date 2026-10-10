@@ -485,59 +485,68 @@ def _shown(path: Path, session_root: Path) -> str:
         return path.resolve().as_posix()
 
 
-MAX_ALLOWED_IDS = 40
-
-
-def _find_state(project_root: Path) -> dict | None:
-    """The built itinerary state of this project (state.json beside it), or None. Never raises."""
+def _find_state_path(project_root: Path) -> Path | None:
+    """Where the built itinerary state of this project lives (state.json beside it), or None. Never raises."""
     for cand in (Path(project_root) / "state.json", Path(project_root) / "itinerary" / "state.json"):
         try:
             st = json.loads(cand.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if isinstance(st, dict) and isinstance(st.get("model"), dict):
-            return st
+            return cand
     return None
 
 
+def _find_state(project_root: Path) -> dict | None:
+    """The built itinerary state of this project (state.json beside it), or None. Never raises."""
+    path = _find_state_path(project_root)
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) if path else None
+    except (OSError, ValueError):
+        return None
+
+
 def allowed_basket_ids(problem: dict, project_root: Path, state: dict | None = None) -> list[str]:
-    """Model ids the composer's `brief_basket` may name besides what its elements cite: the problem, its selected
-    elements and their one-hop evidenced neighbours in the itinerary model (selection first, capped, no duplicates).
-    Only ids that exist in the model are listed (the selection is kept as recorded when no model is available)."""
+    """Model ids the composer's `brief_basket` may name besides what its elements cite: the whole itinerary model,
+    the problem and its selected elements first. The selection points at what the person is asking about; it is
+    not a boundary (without a model, the selection as recorded is all that is known)."""
     selected = ["problem:" + problem["id"]] + [i for i in problem.get("elements", []) if isinstance(i, str)]
     state = state if state is not None else _find_state(project_root)
-    ids: list[str] = []
     if state is not None:
         model = actions.Model(state)
-        known = [i for i in selected if i in model.by_id]
-        ids = list(known)
-        for sel in known:
-            for r in model.adj.get(sel, []):
-                for other in (r.get("from"), r.get("to")):
-                    if isinstance(other, str) and other in model.by_id and other not in ids:
-                        ids.append(other)
+        ids = [i for i in selected if i in model.by_id] + list(model.by_id)
     else:
         ids = list(selected)
-    ids = [i for i in dict.fromkeys(ids) if "," not in i and '"' not in i and not any(c.isspace() for c in i)]
-    return ids[:MAX_ALLOWED_IDS]
+    return [i for i in dict.fromkeys(ids) if "," not in i and '"' not in i and not any(c.isspace() for c in i)]
 
 
 def investigate_preamble(problem: dict, project_root: Path, session_root: Path, state: dict | None = None) -> str:
     """The fixed, deterministic task for verb `investigate` (the person's problem text follows it).
 
-    `state`: the built itinerary state (looked up beside the project when omitted) - it supplies the model ids
-    `brief_basket` may name."""
+    `state`: the built itinerary state (looked up beside the project when omitted); the validator reads the ids
+    `brief_basket` may name from that state file."""
     folder = problem_dir(project_root, problem["id"])
     proj = _shown(Path(project_root), session_root)
     tools = _shown(HERE, session_root)
     out_dir = _shown(folder / "views", session_root)
     facts = _shown(folder / "facts.json", session_root)
-    ids_file = _shown(folder / "allowed-ids.txt", session_root)
     title = " ".join(problem["title"].split())
-    allowed = ",".join(allowed_basket_ids(problem, project_root, state))
+    state_path = _find_state_path(project_root)
+    selection = [i for i in problem.get("elements", []) if isinstance(i, str)]
+    if state_path is not None:
+        allow = f'--allow-model "{_shown(state_path, session_root)}"'
+        basket_rule = ("`brief_basket` may name any id in the itinerary model (the validator reads them from the state "
+                       "file), plus paths cited by an evidenced element.")
+    else:   # no built model beside the project: the recorded selection is all the validator can know
+        allow = f'--allow-ids "{",".join(allowed_basket_ids(problem, project_root, state))}"'
+        basket_rule = "`brief_basket` may name the problem, its selected elements and paths cited by an evidenced element."
+    pointer = ("The person marked " + ", ".join(f"`{i}`" for i in selection) + " as what this is about. "
+               if selection else "The person marked no elements; start from the problem text. ")
     lines = [
         f"**Investigate the problem “{title}” (`problem:{problem['id']}`) as problem-scoped views.**",
         "",
+        pointer + "That is a starting point, not a boundary: read anything in the repository (read-only) that the "
+        "question needs, and cite path + line for whatever you use.",
         f"Read and follow the fixed instructions in `{tools}/prompts/view-composer.md` for the procedure, "
         "notation, evidence, JSON shape and self-check. They are authoritative; do not replace them with a different "
         "diagram or invent unsupported facts. If code contradicts the problem statement, say so in `hypotheses` and "
@@ -546,13 +555,9 @@ def investigate_preamble(problem: dict, project_root: Path, session_root: Path, 
         f"--out \"{facts}\"`. This dispatcher selects available language extractors. For evidence, prefer a fact id "
         "from `facts.json` wherever one exists; otherwise cite project-relative path + line + snippet.",
         f"Write up to 3 view specs as JSON under `\"{out_dir}\"` (one full composer output or separate view files). "
-        "Every `likely_missing` item needs evidence. `brief_basket` may use model ids from the problem selection and "
-        "its one-hop evidenced neighbours, plus model refs or paths cited by an evidenced element. Save the allowed "
-        f"ids below as one comma-separated line in `\"{ids_file}\"` before validating.",
-        f"Validate with `python -B \"{tools}/views/viewspec.py\" \"{out_dir}/*.json\" --facts \"{facts}\" "
-        f"--allow-ids \"@{ids_file}\"`. The allow-list is: `{allowed}`. Fix all errors; errors name `views[i]`, "
-        "and every valid file prints "
-        "`<file>: valid`.",
+        f"Every `likely_missing` item needs evidence. {basket_rule}",
+        f"Validate with `python -B \"{tools}/views/viewspec.py\" \"{out_dir}/*.json\" --facts \"{facts}\" {allow}`. "
+        "Fix all errors; errors name `views[i]`, and every valid file prints `<file>: valid`.",
         f"Do not change code or any other project file. Write only under `\"{_shown(folder, session_root)}\"/`.",
         "Report one line per view (title · notation · question), then the brief basket and likely-missing items. "
         "Report any contradiction with the problem statement explicitly.",

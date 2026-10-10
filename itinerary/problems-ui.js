@@ -574,11 +574,11 @@
     const basket = (elements || api.basket() || []).filter((id) => modelIds().has(id));
     const d = el.newDlg;
     d.innerHTML = `<header class="ab-history-head"><h2>New problem</h2><span><button type="button" class="ab-c-x" data-pb-x aria-label="Close">×</button></span></header>
-      <p class="ab-history-note">Describe what goes wrong in your own words — a bug report, a symptom, a failing test or a log line. Claude then composes up to three views that explain it, each from cited code facts.</p>
+      <p class="ab-history-note">Describe what goes wrong in your own words — a bug report, a symptom, a failing test or a log line. Claude reads the whole project and composes up to three views that explain it, each from cited code facts.</p>
       <form class="pb-form" method="dialog">
         <label for="pb-title">Title</label><input id="pb-title" class="pb-in" maxlength="${MAX_TITLE}" required placeholder="e.g. Invoices are sometimes one cent off">
         <label for="pb-desc">What happens <span class="pb-opt">(optional)</span></label><textarea id="pb-desc" class="ab-ta" rows="4" maxlength="${MAX_TEXT}" placeholder="When…, I expected…, instead…"></textarea>
-        ${basket.length ? `<label class="ab-keep"><input type="checkbox" id="pb-basket" checked> Include the ${basket.length === 1 ? 'item' : basket.length + ' items'} in the basket as a starting point</label>` : ''}
+        ${basket.length ? `<label class="ab-keep"><input type="checkbox" id="pb-basket" checked> Mark the ${basket.length === 1 ? 'item' : basket.length + ' items'} in the basket as what this is about <span class="pb-opt">(Claude still reads the whole project)</span></label>` : ''}
         <p class="pb-msg" role="status"></p>
         <div class="pb-btns"><button type="submit" class="ab-btn" value="save">Save</button><button type="submit" class="ab-btn ab-primary" value="investigate">Save and investigate…</button></div>
       </form>`;
@@ -635,9 +635,9 @@
     returnFocus = from || document.activeElement;
     const d = el.invDlg;
     d.innerHTML = `<header class="ab-history-head"><h2>Investigate with Claude</h2><span><button type="button" class="ab-c-x" data-pb-x aria-label="Close">×</button></span></header>
-      <p class="ab-history-note">Claude follows the view-composer procedure for “${esc(p.title)}”: it extracts code facts, writes up to three evidenced view specs into the problem's folder and validates them. It does not change code. The views appear in the row under the header when the files exist.</p>
+      <p class="ab-history-note">Claude reads the whole project for “${esc(p.title)}”. ${(p.elements || []).length ? `The ${p.elements.length === 1 ? 'item' : p.elements.length + ' items'} you marked tell it what you are asking about — a starting point, not a limit.` : 'You marked no items, so it starts from your words.'} It writes up to three views in which every box and arrow cites a file and line, and checks them. It does not change code. The views appear in the row under the header.</p>
       <p class="pb-msg" role="status">Preparing what Claude will see…</p>
-      <details class="ab-see pb-see" hidden><summary>What Claude will see</summary><pre class="pb-pre"></pre></details>
+      <details class="ab-see pb-see" hidden><summary>The request Claude receives</summary><pre class="pb-pre"></pre></details>
       <div class="pb-btns"><button type="button" class="ab-btn" data-pb-x>Cancel</button><button type="button" class="ab-btn ab-primary" data-pb-send disabled>Send to Claude</button></div>`;
     d.querySelectorAll('[data-pb-x]').forEach((b) => b.addEventListener('click', () => d.close()));
     if (!d.open) d.showModal();
