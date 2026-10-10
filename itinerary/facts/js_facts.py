@@ -528,12 +528,28 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
         definition_parens: set[int] = set()
         arrow_bindings: dict[int, str] = {}
 
+        # Brace depth before each token, computed once (was rescanned per declaration: quadratic in big files).
+        depth_before: list[int] = []
+        depth = 0
+        for tok in ts:
+            depth_before.append(depth)
+            if _op(tok, "{"): depth += 1
+            elif _op(tok, "}"): depth = max(0, depth - 1)
+        depth_before.append(depth)
+
         def in_module_scope(pos: int) -> bool:
-            depth = 0
-            for tok in ts[:pos]:
-                if _op(tok, "{"): depth += 1
-                elif _op(tok, "}"): depth = max(0, depth - 1)
-            return depth == 0
+            return depth_before[min(max(pos, 0), len(ts))] == 0
+
+        # The close of the innermost matched bracket around each token. Matched pairs nest properly (one stack),
+        # so this equals the smallest close among all enclosing brackets.
+        enclosing_close: list[int | None] = []
+        open_stack: list[int] = []
+        for k, tok in enumerate(ts):
+            while open_stack and pairs[open_stack[-1]] <= k:
+                open_stack.pop()
+            enclosing_close.append(pairs[open_stack[-1]] if open_stack else None)
+            if tok.kind == "punct" and tok.value in "([{" and k in pairs and pairs[k] > k:
+                open_stack.append(k)
 
         def param_names(open_i: int, close_i: int) -> set[str]:
             return {ts[j].value for j in range(open_i + 1, close_i)
@@ -716,9 +732,7 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
                 if body < len(ts) and _op(ts[body], "{") and body in pairs:
                     hi = pairs[body]
                 else:
-                    outer_closes = [pairs[o] for o in range(i) if ts[o].kind == "punct" and ts[o].value in "([{"
-                                    and o in pairs and pairs[o] > i]
-                    limit = min(outer_closes, default=len(ts))
+                    limit = enclosing_close[i] if enclosing_close[i] is not None else len(ts)
                     hi = body
                     while hi < limit:
                         if ts[hi].kind == "punct" and ts[hi].value in "([{":
@@ -772,9 +786,11 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
             shadowed: set[str] = set()
             for owner_scope in containing:
                 shadowed.update(owner_scope["params"])
-                for k in range(owner_scope["lo"] + 1, owner_scope["hi"]):
-                    if ts[k].kind == "id" and ts[k].value in {"const", "let", "var", "function", "class"} and k + 1 < owner_scope["hi"] and ts[k + 1].kind == "id":
-                        shadowed.add(ts[k + 1].value)
+                if "decls" not in owner_scope:      # once per scope (was rescanned for every call inside it)
+                    owner_scope["decls"] = {ts[k + 1].value for k in range(owner_scope["lo"] + 1, owner_scope["hi"])
+                                            if ts[k].kind == "id" and ts[k].value in {"const", "let", "var", "function", "class"}
+                                            and k + 1 < owner_scope["hi"] and ts[k + 1].kind == "id"}
+                shadowed.update(owner_scope["decls"])
             target = None
             unresolved = True
             simple = "." not in callee

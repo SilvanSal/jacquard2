@@ -9,7 +9,7 @@ compatibility until the views have moved over). Engine code may rely only on wha
 ```json
 "model": {
   "version": 1,
-  "profile": "jacquard",
+  "profile": "jacquard",            // "plain" for a project not run through Jacquard (§5)
   "elements": [ Element, ... ],
   "relations": [ Relation, ... ],
   "index": { "by_path": { "<path>": "<element id>" }, "by_ref": { "<ID like A-03>": "<element id>" } }
@@ -20,24 +20,26 @@ compatibility until the views have moved over). Engine code may rely only on wha
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | string, stable | `<kind>:<key>` — e.g. `stage:architecture`, `file:specs/x/schema.md`, `decision:A-03`, `criterion:E-02.1`, `piece:S02`, `source:https://…`. Stable across rebuilds as long as the underlying thing exists. |
-| `kind` | enum | `phase` · `stage` · `piece` · `file` · `decision` · `criterion` · `source` · `run` · `problem` · `view` (profiles may add kinds; engine treats unknown kinds as generic). `problem:<id>` / `view:<id>/<view_id>` come from records in `specs/problems/`; a problem view's `parent` is its problem. `view:stage-<stage>/<view_id>` comes from the profile's `view_sources`; its parent is `stage:<stage>`. |
+| `kind` | enum | `phase` · `stage` · `piece` · `file` · `decision` · `criterion` · `source` · `run` · `problem` · `view` · `region` (profiles may add kinds; engine treats unknown kinds as generic). `region:<folder>` is a top-level folder of the project's structure (§5; `region:.` = the files at the top level). `problem:<id>` / `view:<id>/<view_id>` come from records in `specs/problems/`; a problem view's `parent` is its problem. `view:stage-<stage>/<view_id>` comes from the profile's `view_sources`; its parent is `stage:<stage>`. |
 | `label` | string | Human title (first heading for files, step title for stages, question title for decisions). |
 | `state` | enum or null | Lifecycle vocabulary (DESIGN.md §5): `done` · `current` · `waiting` · `next` · `partial` · `later` · `skipped` · `looks-skipped`, or `null` when the element has no lifecycle (e.g. a source). |
 | `progress` | number 0..1 or null | For `partial` (e.g. 1 of 3 pieces = 0.33). |
 | `attention` | object or null | `{ "level": 0..1, "reason": "Waiting for you for 3 h" }` — drives trembling. |
-| `parent` | element id or null | Containment: step → phase, piece → build stage, file → stage that writes it. |
+| `parent` | element id or null | Containment: step → phase, piece → build stage, file → stage that writes it (in the structure: file → its region). |
 | `path`, `abs` | string or null | Repo-relative and absolute path, for elements that are files (or defined in one). |
 | `defined_at` | `{path, line}` or null | Where an ID-element (decision, criterion) is defined. |
 | `time` | `{started, finished, duration_s}` or null | ISO times; durations computed, never estimated by an LLM. |
 | `facts` | list of `{label, value}` | Short derived facts (counts, verdicts) shown in cells/cards. |
+| `centrality`, `recent`, `file_count` | int, bool, int | Structure elements only (§5): distinct neighbours over `imports`/`calls` (for a region: distinct neighbouring regions); last change within `RECENT_DAYS`; a region's number of files. `time.finished` is the last change. |
 
 ### Relation
 | Field | Type | Meaning |
 |---|---|---|
 | `from`, `to` | element ids | Direction = "from draws on / depends on to" for references; "from precedes to" for flow. |
-| `type` | string | A `connections.json` type id (`links`, `traceability`, `code`, `sources`, …) or a built-in: `flow` (process order), `contains` (phase → stage/piece, problem/stage → view; view containment cites the view file), `writes` (stage → file), `reads` (stage → file it consumes), `loop` (way back). |
+| `type` | string | A `connections.json` type id (`links`, `traceability`, `code`, `sources`, …) or a built-in: `flow` (process order), `contains` (phase → stage/piece, problem/stage → view, region → file; view containment cites the view file), `writes` (stage → file), `reads` (stage → file it consumes), `loop` (way back), `imports` / `calls` (file → file, from the code facts; §5). |
 | `evidence` | list of `{path, line, snippet, via}` | Where this relation is written down. **Required for every relation except `flow`/`contains`** — no evidence, no relation. |
 | `weight` | integer | Number of evidence items (for "+N" and line weight). |
+| `evidence_total` | integer | `imports` / `calls` only: how many places were found; `evidence` keeps the first `STRUCT_MAX_EVIDENCE` (6) of them, sorted by path and line. |
 
 ## 2. Rules
 
@@ -91,4 +93,45 @@ status; content revisions include a monotonic version so an old view cannot over
 the ambiguities it resolved. In short: `progress` only for `partial`; `attention.level` is bucketed so the model stays
 deterministic; `writes`/`reads`/`loop` cite `itinerary/stages.json` as evidence (path relative to the pipeline repo);
 `flow`/`contains` have `weight` 0; an ID defined in several files becomes `<kind>:<ID>@<defining path>`.
-`python itinerary/build-state.py --check` validates the demo's and this repo's model (and that two builds are identical).
+`python itinerary/build-state.py --check` validates the demo's and this repo's model and `structure` (and that two builds
+are identical), and that both are in Jacquard mode.
+
+## 5. Mode and the structure
+
+`state.json` carries `mode` (`"jacquard"` | `"plain"`) and `mode_reason`. A project is a Jacquard project when it holds
+a stage result as `stages.json`'s `done` rules define it, the orchestrator's state in `specs/.pipeline-state/`
+(`continue.md`, `events.jsonl`, `current-stage`, `active-slice` — not the page's own `inbox.jsonl`), or is the pipeline
+repository itself. Otherwise it is **plain**: `stages` is `{}`, `slices` / `runs` are empty, `current` is all null, and
+`model` has profile `plain` with no phase / stage / piece / run elements — only the structure below plus problem / view
+elements.
+
+`structure` is emitted in **both** modes (in Jacquard mode beside the pipeline model, which it does not change):
+
+```json
+"structure": {
+  "version": 1, "recent_days": 14, "last_change": "<ISO>",
+  "stats": { "regions": 5, "files": 37, "code_files": 31, "parsed": 31, "imports": 22, "calls": 16,
+             "skipped_large": 0, "fact_errors": 0 },
+  "truncated": null | { "files": {"total", "kept"}, "regions": {"total", "kept"}, "relations": {"total", "kept"},
+                        "evidence": {"relations", "kept_per_relation"}, "walk": {"stopped_after"}, "limits": {…} },
+  "fact_errors": [ …first 20 extractor errors… ],
+  "elements": [ region and file elements (§1 shape + centrality, recent, file_count) ],
+  "relations": [ contains (region → file, no evidence), imports, calls ]
+}
+```
+
+- **Regions**: top-level folders; a conventional container (`src`, `packages`, `apps`, `libs`, `services`, `modules`,
+  `crates`, `plugins`) is split one level deeper. Left out: hidden folders, `node_modules`, `__pycache__`, virtual
+  environments, `dist` / `build` / `vendor` / … output, media and binary files, lock files, files over 2 MB, the root
+  `.gitignore`'s common patterns (negations ignored), the page's own records, the state file being written, and the
+  viewer's folder (unless this is the pipeline repository).
+- **imports**: a resolved import or re-export fact (`resolved_path`) from one kept file to another. **calls**: a
+  resolved call fact whose target (a qualified name) is defined in exactly one other kept file. Evidence =
+  `{path, line, snippet, via}` of the import / call; deduplicated per (path, line). Same-file calls are not relations.
+- **Bounded, deterministic**: at most 500 files (round-robin across regions in path order, code first), 2,500
+  connections (the best-evidenced first), 6 evidence items per connection, 20,000 directory entries walked; each cut is
+  named in `truncated`. Same files and clock in → same structure out. Code files over 400 KB are kept but not parsed
+  (a `Note` fact says so). Extraction is memoised in-process on file sizes and modification times.
+- **Recency**: `time.started` / `time.finished` = first / last change (commit times from the one `git log -n 400`,
+  else the file time); `recent` = last change within `recent_days` of the build's clock. A region takes the earliest
+  first and the latest last change of its files.

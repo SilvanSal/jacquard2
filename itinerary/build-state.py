@@ -1112,6 +1112,9 @@ class Builder:
     # ---- main ----
     def build(self) -> dict:
         p = self.p
+        self.mode = detect_mode(p.root, self.cat)
+        if self.mode["mode"] == "plain":
+            return self.build_plain()
         resume = parse_continue(read(p.state_dir / "continue.md"))
         const = parse_constitution(read(p.specs / "constitution.md"))
         feats = self.features()
@@ -1397,6 +1400,57 @@ class Builder:
             # problem records and their validated views (itinerary/problems.py; DESIGN.md §4 layer C)
             "problems": self.problems_state,
             "design_views": self.design_views_state,
+            # jacquard | plain, and why (detect_mode); the project's own structure, kept for later use here
+            "mode": self.mode["mode"],
+            "mode_reason": self.mode["reason"],
+            "structure": structure_section(self),
+        }
+
+    def build_plain(self) -> dict:
+        """A project not run through Jacquard: no pipeline skeleton posing as its progress. The same top-level keys
+        (so the page and the action server keep working), empty where they describe the pipeline; the model is the
+        project's structure (regions, files, imports, calls) plus its problem records."""
+        p = self.p
+        self.problems_state = problems_section(p.root)
+        conn = build_connections(p, self.conn_path)
+        structure = structure_section(self)
+        try:
+            model = PlainModel(self, structure).build()
+        except Exception as e:
+            model = {"version": MODEL_VERSION, "profile": "plain", "elements": [], "relations": [],
+                     "index": {"by_path": {}, "by_ref": {}}, "error": f"{type(e).__name__}: {e}"}
+            self.warnings.append(f"model failed: {type(e).__name__}: {e}")
+        return {
+            "generated_at": iso(time.time()),
+            "now": iso(self.now),
+            "clock_frozen": self.frozen,
+            "generator": "itinerary/build-state.py",
+            "root": self.root_url(),
+            "repo_name": p.root.resolve().name,
+            "repo_path": str(p.root.resolve()),
+            "project_root": str(p.root.resolve()),
+            "platform": "windows" if sys.platform.startswith("win") else "mac" if sys.platform == "darwin" else "linux",
+            "pipeline_path": str(HERE.parent),
+            "mode": "plain",
+            "mode_reason": self.mode["reason"],
+            "project": {"name": None, "operator_profile": None, "feature": None, "features": []},
+            "resume": {"file": None},
+            "current": {"stage": None, "source": "plain", "slice": None, "frontier": None, "waiting_for": None,
+                        "waiting_since": None, "note": None, "session_log_last": None},
+            "stages": {},
+            "slices": [],
+            "runs": [],
+            "running": [],
+            "events": {"file": None, "count": 0},
+            "other_files": [],
+            "folders": [],
+            "warnings": self.warnings,
+            "connections": conn["connections"],
+            "references": conn["references"],
+            "model": model,
+            "problems": self.problems_state,
+            "design_views": [],
+            "structure": structure,
         }
 
     # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
@@ -1666,7 +1720,8 @@ class Builder:
 
 MODEL_VERSION = 1
 MODEL_STATES = ("done", "current", "waiting", "next", "partial", "later", "skipped", "looks-skipped")
-MODEL_BUILTIN_RELATIONS = ("flow", "contains", "writes", "reads", "loop")
+# imports / calls: the project's own structure (code facts, see "the structure" below)
+MODEL_BUILTIN_RELATIONS = ("flow", "contains", "writes", "reads", "loop", "imports", "calls")
 MODEL_NO_EVIDENCE = ("flow", "contains")
 # connections.json ids-rule name -> element kind; a rule may say so itself with an `"element": "decision"` key
 MODEL_ID_RULES = {"Assumption": "decision", "Decision record": "decision", "Driver": "decision",
@@ -2290,8 +2345,9 @@ def validate_model(model: dict, relation_types=()) -> list[str]:
             errs.append(f"{where}: weight {r.get('weight')} != number of evidence items {len(ev)}")
         if r.get("type") == "contains" and not (
                 (str(r.get("from")).startswith("phase:") and str(r.get("to")).startswith(("stage:", "piece:")))
-                or (str(r.get("from")).startswith(("problem:", "stage:")) and str(r.get("to")).startswith("view:"))):
-            errs.append(f"{where}: contains must run phase -> stage/piece or problem/stage -> view")
+                or (str(r.get("from")).startswith(("problem:", "stage:")) and str(r.get("to")).startswith("view:"))
+                or (str(r.get("from")).startswith("region:") and str(r.get("to")).startswith("file:"))):
+            errs.append(f"{where}: contains must run phase -> stage/piece, problem/stage -> view or region -> file")
     idx = model.get("index") or {}
     for path, eid in (idx.get("by_path") or {}).items():
         if eid not in ids or ids[eid].get("path") != path:
@@ -2309,15 +2365,28 @@ def check_model(root: Path, label: str, now: float) -> tuple[list[str], str]:
         types = [t["id"] for t in cfg.get("types", []) if isinstance(t, dict) and t.get("id")]
     except ValueError:
         types = []
-    models = []
+    models, structures, modes = [], [], []
     for _ in range(2):
         data = Builder(root, root / ".none", load_catalogue(), now, demo_times(root)).build()
         models.append(data.get("model"))
+        structures.append(data.get("structure"))
+        modes.append(data.get("mode"))
     if not models[0] or models[0].get("error"):
         return [f"model ({label}): not emitted ({(models[0] or {}).get('error')})"], ""
     errs = [f"model ({label}): {e}" for e in validate_model(models[0], types)]
     if json.dumps(models[0], ensure_ascii=False) != json.dumps(models[1], ensure_ascii=False):
         errs.append(f"model ({label}): not deterministic (two builds with the same input differ)")
+    s = structures[0]
+    if not isinstance(s, dict) or s.get("error"):
+        errs.append(f"structure ({label}): not emitted ({(s or {}).get('error') if isinstance(s, dict) else s})")
+    else:
+        errs += [f"structure ({label}): {e}" for e in validate_model(
+            {"version": MODEL_VERSION, "profile": "structure", "elements": s["elements"], "relations": s["relations"],
+             "index": {}}, types)]
+        if json.dumps(s, ensure_ascii=False) != json.dumps(structures[1], ensure_ascii=False):
+            errs.append(f"structure ({label}): not deterministic (two builds with the same input differ)")
+    if label in ("demo", "repo") and modes[0] != "jacquard":
+        errs.append(f"mode ({label}): {modes[0]}, expected jacquard")
     by_kind: dict[str, int] = {}
     for e in models[0]["elements"]:
         by_kind[e["kind"]] = by_kind.get(e["kind"], 0) + 1
@@ -2325,8 +2394,404 @@ def check_model(root: Path, label: str, now: float) -> tuple[list[str], str]:
     for r in models[0]["relations"]:
         by_type[r["type"]] = by_type.get(r["type"], 0) + 1
     fmt = lambda d: ", ".join(f"{k} {v}" for k, v in sorted(d.items())) or "none"
-    return errs, (f"model ({label}): {len(models[0]['elements'])} elements ({fmt(by_kind)}); "
-                  f"{len(models[0]['relations'])} relations ({fmt(by_type)})")
+    st = (s or {}).get("stats") or {}
+    return errs, (f"model ({label}, {modes[0]}): {len(models[0]['elements'])} elements ({fmt(by_kind)}); "
+                  f"{len(models[0]['relations'])} relations ({fmt(by_type)}); structure: {st.get('regions', 0)} regions, "
+                  f"{st.get('files', 0)} files, {st.get('imports', 0)} imports, {st.get('calls', 0)} calls"
+                  + (f", truncated {sorted(k for k in s['truncated'] if k != 'limits')}" if (s or {}).get("truncated") else ""))
+
+
+# ───────────────────────────── mode and the structure ─────────────────────────────
+# With Jacquard the map's spine is the pipeline (time); without it the spine is the project's own structure.
+# MODE: a project is a Jacquard project when it holds the pipeline's own records — any stage result as stages.json's
+# `done` rules define it (specs/constitution.md, specs/*/schema.md, specs/architecture/architecture.md, …) or the
+# orchestrator's state (resume note, helper log, stage markers) — or when it is the pipeline repository itself. The
+# page's own records do not count: an Ask/Brief queued in a plain repository creates specs/.pipeline-state/inbox.jsonl,
+# and that must not turn it into a pipeline project. Everything else is "plain": no stage or phase is shown as its
+# progress.
+# STRUCTURE (both modes; `structure` in state.json, and the model itself in plain mode): regions = top-level folders
+# (a conventional container such as src/ or packages/ is split one level deeper), the files inside them (`contains`),
+# and evidenced `imports` / `calls` between files from the code facts (itinerary/facts/extract.py: Python, JS/TS, SQL).
+# Bounded and deterministic: fixed caps (files, relations, evidence per relation), picked round-robin across regions in
+# path order, and every cut is reported in `structure.truncated` — never silent. Recency comes from the one git log the
+# Project already runs (commit times; the file time when a file is not in that window).
+
+# the orchestrator's own state files (the stage results themselves come from stages.json, stage_evidence_globs)
+JACQUARD_RECORDS = ("specs/constitution.md", "specs/.pipeline-state/continue.md", "specs/.pipeline-state/events.jsonl",
+                    "specs/.pipeline-state/current-stage", "specs/.pipeline-state/active-slice")
+PIPELINE_REPO_MARKS = ("pipeline/00-constitution.md", "itinerary/stages.json")
+
+STRUCTURE_VERSION = 1
+RECENT_DAYS = 14                  # a file / region changed within this many days is `recent` (the map's "now" halo)
+STRUCT_MAX_FILES = 500            # file elements kept (round-robin across regions)
+STRUCT_MAX_RELATIONS = 2500       # imports / calls relations kept (the best-evidenced first)
+STRUCT_MAX_EVIDENCE = 6           # evidence items kept per relation (`evidence_total` says how many there were)
+STRUCT_MAX_WALK = 20000           # directory entries looked at before the walk stops
+STRUCT_MAX_FILE_BYTES = 2_000_000     # larger files are data, not structure: left out
+STRUCT_MAX_PARSE_BYTES = 400_000      # larger code files (bundles, minified) are kept but not parsed
+STRUCT_SKIP_DIRS = {"node_modules", "__pycache__", "site-packages", "bower_components", "vendor", "vendors",
+                    "third_party", "third-party", "dist", "build", "coverage", "htmlcov", "target", "venv", "env"}
+STRUCT_CONTAINERS = {"src", "packages", "apps", "libs", "services", "modules", "crates", "plugins"}
+STRUCT_SKIP_EXT = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif", ".tiff", ".svg", ".psd", ".heic",
+    ".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".mp4", ".mov", ".webm", ".avi", ".mkv",
+    ".woff", ".woff2", ".ttf", ".otf", ".eot", ".zip", ".gz", ".tgz", ".tar", ".7z", ".rar", ".bz2", ".xz",
+    ".exe", ".dll", ".so", ".dylib", ".bin", ".o", ".a", ".lib", ".class", ".jar", ".pyc", ".pyd", ".whl",
+    ".onnx", ".pt", ".pth", ".ckpt", ".safetensors", ".npy", ".npz", ".pkl", ".parquet",
+    ".db", ".sqlite", ".sqlite3", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".tmp", ".log", ".map"}
+STRUCT_SKIP_NAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", "Cargo.lock", "composer.lock",
+                     "Gemfile.lock", "uv.lock", "Thumbs.db"}
+STRUCT_LANG = {".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
+               ".ts": "TypeScript", ".tsx": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript", ".sql": "SQL"}
+_FACTS_CACHE: dict = {}           # (root, files with size + mtime) -> facts; the page server rebuilds every few seconds
+
+
+def stage_evidence_globs(catalogue: dict) -> list[tuple[str, str]]:
+    """(glob, stage title) for every file whose presence the profile counts as a stage's result (stages.json `done`
+    / `slice_done` rules; {feature} / {slice} match any)."""
+    out = []
+    for st in catalogue.get("stages", []):
+        for rule in (st.get("done") or {}, st.get("slice_done") or {}):
+            for g in list(rule.get("all") or []) + list(rule.get("any") or []):
+                if isinstance(g, str) and g:
+                    out.append((g.replace("{feature}", "*").replace("{slice}", "*"), st.get("title") or st.get("id")))
+    return out
+
+
+def detect_mode(root: Path, catalogue: dict | None = None) -> dict:
+    """{"mode": "jacquard" | "plain", "reason": ...} — see MODE above."""
+    root = root.resolve()
+    if all((root / m).is_file() for m in PIPELINE_REPO_MARKS):
+        return {"mode": "jacquard", "reason": "the pipeline repository itself (" + ", ".join(PIPELINE_REPO_MARKS) + ")"}
+    for rel in JACQUARD_RECORDS:
+        if (root / rel).is_file():
+            return {"mode": "jacquard", "reason": f"{rel} exists"}
+    for g, title in stage_evidence_globs(catalogue if catalogue is not None else load_catalogue()):
+        try:
+            hit = next((p for p in root.glob(g) if p.is_file()), None)
+        except (OSError, ValueError):
+            hit = None
+        if hit is not None:
+            return {"mode": "jacquard", "reason": f"{hit.relative_to(root).as_posix()} exists (the result of “{title}”)"}
+    return {"mode": "plain", "reason": "no pipeline records (no stage results such as specs/constitution.md, "
+                                      "no specs/.pipeline-state/continue.md)"}
+
+
+def _gitignore_rules(root: Path) -> list[tuple[str, bool, bool]]:
+    """The root .gitignore as (pattern, directories only, anchored) — the common forms; negations are ignored."""
+    rules = []
+    for line in read(root / ".gitignore", 200_000).splitlines():
+        s = line.strip()
+        if not s or s.startswith(("#", "!")):
+            continue
+        dir_only = s.endswith("/")
+        s = s.rstrip("/")
+        anchored = "/" in s
+        s = s.lstrip("/")
+        # `**/` = zero or more folders: the pattern without it, and with `*/` (fnmatch's * also spans "/")
+        for form in {s.replace("**/", ""), s.replace("**/", "*/")}:
+            if form:
+                rules.append((form, dir_only, anchored))
+    return rules
+
+
+def _ignored(rel: str, name: str, is_dir: bool, rules) -> bool:
+    for pat, dir_only, anchored in rules:
+        if dir_only and not is_dir:
+            continue
+        if fnmatch.fnmatchcase(rel if anchored else name, pat):
+            return True
+    return False
+
+
+def _region_of(rel: str) -> str:
+    parts = rel.split("/")
+    if len(parts) == 1:
+        return "."
+    if parts[0] in STRUCT_CONTAINERS and len(parts) >= 3:
+        return parts[0] + "/" + parts[1]
+    return parts[0]
+
+
+def _code_facts(root: Path, files: list[Path]) -> dict:
+    """itinerary/facts/extract.py over `files`, memoised on their sizes and modification times."""
+    key = (str(root), tuple((f.as_posix(), *_stat_key(f)) for f in files))
+    hit = _FACTS_CACHE.get(str(root))
+    if hit and hit[0] == key:
+        return hit[1]
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    from facts.extract import extract as extract_facts
+    result = extract_facts(root, files) if files else {"facts": [], "errors": []}
+    if len(_FACTS_CACHE) >= 6:
+        _FACTS_CACHE.pop(next(iter(_FACTS_CACHE)))
+    _FACTS_CACHE[str(root)] = (key, result)
+    return result
+
+
+def _stat_key(p: Path) -> tuple:
+    try:
+        st = p.stat()
+        return (st.st_size, st.st_mtime_ns)
+    except OSError:
+        return (None, None)
+
+
+class StructureBuilder:
+    """The project's own structure as model elements and relations (MODEL.md; "the structure" above)."""
+
+    def __init__(self, b: "Builder"):
+        self.b, self.p = b, b.p
+        self.root = b.p.root.resolve()
+        self.now = b.now
+        # the viewer itself is tooling, not the project — unless this is the pipeline repository, whose code it is
+        self.skip_rel: set[str] = set()
+        if not all((self.root / m).is_file() for m in PIPELINE_REPO_MARKS):
+            try:
+                self.skip_rel.add(HERE.resolve().relative_to(self.root).as_posix())
+            except ValueError:
+                pass
+        self.skip_files: set[str] = set()
+        try:
+            self.skip_files.add(Path(b.out).resolve().relative_to(self.root).as_posix())   # the state file being written
+        except (ValueError, OSError, TypeError):
+            pass
+
+    # ---- what is there ----
+    def walk(self) -> tuple[list[str], dict]:
+        root, rules = self.root, _gitignore_rules(self.root)
+        files, seen = [], 0
+        cut = {"too_large": 0, "walk_stopped": False}
+        for dirpath, dirnames, filenames in os.walk(root):
+            here = Path(dirpath)
+            rel_dir = here.relative_to(root).as_posix()
+            rel_dir = "" if rel_dir == "." else rel_dir
+            keep = []
+            for d in sorted(dirnames):
+                rd = f"{rel_dir}/{d}" if rel_dir else d
+                if (d.startswith(".") or d in STRUCT_SKIP_DIRS or rd in self.skip_rel or self.p.is_ui_record(rd + "/")
+                        or _ignored(rd, d, True, rules) or (here / d).is_symlink() or (here / d / "pyvenv.cfg").exists()):
+                    continue
+                keep.append(d)
+            dirnames[:] = keep
+            for fn in sorted(filenames):
+                seen += 1
+                if seen > STRUCT_MAX_WALK:
+                    cut["walk_stopped"] = True
+                    dirnames[:] = []
+                    break
+                rf = f"{rel_dir}/{fn}" if rel_dir else fn
+                if (fn.startswith(".") or fn in STRUCT_SKIP_NAMES or Path(fn).suffix.lower() in STRUCT_SKIP_EXT
+                        or fn.endswith("~") or rf in self.skip_files or self.p.is_ui_record(rf)
+                        or _ignored(rf, fn, False, rules)):
+                    continue
+                f = here / fn
+                try:
+                    if f.is_symlink() or not f.is_file():
+                        continue
+                    if f.stat().st_size > STRUCT_MAX_FILE_BYTES:
+                        cut["too_large"] += 1
+                        continue
+                except OSError:
+                    continue
+                files.append(rf)
+            if cut["walk_stopped"]:
+                break
+        return sorted(files), cut
+
+    @staticmethod
+    def pick(files: list[str]) -> list[str]:
+        """At most STRUCT_MAX_FILES, round-robin across regions so every region keeps its own files (code first,
+        shallow first, then path order). Deterministic."""
+        if len(files) <= STRUCT_MAX_FILES:
+            return files
+        by_region: dict[str, list[str]] = {}
+        for f in files:
+            by_region.setdefault(_region_of(f), []).append(f)
+        queues = [sorted(v, key=lambda f: (Path(f).suffix.lower() not in STRUCT_LANG, f.count("/"), f))
+                  for _, v in sorted(by_region.items())]
+        out: list[str] = []
+        i = 0
+        while len(out) < STRUCT_MAX_FILES:
+            took = False
+            for q in queues:
+                if i < len(q) and len(out) < STRUCT_MAX_FILES:
+                    out.append(q[i])
+                    took = True
+            if not took:
+                break
+            i += 1
+        return sorted(out)
+
+    # ---- the build ----
+    def build(self) -> dict:
+        all_files, cut = self.walk()
+        files = self.pick(all_files)
+        kept = set(files)
+        code = [f for f in files if Path(f).suffix.lower() in STRUCT_LANG]
+        parse = [f for f in code if (_stat_key(self.root / f)[0] or 0) <= STRUCT_MAX_PARSE_BYTES]
+        facts = _code_facts(self.root, [self.root / f for f in parse])
+
+        # where every callable is defined (a call's target is a qualified name; ambiguous names resolve to nothing)
+        defined: dict[str, set[str]] = {}
+        per_file: dict[str, dict[str, int]] = {}
+        for f in facts["facts"]:
+            if f["kind"] in ("function", "class", "method") and f.get("qualified_name"):
+                defined.setdefault(f["qualified_name"], set()).add(f["path"])
+            if f["kind"] in ("route", "table"):
+                c = per_file.setdefault(f["path"], {})
+                c[f["kind"]] = c.get(f["kind"], 0) + 1
+        evidence: dict[tuple, set] = {}
+
+        def add(a, b, typ, f, via):
+            if a == b or a not in kept or b not in kept:
+                return
+            evidence.setdefault(("file:" + a, "file:" + b, typ), set()).add(
+                (f["path"], int(f["line"]), via[:120], snippet_of(str(f.get("snippet") or ""))))
+        for f in facts["facts"]:
+            if f["kind"] in ("import", "export") and f.get("resolved_path"):
+                add(f["path"], f["resolved_path"], "imports", f, "import " + str(f.get("module") or f.get("source") or ""))
+            elif f["kind"] == "call" and not f.get("unresolved") and f.get("target"):
+                where = defined.get(f["target"]) or set()
+                if len(where) == 1:
+                    add(f["path"], next(iter(where)), "calls", f, "call " + str(f.get("callee") or f["target"]))
+
+        relations = []
+        for (a, b, typ), ev in evidence.items():
+            items = sorted(ev)
+            relations.append({"from": a, "to": b, "type": typ,
+                              "evidence": [{"path": x[0], "line": x[1], "snippet": x[3], "via": x[2]} for x in items[:STRUCT_MAX_EVIDENCE]],
+                              "weight": min(len(items), STRUCT_MAX_EVIDENCE), "evidence_total": len(items)})
+        n_rel = len(relations)
+        if n_rel > STRUCT_MAX_RELATIONS:
+            relations = sorted(relations, key=lambda r: (-r["evidence_total"], r["from"], r["to"], r["type"]))[:STRUCT_MAX_RELATIONS]
+
+        # centrality: distinct neighbouring files (either direction); for a region, distinct neighbouring regions
+        nb: dict[str, set] = {}
+        rnb: dict[str, set] = {}
+        for r in relations:
+            nb.setdefault(r["from"], set()).add(r["to"])
+            nb.setdefault(r["to"], set()).add(r["from"])
+            ra, rb = _region_of(r["from"][5:]), _region_of(r["to"][5:])
+            if ra != rb:
+                rnb.setdefault(ra, set()).add(rb)
+                rnb.setdefault(rb, set()).add(ra)
+
+        horizon = self.now - RECENT_DAYS * 86400
+        elements: dict[str, dict] = {}
+        regions: dict[str, dict] = {}
+        latest = None
+        for rel in files:
+            first, last = self.p.times(self.root / rel)
+            reg = _region_of(rel)
+            g = regions.setdefault(reg, {"files": 0, "first": None, "last": None, "code": 0})
+            g["files"] += 1
+            g["code"] += Path(rel).suffix.lower() in STRUCT_LANG
+            if first is not None:
+                g["first"] = first if g["first"] is None else min(g["first"], first)
+            if last is not None:
+                g["last"] = last if g["last"] is None else max(g["last"], last)
+                latest = last if latest is None else max(latest, last)
+            fx = []
+            lang = STRUCT_LANG.get(Path(rel).suffix.lower())
+            if lang:
+                fx.append({"label": "Language", "value": lang})
+            if rel in code and rel not in parse:
+                fx.append({"label": "Note", "value": "too large to read for imports and calls"})
+            counts = per_file.get(rel, {})
+            if counts.get("route"):
+                fx.append({"label": "Routes", "value": str(counts["route"])})
+            if counts.get("table"):
+                fx.append({"label": "Tables", "value": str(counts["table"])})
+            eid = "file:" + rel
+            elements[eid] = self.element(eid, "file", rel.rsplit("/", 1)[-1], "region:" + reg, rel, first, last, fx,
+                                         centrality=len(nb.get(eid, ())), recent=last is not None and last >= horizon)
+        for reg, g in regions.items():
+            fx = [{"label": "Files", "value": str(g["files"])}]
+            if g["code"]:
+                fx.append({"label": "Code files", "value": str(g["code"])})
+            eid = "region:" + reg
+            elements[eid] = self.element(eid, "region", "top level" if reg == "." else reg, None, None if reg == "." else reg,
+                                         g["first"], g["last"], fx, centrality=len(rnb.get(reg, ())),
+                                         recent=g["last"] is not None and g["last"] >= horizon, file_count=g["files"])
+        for rel in files:
+            relations.append({"from": "region:" + _region_of(rel), "to": "file:" + rel, "type": "contains",
+                              "evidence": [], "weight": 0})
+        relations.sort(key=lambda r: (r["from"], r["to"], r["type"]))
+
+        truncated = {}
+        if len(all_files) > len(files):
+            truncated["files"] = {"total": len(all_files), "kept": len(files)}
+            all_regions = {_region_of(f) for f in all_files}
+            if len(all_regions) > len(regions):
+                truncated["regions"] = {"total": len(all_regions), "kept": len(regions)}
+        if n_rel > STRUCT_MAX_RELATIONS:
+            truncated["relations"] = {"total": n_rel, "kept": STRUCT_MAX_RELATIONS}
+        thin = sum(1 for r in relations if r.get("evidence_total", 0) > STRUCT_MAX_EVIDENCE)
+        if thin:
+            truncated["evidence"] = {"relations": thin, "kept_per_relation": STRUCT_MAX_EVIDENCE}
+        if cut["walk_stopped"]:
+            truncated["walk"] = {"stopped_after": STRUCT_MAX_WALK}
+        if truncated:
+            truncated["limits"] = {"files": STRUCT_MAX_FILES, "relations": STRUCT_MAX_RELATIONS,
+                                   "evidence_per_relation": STRUCT_MAX_EVIDENCE, "walk": STRUCT_MAX_WALK}
+        n_imp = sum(1 for r in relations if r["type"] == "imports")
+        n_call = sum(1 for r in relations if r["type"] == "calls")
+        return {
+            "version": STRUCTURE_VERSION,
+            "recent_days": RECENT_DAYS,
+            "last_change": iso(latest),
+            "stats": {"regions": len(regions), "files": len(files), "code_files": len(code), "parsed": len(parse),
+                      "imports": n_imp, "calls": n_call, "skipped_large": cut["too_large"],
+                      "fact_errors": len(facts["errors"])},
+            "truncated": truncated or None,
+            "fact_errors": facts["errors"][:20],
+            "elements": [elements[k] for k in sorted(elements)],
+            "relations": relations,
+        }
+
+    def element(self, eid, kind, label, parent, path, first, last, facts, **extra) -> dict:
+        e = {"id": eid, "kind": kind, "label": label, "state": None, "progress": None, "attention": None,
+             "parent": parent, "path": path, "abs": str(self.root / path) if path else str(self.root),
+             "defined_at": None, "time": _time(iso(first), iso(last), duration=False), "facts": facts}
+        e.update(extra)
+        return e
+
+
+def structure_section(b: "Builder") -> dict:
+    """state.json `structure`; like every extractor it must never stop the page from updating."""
+    try:
+        return StructureBuilder(b).build()
+    except Exception as e:  # noqa: BLE001
+        b.warnings.append(f"structure failed: {type(e).__name__}: {e}")
+        return {"version": STRUCTURE_VERSION, "recent_days": RECENT_DAYS, "last_change": None, "stats": {},
+                "truncated": None, "fact_errors": [], "elements": [], "relations": [],
+                "error": f"{type(e).__name__}: {e}"}
+
+
+class PlainModel:
+    """Plain mode's `model`: the structure plus the problem records (no pipeline elements)."""
+    el, rel, make_problems = ModelBuilder.el, ModelBuilder.rel, ModelBuilder.make_problems
+
+    def __init__(self, b: "Builder", structure: dict):
+        self.b, self.root, self.structure = b, b.p.root.resolve(), structure
+        self.els: dict[str, dict] = {}
+        self.rels: dict[tuple, list] = {}
+
+    def build(self) -> dict:
+        self.make_problems()
+        els = {e["id"]: e for e in self.structure.get("elements", [])}
+        els.update(self.els)
+        relations = list(self.structure.get("relations", []))
+        for (a, c, t) in sorted(self.rels):
+            ev = sorted({(e["path"], e["line"], e["via"], e["snippet"]) for e in self.rels[(a, c, t)]})
+            evidence = [{"path": x[0], "line": x[1], "snippet": x[3], "via": x[2]} for x in ev]
+            relations.append({"from": a, "to": c, "type": t, "evidence": evidence, "weight": len(evidence)})
+        relations.sort(key=lambda r: (r["from"], r["to"], r["type"]))
+        elements = [els[k] for k in sorted(els)]
+        by_path = {e["path"]: e["id"] for e in elements if e["kind"] == "file"}
+        return {"version": MODEL_VERSION, "profile": "plain", "elements": elements, "relations": relations,
+                "index": {"by_path": dict(sorted(by_path.items())), "by_ref": {}}}
 
 
 # ───────────────────────────── write / check ─────────────────────────────
@@ -2541,7 +3006,14 @@ def main() -> int:
         if not args.quiet:
             print(f"build-state: failed: {e!r}", file=sys.stderr)
         return 1
-    if not args.quiet:
+    if not args.quiet and data.get("mode") == "plain":
+        st = (data.get("structure") or {}).get("stats") or {}
+        print(f"build-state: wrote {out} - plain repository: {st.get('regions', 0)} regions, {st.get('files', 0)} files, "
+              f"{st.get('imports', 0)} imports, {st.get('calls', 0)} calls; model: {len(data['model']['elements'])} elements, "
+              f"{len(data['model']['relations'])} relations"
+              + (f"; truncated: {', '.join(k for k in data['structure']['truncated'] if k != 'limits')}"
+                 if data["structure"].get("truncated") else ""))
+    elif not args.quiet:
         c = data["current"]
         print(f"build-state: wrote {out} - current: {c['stage']} ({c['source']})"
               + (f", waiting for: {c['waiting_for']}" if c["waiting_for"] else "")

@@ -49,6 +49,38 @@ Narrow (the Claude desktop app's browser pane next to the chat): the detail repl
 control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: Up/Down
 move through the list, Left/Right along the phase bar, Enter opens, Esc goes back. Light and dark follow the system.
 
+## Plain repositories (not run through Jacquard)
+
+Everything above assumes the pipeline: with Jacquard the page's spine is the pipeline (time). A project that was
+not built with it has no phases to be "in", so `build-state.py` decides the **mode** first (`state.json`
+`mode` / `mode_reason`):
+
+- **jacquard** — the project holds the pipeline's own records: any stage result as `stages.json`'s `done` rules
+  define it (`specs/constitution.md`, `specs/*/schema.md`, `specs/architecture/architecture.md`, …), or the
+  orchestrator's state (`specs/.pipeline-state/continue.md`, `events.jsonl`, `current-stage`, `active-slice`), or
+  it is the pipeline repository itself (`pipeline/00-constitution.md` + `itinerary/stages.json`). The bundled demo
+  and this repository are Jacquard projects. The page's own records (an Ask queued in
+  `specs/.pipeline-state/inbox.jsonl`, notes, problem records) do not count.
+- **plain** — everything else. No stage or phase is shown as the project's progress: `stages` is empty, `current`
+  is all null, and the `model` (profile `plain`) is the project's **structure** plus its problem records.
+
+The structure (`state.json` `structure`, emitted in both modes; in plain mode it is also the model — see MODEL.md):
+**regions** are the top-level folders (a container such as `src/` or `packages/` is split one level deeper: `src/core`);
+the **files** inside them (`contains`); and **`imports` / `calls`** between files, read by the fact extractor
+(`facts/extract.py`: Python, JS/TS, SQL), each with the file and line it was read from. Hidden folders,
+`node_modules`, virtual environments, build output, media/binary files, lock files, the root `.gitignore`'s common
+patterns and the viewer's own folder are left out. Every file and region has `centrality` (distinct neighbours) and a
+`recent` flag (last change — the commit time from the one `git log`, else the file time — within `RECENT_DAYS`, 14).
+Big projects are bounded by fixed caps (500 files picked round-robin across regions, 2,500 connections, 6 evidence
+lines per connection) and every cut is reported in `structure.truncated` — never silent.
+
+On the page, plain mode means: the header keeps the wordmark, the project, Problems, List | Graph and the live note,
+but no phase bar; its line says "plain repository · last change 3 h ago". The list shows the regions (files, last
+change, a halo when it changed recently); a region's page shows the regions it is connected with and its files, each
+with what it imports and calls and what imports and calls it (every name opens the file in the reader, which shows
+code with line numbers). The graph view says honestly that the structure map comes next, instead of drawing an empty
+pipeline.
+
 ## Graph view
 
 **List | Graph** in the header switches to a map of the whole pipeline (`?view=graph` links straight to it; the
@@ -661,7 +693,8 @@ marks it **not checked** instead of claiming a reproduced run.
 | `specs/.pipeline-state/continue.md` | The orchestrator's resume note: current stage, slice, pending gate / unanswered IDs. |
 | `specs/.pipeline-state/events.jsonl` | Which helper ran when: one JSON line per `SubagentStart` / `SubagentStop`, written by the hook `.claude/hooks/itinerary-events.sh` (agent type + id, active slice, first 600 chars of its final message). **Tracked in git** — it is history a person continuing the project cannot recreate. |
 | `specs/.pipeline-state/active-slice`, `current-stage` | Which piece is being built; whether a builder run was the walking skeleton. |
-| `git log` (one call) | File dates that survive a clone; commits made while a helper ran. |
+| `git log` (one call) | File dates that survive a clone; commits made while a helper ran; which regions and files changed recently. |
+| The project's source (`facts/extract.py`) | The structure: regions, files, and the imports and calls between them (see "Plain repositories"). |
 | `connections.json` + the files it names | The Document lens: per file, what it references (links, IDs, URLs) — see "connections.json". |
 
 `build-state.py` combines them into `state.json` (derived, git-ignored). "Where we are" is, in order:
