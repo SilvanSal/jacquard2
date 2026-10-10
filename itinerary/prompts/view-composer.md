@@ -24,7 +24,8 @@ found that way must be cited with path + line like any other evidence.
 4. **Small.** At most 3 views per problem. Per view at most 12 nodes (sequence: ≤ 8 lifelines, ≤ 20 messages;
    state machine: ≤ 12 states). Fold the rest into a single summarised element and list what you folded in
    `excluded` with the reason.
-5. **Standards.** UML diagrams follow **UML 2.5.1 (OMG)** semantics exactly (§5); architecture overviews follow the
+5. **Standards.** UML diagrams follow **UML 2.5.1 (OMG)** semantics exactly (§5); business processes across people,
+   roles and organisations follow **BPMN 2.0 (OMG)**; database schemas use **ER in crow's-foot notation**; architecture overviews follow the
    **C4 model**. Use the standard element/edge kinds below — never invent notation. Our own lifecycle/provenance
    visuals (halos, lens) are separate view types and are never dressed up as UML.
 6. **Neutral and person-centred.** Labels in the system's own vocabulary (class/function/table names) plus a plain
@@ -52,10 +53,14 @@ found that way must be cited with path + line like any other evidence.
 | The question is about… | View type (`notation`) | Use when |
 |---|---|---|
 | What happens when X, across parts, in order | `uml.sequence` | Runtime interaction between several components/services/objects; order and request/response matter |
-| The control flow / business process inside one part, with decisions and parallelism | `uml.activity` | One component or a business process; branches, loops, forks matter more than who talks to whom |
+| How a business process runs across people, roles, organisations — who does what | `bpmn.process` | Several participants (customer, support, billing, bank…); hand-offs and messages between them matter. E.g. "a customer disputes a charge → support → billing → bank" |
+| What the system does internally, step by step, with decisions and parallelism | `uml.activity` | Inside one component/service; branches, loops, forks matter more than who talks to whom |
 | Which states something can be in, and what moves it between them | `uml.state_machine` | An entity/screen/session with an explicit or implicit status field, enum or lifecycle |
 | What the system is made of / where X lives / what talks to what (static) | `c4.container` or `c4.component` | Orientation, ownership, boundaries, technologies; not behaviour |
+| Where things run (servers, cloud services, queues, regions) | `c4.deployment` (or `uml.deployment`) | Infrastructure, environment or scaling problems; configuration differs between environments |
 | Structure of types and their relationships | `uml.class` | Data-model or domain-model questions (fields, associations, multiplicities) |
+| The actual database tables, keys and cardinalities | `er.diagram` | Persistence questions; very often the root of data bugs (e.g. billing). Domain concepts → `uml.class`; real tables → `er.diagram` |
+| How a user moves between screens | `uml.state_machine` (states = screens) | Navigation/UX questions; no new notation — screens as states, user actions as triggers |
 | Where a value comes from and how it is transformed | `lineage` | Data-flow of one value/field through functions, config, storage (rendered as a UML activity with object flows) |
 | What a file/decision depends on / what builds on it | `lens` | Provenance and impact; uses the itinerary model directly |
 
@@ -73,10 +78,23 @@ found that way must be cited with path + line like any other evidence.
 - **uml.class**: `class` (attributes/operations listed only when evidenced), `interface`, `enumeration`; edges
   `association` (with multiplicities when evidenced), `aggregation`, `composition`, `generalization`,
   `realization`, `dependency`.
+- **bpmn.process** (BPMN 2.0): `pool` (participant) and `lane` (role) via `parent`; flow objects `start_event`,
+  `intermediate_event`, `end_event` (with `trigger`: none/message/timer/error/signal), `task` (with `type`: user/service/
+  manual/send/receive/script), `subprocess`, gateways `exclusive_gateway` (conditions on outgoing flows, one `default`),
+  `parallel_gateway`, `inclusive_gateway`, `event_based_gateway`, `data_object`/`data_store`; connections
+  `sequence_flow` (only within one pool), `message_flow` (only between pools), `association`. Exactly one start event
+  per process unless event-triggered alternatives are evidenced; every path reaches an end event.
+- **er.diagram** (crow's foot): `entity` (table; `attributes` with PK/FK markers and types when evidenced); edges
+  `relationship` with `cardinality` on both ends (`one`, `zero_or_one`, `many`, `one_or_many`, `zero_or_many`) and the
+  FK column as evidence; identifying vs non-identifying relationships when evidenced.
+- **c4.deployment / uml.deployment**: `deployment_node` (server, container runtime, cloud service; nesting via `parent`,
+  with `technology` and environment), `container_instance` / `artifact`; edges `relationship` / `communication_path`
+  with protocol when evidenced.
 - **c4.container / c4.component**: `person`, `software_system` (internal/external), `container` (with
   `technology`), `component` (with `technology`), boundary via `parent`; edges `relationship` with a verb phrase
   description and `technology`/protocol when evidenced.
-- **lineage**: `source` (input, config, DB column), `transform` (function/step, with path:line), `sink`
+- **lineage** (rendered as a UML activity with object flows — deliberately no second notation such as DFDs for the same
+  question): `source` (input, config, DB column), `transform` (function/step, with path:line), `sink`
   (storage/output); edges `flows_to` labelled with the value's name at that point.
 
 ## 6. Output (one JSON object)
@@ -115,7 +133,8 @@ itinerary model where one exists (so selection, lens and Brief work across views
 - Each view answers its stated question and nothing else; ≤ 3 views; size limits respected; folds listed.
 - Notation valid for UML 2.5.1 / C4: exactly one initial pseudostate per state-machine region; transitions use
   `trigger [guard] / effect`; sequence messages ordered and typed; activity decisions have guards on every outgoing
-  edge; C4 relationships have a verb description.
+  edge; C4 relationships have a verb description; BPMN: sequence flows stay inside one pool, message flows only cross
+  pools, exclusive gateways have conditions (one default), every path reaches an end event; ER: both cardinalities set.
 - Labels use the system's own names + plain wording; no blame, no speculation.
 - `brief_basket` and `likely_missing` are filled and evidenced.
 
