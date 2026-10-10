@@ -36,8 +36,8 @@ body:has(.app[data-mode="graph"]:not([data-pview]):not([data-view="gdetail"])) .
    face stands in until they have loaded. */
 @font-face { font-family: "Geist"; src: url("fonts/Geist-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
-@font-face { font-family: "Source Serif 4"; src: url("fonts/SourceSerif4-Roman-var.woff2") format("woff2"); font-weight: 200 900; font-style: normal; font-display: swap; }
-@font-face { font-family: "Source Serif 4"; src: url("fonts/SourceSerif4-Italic-var.woff2") format("woff2"); font-weight: 200 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "IM Fell English"; src: url("fonts/IMFellEnglish-Italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
 /* Itinerary — progress page. Tokens first; everything else uses them.
    Every colour is a light-dark() pair, so a theme is written once and follows the system's light / dark.
    <html data-theme> picks the material (theme.js); data-mode="light|dark" forces one mode (?mode=). */
@@ -1898,24 +1898,36 @@ html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
   .pv-why { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 }
 
-/* ── Grex: set like a scientific book or a dictionary, kept clean ──
-   One book serif (Source Serif 4, optical sizes) for everything readable, in every theme; labels in letter-spaced
-   small caps instead of monospace capitals; secondary lines in italic; tabular lining figures so times align.
-   Monospace stays for code, paths and IDs only. Diagrams (views/) keep their own face, like figures in a book. */
+/* ── Grex: a dictionary entry, two voices ──
+   Clinical voice: Inter, lowercase only, for everything the page says. Contrast voice: IM Fell English italic
+   (Bishop Fell's 17th-century Oxford types) with its swashes, case as written, for the glosses — "Phase 5 of 6",
+   "Demo · frozen at …", who is working. Text that is someone else's keeps its letters: file contents, code, paths,
+   IDs, what you type, and the diagrams (views/ keep their own face, like figures in a book). */
 html:root, html:root[data-theme] {
-  --font: "Source Serif 4", "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif;
+  --font: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-title: var(--font); --font-meta: var(--font);
+  --font-gloss: "IM Fell English", "Iowan Old Style", Garamond, Georgia, serif;
 }
-body { font-optical-sizing: auto; font-variant-numeric: lining-nums tabular-nums; }
-/* the headword */
-.hero h1.wordmark { font-family: var(--font); font-size: 30px; line-height: 1.1; font-weight: 600; letter-spacing: .005em; text-shadow: none; }
-.hero-feature { margin-top: 4px; font-variant-caps: all-small-caps; letter-spacing: .09em; font-size: 13.5px; }
-.hero h1, .detail-title, .gc-title { font-weight: 600; letter-spacing: 0; }
-/* labels: small caps, never shouted */
-:is(.eyebrow, .decision-kind, .decision-chosen .label, .gc-phase, .gc-sec h3, .gc-list .gc-k, .run-sub, .seg-n, .mv-h, .g-key .lg-mo-k,
-    .lz-head, .ab-see-h, .pv-pin, .pb-group-label) {
-  font-family: var(--font); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .09em; font-weight: 500; }
-.seg-n { letter-spacing: .02em; font-variant-caps: normal; }
-/* secondary lines read as a dictionary's italic gloss */
-:is(.status, .live, .focus-line, .track-cap) { font-style: italic; }
-.status-where { font-style: italic; }
+body { text-transform: lowercase; font-feature-settings: "cv11", "tnum"; font-variant-numeric: tabular-nums; }
+button, summary, label, option { text-transform: inherit; }   /* browsers reset case on controls */
+:is(code, pre, kbd, samp, .mono, input, textarea, select, [contenteditable], .md, #reader-body, .pv-sheet svg, .view-svg,
+    .tech-id, .lz-path, .lz-tip q, .gc-file-n, .ab-md-pre, .ab-note-id, .ab-ch-ev, .ab-ch-diffpre, .pv-ev-b, .pv-errs, .pb-pre) { text-transform: none; }
+/* capitals and letter-spaced labels give way to plain small letters */
+:is(.eyebrow, .decision-kind, .decision-chosen .label, .gc-phase, .gc-sec h3, .gc-list .gc-k, .run-sub, .mv-h, .g-key .lg-mo-k,
+    .lz-head, .ab-see-h, .pv-pin, .pb-group-label, .plabel) {
+  font-family: var(--font); text-transform: lowercase; letter-spacing: .01em; font-weight: 550; }
+.hero h1, .detail-title, .gc-title { font-weight: 600; letter-spacing: -.02em; }
+/* the headword: grex /ɡrɛks/ n. */
+.hero h1.wordmark { display: flex; align-items: baseline; gap: .38em; font-family: var(--font); font-size: 30px; line-height: 1.1;
+  font-weight: 650; letter-spacing: -.035em; text-shadow: none; }
+.wordmark .ipa { font-size: .62em; font-weight: 350; letter-spacing: 0; color: var(--muted); }
+.wordmark .pos { font-family: var(--font-gloss); font-style: italic; font-size: .66em; font-weight: 400; letter-spacing: 0; color: var(--muted); text-transform: none; }
+.hero-feature { margin-top: 5px; font-size: 13px; letter-spacing: 0; }
+/* the gloss voice */
+:is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos, .wordmark .pos) {
+  font-family: var(--font-gloss); font-style: italic; font-weight: 400; text-transform: none; letter-spacing: 0;
+  font-feature-settings: "swsh", "dlig"; }
+:is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) { font-size: 1.2em; line-height: 1.3; }
+.status-where { font-weight: inherit; }
+/* the trail is navigation, not a gloss: the clinical voice, lowercase */
+.status.trail { font-family: var(--font); font-style: normal; font-size: 13px; line-height: 1.5; text-transform: lowercase; font-feature-settings: "cv11", "tnum"; }

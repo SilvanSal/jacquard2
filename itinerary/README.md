@@ -10,9 +10,12 @@
 > - It is pure classical Latin, extremely short (4 letters), and the textbook biological example of independent
 >   solo cells uniting into an emergent, animal-like body — as the pipeline's separate agents become one build.
 >
-> The page is set like a scientific book or a dictionary, kept clean: the name as a headword, one book serif
-> (Source Serif 4), labels in small caps, glosses in italic. The folder, files and protocol names keep the
-> earlier working name `itinerary` so paths, hooks and links stay stable.
+> The page is set like a dictionary entry — `grex /ɡrɛks/ n.` — in two voices. The clinical voice is Inter, in
+> small letters only, for everything the page itself says. The contrast voice is IM Fell English italic (the
+> 17th-century types Bishop Fell gave Oxford's press), with its swashes and ligatures and the case as written, for
+> the glosses: "Phase 5 of 6 · Working", "Demo · frozen at …", "Piece 2 of 3". Text that belongs to someone else
+> keeps its letters: file contents, code, paths, IDs, what you type, and the diagrams. The folder, files and
+> protocol names keep the earlier working name `itinerary` so paths, hooks and links stay stable.
 
 A small web page that answers four questions about the project: **where is it, what happened, what's next,
 and does anything need me?**

@@ -1107,13 +1107,13 @@
 
   function renderHeader() {
     const name = projectName();
-    document.title = `${name} · Grex`;
+    document.title = `${name} · grex`;
     const feature = STATE && STATE.project.feature;
     const showFeature = feature && human(feature).toLowerCase() !== name.toLowerCase();
     // the viewer's name as a headword; the project (and its feature) is the line under it
     const sub = showFeature ? `${name} · ${human(feature)}` : name;
     let html = `<div class="hero-top">
-        <div class="hero-name"><h1 class="wordmark" lang="la">Grex</h1><p class="hero-feature" id="project-sub">${esc(sub)}</p></div>
+        <div class="hero-name"><h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(sub)}</p></div>
         <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     if (STATE) html += progressBar('');
