@@ -23,6 +23,8 @@
     }});
     $('question').textContent = view.question; $('explanation').textContent = view.why_this_notation;
     $('sheet').append(result.svg); $('evidence-name').textContent = '';
+    $('inferred-note').textContent = result.inferredNote || ''; $('inferred-note').hidden = !result.inferredNote;
+    const measured = result.verify ? result.verify() : []; if (measured.length) result.diagnostics.push(...measured);
     $('evidence-body').textContent = 'Hover, focus or select a diagram item; expand Evidence to read its source.';
     const scope = $('scope'); scope.replaceChildren();
     for (const [title, records] of [['Interpretations', [...view.elements,...view.edges].filter(i => i.inferred).map(i => ({what:i.label||i.id,why:i.reason}))], ['Excluded', view.excluded || []], ['Open questions', view.uncertainties || []], ['Worth checking next', spec.likely_missing || []]]) {

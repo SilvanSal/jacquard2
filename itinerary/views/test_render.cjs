@@ -68,3 +68,88 @@ test('canonical numbered sequence labels work without extra order fields',()=>{
   assert.equal(ItineraryViews.render(v).diagnostics.length,0);assert.equal(JSON.stringify(v),before);
   assert.ok(all(ItineraryViews.render(v).svg).some(n=>n.tagName==='tspan'&&n.textContent==='1: work()'));
 });
+
+// ---- Layout-quality checks (label clearance, edge corridors, quiet inference marking) ----
+const fs = require('node:fs'), path = require('node:path');
+const example = name => JSON.parse(fs.readFileSync(path.join(__dirname, 'examples', name), 'utf8')).views[0];
+const pathPoints = d => { const nums = d.match(/-?\d+(?:\.\d+)?/g).map(Number); const pts = []; for (let i = 0; i < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]); return pts; };
+const segments = pts => pts.slice(1).map((q, i) => [pts[i], q]).filter(([p, q]) => p[0] !== q[0] || p[1] !== q[1]);
+const run = (a1, a2, b1, b2) => Math.max(0, Math.min(Math.max(a1, a2), Math.max(b1, b2)) - Math.max(Math.min(a1, a2), Math.min(b1, b2)));
+// Longest stretch over which two orthogonal paths run parallel closer than `sep` px.
+function sharedRun(p, q, sep) {
+  let longest = 0;
+  for (const s of segments(p)) for (const t of segments(q)) {
+    const sh = s[0][1] === s[1][1], th = t[0][1] === t[1][1];
+    if (sh && th && Math.abs(s[0][1] - t[0][1]) < sep) longest = Math.max(longest, run(s[0][0], s[1][0], t[0][0], t[1][0]));
+    if (!sh && !th && Math.abs(s[0][0] - t[0][0]) < sep) longest = Math.max(longest, run(s[0][1], s[1][1], t[0][1], t[1][1]));
+  }
+  return longest;
+}
+const edgePaths = svg => all(svg).filter(n => n.tagName === 'g' && n.attributes['data-view-item']).map(g => ({id: g.attributes['data-view-item'], path: g.children.find(c => c.tagName === 'path' && c.attributes['marker-end'])})).filter(e => e.path).map(e => ({id: e.id, pts: pathPoints(e.path.attributes.d)}));
+const clear = (r, label) => r.lifelines.every(l => label.x >= l.x + 5 || label.x + label.width <= l.x - 5);
+
+test('sequence labels never cross another lifeline; gaps widen for long labels', () => {
+  const r = ItineraryViews.render(example('add-item.json'));
+  assert.ok(r.labels.length >= 4);
+  for (const l of r.labels) assert.ok(clear(r, l), l.id + ' label touches a lifeline');
+  assert.deepEqual(r.diagnostics, []);
+  // A very long label is wrapped and its gap widened rather than run through the next lifeline.
+  const long = seq([{...message(1, 'synch', 'a', 'c'), label: '1: doTheVeryLongOperation(withSeveralArguments, andMore, andEvenMoreText)'}, message(2, 'reply', 'c', 'a')],
+    [node('a', 'lifeline'), node('b', 'lifeline'), node('c', 'lifeline')]);
+  const lr = ItineraryViews.render(long);
+  for (const l of lr.labels) assert.ok(clear(lr, l), l.id + ' label touches a lifeline');
+  const [x0, x1] = lr.lifelines.map(l => l.x);
+  assert.ok(x1 - x0 > 205, 'first gap widened');
+  assert.ok(all(lr.svg).filter(n => n.tagName === 'text').some(n => n.attributes['paint-order'] === 'stroke'), 'label halo fallback');
+  assert.deepEqual(lr.diagnostics, []);
+});
+
+test('the label checker flags a label that would sit on a lifeline', () => {
+  const r = ItineraryViews.render(seq([message(1)]));
+  const probe = {x: r.lifelines[1].x - 20, width: 40};
+  assert.equal(clear(r, probe), false);
+});
+
+test('state machine: parallel edges into one state keep separate corridors and labels', () => {
+  const r = ItineraryViews.render(example('construct-item.json'));
+  const paths = edgePaths(r.svg); assert.equal(paths.length, 6);
+  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++)
+    assert.ok(sharedRun(paths[i].pts, paths[j].pts, 6) <= 2, paths[i].id + ' and ' + paths[j].id + ' share a corridor');
+  const ends = ['name-bad', 'date-bad'].map(id => paths.find(p => p.id === id).pts.at(-1));
+  assert.ok(Math.abs(ends[0][0] - ends[1][0]) >= 20 && ends[0][1] === ends[1][1], 'distinct ports on the same side of "Construction rejected"');
+  const [a, b] = ['name-bad', 'date-bad'].map(id => r.labels.find(l => l.id === id));
+  assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, 'labels do not overlap');
+  assert.deepEqual(r.diagnostics, []);
+});
+
+test('state machine routing separates a forced shared corridor (two edges, same two states)', () => {
+  const v = {question: 'Q', notation: 'uml.state_machine', elements: [node('i', 'initial'), node('a', 'state'), node('b', 'state'), node('c', 'state'), node('d', 'state')],
+    edges: [edge('t0', 'i', 'a', {kind: 'transition'}), edge('t1', 'a', 'b', {kind: 'transition', trigger: 'go'}), edge('t2', 'b', 'a', {kind: 'transition', trigger: 'back'}),
+      edge('t3', 'a', 'd', {kind: 'transition', trigger: 'skip'}), edge('t4', 'c', 'd', {kind: 'transition', trigger: 'next'}), edge('t5', 'a', 'd', {kind: 'transition', trigger: 'again'})]};
+  const r = ItineraryViews.render(v), paths = edgePaths(r.svg);
+  for (let i = 0; i < paths.length; i++) for (let j = i + 1; j < paths.length; j++)
+    assert.ok(sharedRun(paths[i].pts, paths[j].pts, 6) <= 2, paths[i].id + ' and ' + paths[j].id + ' share a corridor');
+  assert.deepEqual(r.diagnostics, []);
+});
+
+test('highlight overlays sit beneath every edge line', () => {
+  const v = example('construct-item.json');
+  const r = ItineraryViews.render(v);
+  const [halo, edges] = r.svg.children.filter(n => n.tagName === 'g');
+  assert.ok(halo.children.some(n => n.attributes.stroke === '#ad650b'), 'amber overlay exists in the underlay');
+  assert.ok(!all(edges).some(n => n.attributes.stroke === '#ad650b' && Number(n.attributes['stroke-width']) > 3));
+});
+
+test('inferred marking is quiet: one view note when everything is inferred, small tags when mixed', () => {
+  const all1 = ItineraryViews.render(example('construct-item.json'));
+  assert.match(all1.inferredNote, /^All states and transitions .* inferred/);
+  assert.equal(all(all1.svg).filter(n => n.tagName === 'text' && n.textContent === 'inferred').length, 0);
+  assert.ok(!all(all1.svg).some(n => n.attributes['stroke-dasharray'] === '2 5'), 'no dotted halo');
+  assert.ok(!all1.svg.children.filter(n => n.tagName !== 'defs').flatMap(all).some(n => n.attributes.stroke === '#315ea8' || n.attributes.fill === '#315ea8'), 'nothing is recoloured when everything is inferred');
+  const mixed = ItineraryViews.render(example('add-item.json'));
+  assert.equal(mixed.inferredNote, '');
+  assert.equal(all(mixed.svg).filter(n => n.tagName === 'text' && n.textContent === 'inferred').length, 2);
+  assert.ok(!all(mixed.svg).some(n => n.attributes['stroke-dasharray'] === '2 5'), 'no dotted halo');
+  const amber = all(mixed.svg).filter(n => n.attributes.stroke === '#ad650b');
+  assert.ok(amber.length > 0, 'highlight stays amber');
+});
