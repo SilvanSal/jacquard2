@@ -45,8 +45,10 @@
    * the relation stubs lift off into it (create → relSvg); these offsets keep the names out of it */
   const LANE = [18, 26, 34];
 
-  // the stroke: Béziers through the points, densely sampled with arc length (for placing along it)
-  function ownerStroke() {
+  // the stroke: Béziers through the points, densely sampled with arc length (for placing along it). sx stretches it
+  // sideways (the map follows the window's width, its height stays): the Béziers are made from the unstretched points
+  // and then stretched, so every point keeps its height; fromBase(v) is where a share v of the unstretched length lies
+  function ownerStroke(sx = 1) {
     const pts = OWNER.map(([x, y]) => [y * SC, (OX - x) * SC]);   // turned 90° counter-clockwise
     const n = pts.length;
     const ext = [[2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]], ...pts, [2 * pts[n - 1][0] - pts[n - 2][0], 2 * pts[n - 1][1] - pts[n - 2][1]]];
@@ -57,19 +59,25 @@
       const d1 = dist(p0, p1), d2 = dist(p1, p2), d3 = dist(p2, p3);
       const b1 = [0, 1].map((k) => (d1 * d1 * p2[k] - d2 * d2 * p0[k] + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1[k]) / (3 * d1 * (d1 + d2)));
       const b2 = [0, 1].map((k) => (d3 * d3 * p1[k] - d2 * d2 * p3[k] + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2[k]) / (3 * d3 * (d3 + d2)));
-      segs.push([p1, b1, b2, p2]);
+      segs.push([p1, b1, b2, p2].map((p) => [p[0] * sx, p[1]]));
     }
     const bez = (s, t) => { const u = 1 - t; return [0, 1].map((k) => u * u * u * s[0][k] + 3 * u * u * t * s[1][k] + 3 * u * t * t * s[2][k] + t * t * t * s[3][k]); };
     const N = 24, S = [];
-    let L = 0, prev = null;
+    let L = 0, L0 = 0, prev = null;
     segs.forEach((s, si) => {
       for (let i = si ? 1 : 0; i <= N; i++) {
         const t = i / N, p = bez(s, t);
-        if (prev) L += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+        if (prev) { L += Math.hypot(p[0] - prev[0], p[1] - prev[1]); L0 += Math.hypot((p[0] - prev[0]) / sx, p[1] - prev[1]); }
         prev = p;
-        S.push({ x: p[0], y: p[1], l: L, si, t });
+        S.push({ x: p[0], y: p[1], l: L, l0: L0, si, t });
       }
     });
+    const fromBase = (v) => {
+      const s0 = Math.max(0, Math.min(1, v)) * L0;
+      let lo = 0, hi = S.length - 1;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m].l0 < s0) lo = m; else hi = m; }
+      return S[lo].l + (S[hi].l - S[lo].l) * ((s0 - S[lo].l0) / ((S[hi].l0 - S[lo].l0) || 1));
+    };
     const find = (s) => { let lo = 0, hi = S.length - 1; s = Math.max(0, Math.min(L, s)); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m].l < s) lo = m; else hi = m; } return [S[lo], S[hi], (s - S[lo].l) / ((S[hi].l - S[lo].l) || 1)]; };
     const at = (s) => { const [a, b, f] = find(s); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, th: Math.atan2(b.y - a.y, b.x - a.x) }; };
     // where along the Béziers an arc length lies (segment, t)
@@ -105,10 +113,10 @@
       return [-ty / l, tx / l];
     };
     const off = (s, dd) => { const p = at(s), q = right(s); return { x: p.x + q[0] * dd, y: p.y + q[1] * dd }; };
-    return { L, at, d, outward, right, off, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
+    return { L, sx, at, d, outward, right, off, fromBase, samples: (step) => { const o = []; for (let s = 0; s <= L; s += step) o.push(at(s)); return o; } };
   }
   let STROKE = null;
-  const stroke = () => STROKE || (STROKE = ownerStroke());
+  const stroke = (sx = 1) => (STROKE && STROKE.sx === sx ? STROKE : (STROKE = ownerStroke(sx)));
 
   /* The linear layout's flow line: straight runs joined by rounded right-angle corners (quarter arcs of radius rad),
    * with the same interface as the owner's stroke (arc length → point, a stretch as a path, its sides, samples), so
@@ -453,6 +461,33 @@
   }
   // the circle itself; a finished step also carries a fine white kiln line inside its disc (the stamp's mark)
   const coreSvg = (v, R) => `<circle class="core" r="${r1(coreR(v, R))}"/>` + (v === 'done' ? `<circle class="bk-in" r="${r1(R * 0.52)}"/>` : '');
+  /* The phase's elaboration, in the header planets' vocabulary (app.js planetSvg): the further on its phase, the
+   * richer a step's body — 01 bare · 02 + a ring · 03 + a hollow core (solid circles only; it stands in for a finished
+   * step's kiln line) · 04 + a fine outer ring · 05 + 8 ticks · 06 12 ticks and a double fine rim. On the map it is
+   * pressed into a thin band just outside the circle (≤ 10 world px, so the names keep their places; they clear its
+   * outer edge); a finished step's baked ring is its first ring. Thin non-scaling strokes in the state's colour. */
+  const SOLID = new Set(['done', 'partial', 'current', 'waiting', 'next']);
+  const ORN_OUT = [0, 0.38, 0.38, 0.7, 0.85, 1.08];
+  const ornLv = (n) => Math.max(0, Math.min(5, n.level || 0));
+  const ornBand = (n) => Math.min(coreR(n.vis, n.R) * 1.1, 10);
+  const ornOut = (n) => coreR(n.vis, n.R) + ornBand(n) * ORN_OUT[ornLv(n)];
+  function ornSvg(n) {
+    const lv = ornLv(n), cr = coreR(n.vis, n.R), B = ornBand(n), C = (cls, r) => `<circle class="${cls}" r="${r1(r)}"/>`;
+    if (!lv) return '';
+    let o = n.vis === 'done' ? '' : C('orn', cr + 0.38 * B);
+    if (lv >= 3) o += C('orn orn-fine', cr + 0.7 * B);
+    if (lv >= 4) {
+      const k = lv >= 5 ? 12 : 8, a0 = cr + 0.5 * B, a1 = cr + 0.85 * B;
+      let d = '';
+      for (let i = 0; i < k; i++) { const t = (i / k) * TAU, c = Math.cos(t), sn = Math.sin(t); d += `M${r1(c * a0)} ${r1(sn * a0)}L${r1(c * a1)} ${r1(sn * a1)}`; }
+      o += `<path class="orn orn-tick" d="${d}"/>`;
+    }
+    if (lv >= 5) o += C('orn orn-fine', cr + 0.95 * B) + C('orn orn-fine', cr + 1.08 * B);
+    return `<g class="orns" aria-hidden="true">${o}</g>`;
+  }
+  // the circle with its phase's hollow core (from the third phase on), else coreSvg
+  const stepCoreSvg = (n) => (ornLv(n) >= 2 && SOLID.has(n.vis)
+    ? `<circle class="core" r="${r1(coreR(n.vis, n.R))}"/><circle class="orn-kiln" r="${r1(coreR(n.vis, n.R) * 0.5)}"/>` : coreSvg(n.vis, n.R));
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
   /* The veil as a reusable drawing (the Document lens lays it under its own content, in its own SVG): organic white
@@ -486,7 +521,7 @@
   }
 
   // ───────── model + layout ─────────
-  function buildGraph(d, layout, need, kd) {
+  function buildGraph(d, layout, need, kd, sx = 1) {
     const { CAT } = d;
     if (layout === 'linear') linScale(kd);
     const feature = d.feature || '[feature]';
@@ -625,7 +660,7 @@
     // a step's node (shared by both layouts): its place, state, alert, decisions
     function makeStage(a, ph, i, x, y, s, extra) {
       const n = add(Object.assign({ id: 's:' + a.s.id, kind: 'stage', sid: a.s.id, stage: a.s, x, y, s, idx: i, R: a.R, status: a.status, frac: a.frac, vis: a.vis, upNext: a.status === 'next',
-        alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, phase: ph, items: a.items }, extra));
+        alert: (d.alerts && d.alerts[a.s.id]) || null, parallel: d.running ? d.running(a.s.id) >= 2 : false, lines: a.lines, phase: ph, level: phases.indexOf(ph), items: a.items }, extra));
       stageNode.set(a.s.id, n);
       // your decisions: not a node of their own — a tiny mark on the circle (details in the step's panel)
       if ((a.s.gates || []).length) {
@@ -735,7 +770,8 @@
       if (cur.length) rowsPh.push(cur);
       const loopPh = phases.find((ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice));
       // per step: how far its name sits from the circle (clear of its halo's rings), its name's and its tree's size
-      const ringR = (a) => { const R = a.R, v = a.vis; return v === 'current' ? 4.6 * R : v === 'waiting' ? 3.1 * R : a.status === 'next' ? 2.85 * R : v === 'partial' ? 2.5 * R : v === 'done' ? 1.45 * R : coreR(v, R); };
+      // (and of its phase's elaboration, ornSvg)
+      const ringR = (a) => { const R = a.R, v = a.vis; return Math.max(ornOut({ vis: v, R, level: phases.findIndex((ph) => ph.id === a.s.phase) }), v === 'current' ? 4.6 * R : v === 'waiting' ? 3.1 * R : a.status === 'next' ? 2.85 * R : v === 'partial' ? 2.5 * R : v === 'done' ? 1.45 * R : coreR(v, R)); };
       const capW = (t) => measure(t.toUpperCase(), PF) + t.length * 1.6;
       const info = seq.map((q, i) => {
         const a = q.a;
@@ -923,7 +959,7 @@
         lin: { rows, need: nd, zones: (z) => (z === 't' ? zt : laneN(z)), laneY, colL, colR, vias } };
     }
     if (layout === 'linear') return linear();
-    const K = stroke();
+    const K = stroke(sx);
     const isLoopPh = (ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice);
     const li = phases.findIndex(isLoopPh);
     const part = (q) => (li < 0 ? 'pre' : phases.indexOf(q.ph) < li ? 'pre' : phases.indexOf(q.ph) === li ? 'loop' : 'post');
@@ -941,7 +977,7 @@
       ix.forEach((i, k) => { uOf[i] = ix.length === 1 ? (a + b) / 2 : a + (b - a) * (w[k] / u); });
     });
     const pos = uOf;
-    const sOf = (v) => K.L * v;
+    const sOf = (v) => K.fromBase(v);   // a share of the unstretched stroke: the step keeps its height when stretched
     const LH = 14;                       // step label line height
     const stages = seq.map(({ a, ph }, i) => {
       const s = sOf(pos[i]);
@@ -1019,7 +1055,7 @@
       const outer = n.part === 'loop';
       [[1, outer ? 12 : 0, [0, 12, 26]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
         const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
-        const dd = cr + 7 + far;
+        const dd = Math.max(cr, ornOut(n) - 3) + 7 + far;   // clear of its phase's elaboration (ornSvg)
         if (sgn < 0) far = fi * 12;
         const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, LS_MAX, n.x);
         let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, n.id);
@@ -1166,7 +1202,7 @@
       const w = measure(m.label, AF) + 8;
       return { owner: m.owner, x0: m.hx < 0 ? m.x - w : m.x - 4, x1: m.hx < 0 ? m.x + 4 : m.x + w, y0: m.y - 7, y1: m.y + 7 };
     });
-    return { layout: 'organic', nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
+    return { layout: 'organic', sx, vfit: { y0: SB.y0 - 100, y1: SB.y1 + 84 }, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
   }
 
   // ───────── drawing ─────────
@@ -1177,8 +1213,9 @@
     const uid = 'h-' + String(n.sid).replace(/[^\w-]/g, '_');
     const hs = haloSvg(n, uid, live);
     const halo = (hs ? `<g class="${HK[v] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(n, n.alert.live && !reduced()) : '');
-    // not started: a smaller grey circle; skipped: a dashed outline; now: a larger one; otherwise solid black
-    const core = coreSvg(v, R);
+    // not started: a smaller grey circle; skipped: a dashed outline; now: a larger one; otherwise solid black — with
+    // its phase's elaboration (ornSvg)
+    const core = stepCoreSvg(n) + ornSvg(n);
     // a decision of yours at this step: a tiny mark at the circle's upper right
     let mark = '';
     if (n.gate) {
@@ -1437,6 +1474,7 @@
     let view = { k: 1, x: 0, y: 0 };
     let W = 0, H = 0;
     let fitted = false;
+    let sxCur = 1;             // the organic map's sideways stretch (wantSx): its width follows the window's
     let hoverId = null, focusId = null, popId = null;
     let inset = 0;             // px covered by the detail panel on the right
     let saved = null;          // the view before the panel opened
@@ -1504,11 +1542,7 @@
             ${lookSection}
           </div>
         </div>
-      <div class="g-ctrl" role="group" aria-label="Zoom">
-        <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
-        <button type="button" data-z="in" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
-        <button type="button" data-z="fit" class="g-fit" aria-label="Fit the whole map" title="Fit the whole map (0)">Fit</button>
-        </div>
+        <button type="button" class="g-fit" aria-label="Fit the whole map" title="Fit the whole map (0)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="1.5"/><path d="M6.6 6.6 4.2 4.2M4.2 6.4V4.2h2.2M9.4 6.6l2.4-2.4M9.6 4.2h2.2v2.2M6.6 9.4l-2.4 2.4M4.2 9.6v2.2h2.2M9.4 9.4l2.4 2.4M11.8 9.6v2.2H9.6"/></svg></button>
       </div>`;
     const svg = host.querySelector('.g-svg');
     const vp = host.querySelector('.g-vp');
@@ -1568,8 +1602,8 @@
       const t = { k, x: px - (px - view.x) * f, y: py - (py - view.y) * f };
       if (animate) animateTo(t, 260); else { if (anim) { cancelAnimationFrame(anim); anim = null; } view = t; apply(); }
     }
-    const PADB = 62;           // the cell and the phase card keep clear of the bottom band (the legend, the zoom buttons)
-    // the fitted map keeps clear of the bottom band as it is drawn: the dock (Map view menu + zoom buttons) —
+    const PADB = 62;           // the cell and the phase card keep clear of the bottom band (the legend, the fit button)
+    // the fitted map keeps clear of the bottom band as it is drawn: the dock (Map view menu + fit button) —
     // measured. The key lives in the Map view menu now, so no key strip takes canvas any more
     const CTLB = 6;            // the dock's distance from the bottom edge (style.css)
     function bandB() {
@@ -1577,15 +1611,55 @@
       return (c ? c.offsetHeight + CTLB : 0) + 4;
     }
     const PADT = 10, PADX = 18;  // the fit's air above the map and at its sides
+    // what the fit frames vertically: the bounds — organic: at least the stroke with a fixed band for the names above
+    // and below it (vfit), so the height fitted, and with it every step's height on screen, does not change with the
+    // names' places as the map is stretched
+    function vFrame(g = G) {
+      const b = g.bounds;
+      if (!g.vfit) return { y: b.y, h: b.h };
+      const y0 = Math.min(b.y, g.vfit.y0), y1 = Math.max(b.y + b.h, g.vfit.y1);
+      return { y: y0, h: y1 - y0 };
+    }
     function fitK() {
       if (!G || !W || !H) return 1;
       const b = G.bounds;
-      return Math.min(K_MAX, Math.min((visW() - PADX * 2) / b.w, (H - PADT - bandB()) / b.h));
+      return Math.min(K_MAX, Math.min((visW() - PADX * 2) / b.w, (H - PADT - bandB()) / vFrame().h));
+    }
+    /* The window's width: the organic map keeps its height (fitted by it, as ever: nodes, names and their sizes stay
+     * put vertically) and is stretched sideways to fill the width — its layout's x, not a zoom (circles stay round,
+     * names keep their size; the names and trees are placed afresh on the stretched stroke). Within SXR; beyond it
+     * the fit falls back to the uniform scale. Only while the map is as fitted (a view the reader zoomed or panned is
+     * kept, layout and all); "fit" (button, key 0) stretches it to the window again. */
+    const SXR = [0.5, 3.2];
+    // the map's width on screen when fitted by its height, and the width it should fill (a hair narrower than the
+    // pane, so the height, not the width, sets the fitted scale)
+    const sxClamp = (v) => Math.max(SXR[0], Math.min(SXR[1], Math.round(v * 1000) / 1000));
+    const fitWOf = (g) => g.bounds.w * Math.min(K_MAX, (H - PADT - bandB()) / vFrame(g).h);
+    const goalW = () => (visW() - PADX * 2) * 0.985;
+    function wantSx() {
+      if (!G || G.layout !== 'organic' || !W || !H) return sxCur;
+      return sxClamp(G.sx * goalW() / fitWOf(G));
+    }
+    // the stretch for this window, from the unstretched map every time (the same window → the same map): a first
+    // guess in proportion, then the line through the two (the names do not stretch, so the width is not quite
+    // proportional to it)
+    function stretch(data) {
+      const g1 = G.sx === 1 ? G : buildGraph(data, layout, null, null, 1), w1 = fitWOf(g1);
+      const s1 = sxClamp(goalW() / w1);
+      let sx = s1, g = s1 === 1 ? g1 : buildGraph(data, layout, null, null, s1);
+      if (Math.abs(s1 - 1) > 0.01) { const w2 = fitWOf(g); if (Math.abs(w2 - w1) > 1) sx = sxClamp(1 + (goalW() - w1) * (s1 - 1) / (w2 - w1)); }
+      if (sx !== s1) g = sx === 1 ? g1 : buildGraph(data, layout, null, null, sx);
+      sxCur = sx; G = g;
+    }
+    // fit: stretched to the window again (rebuilt when that changes it), the whole map in view
+    function refit(ms) {
+      if (G && G.layout === 'organic' && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) { fitted = false; fitSnap = null; render(); return; }
+      animateTo(fitView(), ms);
     }
     function fitView() {
       if (!G) return view;
-      const b = G.bounds, k = fitK(), hb = H - PADT - bandB();
-      return { k, x: (visW() - b.w * k) / 2 - b.x * k, y: PADT + (hb - b.h * k) / 2 - b.y * k };
+      const b = G.bounds, k = fitK(), hb = H - PADT - bandB(), f = vFrame();
+      return { k, x: (visW() - b.w * k) / 2 - b.x * k, y: PADT + (hb - f.h * k) / 2 - f.y * k };
     }
     function centreOn(n, k, dx = 30, dy = 30) {
       return { k, x: visW() / 2 - (n.x + dx) * k, y: (H - PADB) / 2 - (n.y + dy) * k };
@@ -1633,7 +1707,11 @@
           if (Math.abs(k - kd) / kd < 0.04) break;
           kd = k;
         }
-      } else G = buildGraph(data, layout);
+      } else {
+        G = buildGraph(data, layout, null, null, sxCur);
+        // as fitted: stretched to the window (rebuilt only when the window asks for a clearly different stretch)
+        if ((!fitted || untouched()) && W && H && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) stretch(data);
+      }
       svg.dataset.layout = layout;
       relMemo = new Map(); strokeGrid = null; warmStep = null;
       gR.innerHTML = G.regions.map((r) => {
@@ -1762,7 +1840,131 @@
      * nearer the normal (the outer arc), like an arc diagram. A stub's tip keeps the clearance from the stroke, and it
      * never runs into a name or another circle (shortened first, then turned towards the normal). */
     const MAXA = 1.2;
-    function fanOf(q, ends, Z, clr, memo) {
+    /* The pointed step's own stubs (the hub) do not fan round the normal: they share out the free room round it. A
+     * direction is blocked where its stub (to the junction dot, with a margin) would touch a name, another circle or
+     * the stroke (in a cone that keeps the tip's clearance — the stroke's two tangents are always blocked, which cuts
+     * the circle into its two sides); the room of a side is its free directions that face (within FACE) a step its
+     * lines lead to. Each side's lines divide that room evenly, in proportion to the free arcs (each line in the middle
+     * of its equal share), in the order of where they lead, so they do not cross at the step. Tips stay ≥ two
+     * arrowheads apart: when a side lacks the room its stubs grow (up to 2.1×), then every other one steps out to a
+     * second ring, and a side that holds fewer than it has hands lines over to the other. Lines no room holds are
+     * returned (fanOf fans them out as before). Deterministic: same map, zoom step and lines → same stubs. */
+    const HB = 240, HUBL = [1, 1.3, 1.65, 2.1], FACE = 1.75;
+    function hubFan(q, ends, Z, clr, memo) {
+      const e = coreR(q.vis, q.R) + 2.5, ext = G.K.right(q.s), w = TAU / HB;
+      const gap = Math.max(11 / view.k, 2 * Z.dot + 6 / view.k);   // two arrowheads side by side, with air
+      const gmin = (L) => Math.max(0.22, 2 * Math.asin(Math.min(1, gap / (2 * L))));
+      // the free directions at stub length L (strict: the tip keeps the whole clearance from the stroke)
+      const mask = (L, strict) => {
+        const mk = `hub:${q.id}:${r1(L)}:${strict ? 1 : 0}`;
+        if (memo && memo.has(mk)) return memo.get(mk);
+        const reach = L + Z.dot + 12, cl = Math.min(clr, L * 0.85) * (strict ? 1 : 0.5);
+        const obs = OBS.filter((Lb) => Lb.x0 < q.x + reach && Lb.x1 > q.x - reach && Lb.y0 < q.y + reach && Lb.y1 > q.y - reach);
+        const circ = G.stages.filter((v) => v !== q && Math.hypot(v.x - q.x, v.y - q.y) < reach + coreR(v.vis, v.R) + 8);
+        const n = Math.max(4, Math.ceil((L - e) / 4)), ok = [];
+        for (let i = 0; i < HB; i++) {
+          const ux = Math.cos((i + 0.5) * w), uy = Math.sin((i + 0.5) * w);
+          let f = true;
+          for (let j = 1; j <= n && f; j++) {
+            const r = e + (L - e) * j / n, x = q.x + ux * r, y = q.y + uy * r, tip = j === n;
+            if (obs.some((Lb) => inBox(x, y, Lb, 3 + (tip ? Z.dot + 2 : 1)))) f = false;
+            else if (circ.some((v) => Math.hypot(v.x - x, v.y - y) < coreR(v.vis, v.R) + (tip ? Z.dot + 6 : 5))) f = false;
+            else if (r > L * 0.4 && nearStroke(x, y, cl * r / L)) f = false;
+          }
+          ok.push(f);
+        }
+        if (memo) memo.set(mk, ok);
+        return ok;
+      };
+      // one side's free arcs at length L (as angles off that side's normal o) — only the directions that face (within
+      // FACE) one of the steps its lines lead to: a stub never starts its line backwards — and its n equal shares
+      const bear = (list) => list.map((x) => { const dx = x.other.x - q.x, dy = x.other.y - q.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; });
+      const shares = (L, o, n, strict, cone) => {
+        const ok = mask(L, strict), arcs = [];
+        const off = (a) => Math.atan2(o[0] * Math.sin(a) - o[1] * Math.cos(a), o[0] * Math.cos(a) + o[1] * Math.sin(a));
+        const bins = [];
+        for (let i = 0; i < HB; i++) {
+          const a = (i + 0.5) * w, t = off(a), c = Math.cos(a), sn = Math.sin(a);
+          if (Math.abs(t) < Math.PI / 2 && (!cone || cone.some((v) => v[0] * c + v[1] * sn >= Math.cos(FACE)))) bins.push({ i, t });
+        }
+        bins.sort((p, r) => p.t - r.t);
+        let cur = null;
+        bins.forEach((b) => { if (ok[b.i]) { if (!cur) arcs.push(cur = { t0: b.t - w / 2, len: 0, bins: [] }); cur.len += w; cur.bins.push(b.i); } else cur = null; });
+        const use = arcs.filter((A) => A.bins.length >= 3);    // no slivers
+        const F = use.reduce((t, A) => t + A.len, 0);
+        const ts = [];
+        for (let k = 0; k < n; k++) {
+          let p = (k + 0.5) / n * F;
+          for (const A of use) { if (p <= A.len) { ts.push(A.t0 + p); break; } p -= A.len; }
+        }
+        return { F, ts, fit: F > 0 && F / n >= gmin(L) };
+      };
+      const rotO = (o, t) => [o[0] * Math.cos(t) - o[1] * Math.sin(t), o[0] * Math.sin(t) + o[1] * Math.cos(t)];
+      const tips = new Map(), sideOf = new Map(ends.map((x) => [x, x.side])), left = [];
+      const rawOf = (x, sd) => { const o = [ext[0] * sd, ext[1] * sd], dx = x.other.x - q.x, dy = x.other.y - q.y; return Math.atan2(o[0] * dy - o[1] * dx, o[0] * dx + o[1] * dy); };
+      // the rooms tried in turn: facing the steps and keeping the stroke's clearance, then without the clearance
+      const ROOMS = [[true, 1], [false, 1]];
+      // how many stubs a side holds without crowding (at the best length, in the first room it has)
+      const cap = (sd) => {
+        const o = [ext[0] * sd, ext[1] * sd];
+        for (const [strict, fc] of ROOMS) { const c = Math.max(...HUBL.map((f) => Math.floor(shares(Z.stub * f, o, 1, strict, fc && bear(ends)).F / gmin(Z.stub * f) + 1e-6))); if (c) return c; }
+        return 0;
+      };
+      // a side that cannot hold its lines hands the ones leading nearest the other side over to it, while it has room
+      const cp = { 1: cap(1), '-1': cap(-1) }, cnt = (sd) => ends.filter((x) => sideOf.get(x) === sd).length;
+      [1, -1].forEach((sd) => {
+        while (cnt(sd) > cp[sd] && cnt(-sd) < cp[-sd]) {
+          const x = ends.filter((y) => sideOf.get(y) === sd).sort((p, r) => Math.abs(rawOf(r, sd)) - Math.abs(rawOf(p, sd)) || (p.other.id < r.other.id ? -1 : 1))[0];
+          sideOf.set(x, -sd);
+        }
+      });
+      for (const sd of [1, -1]) {
+        const o = [ext[0] * sd, ext[1] * sd];
+        // in the order of where they lead (ties: the shorter span first, then by name — stable between renders); a line
+        // to a step behind this side wraps round the nearer end of it, so its bearing is mirrored about that end: the
+        // farther round it goes, the farther from that end its stub (wrapped chords nest instead of crossing)
+        const raw = (x) => { const t = rawOf(x, sd); return t > Math.PI / 2 ? 1.5 * Math.PI - t : t < -Math.PI / 2 ? -1.5 * Math.PI - t : t; };
+        const L0 = ends.filter((x) => sideOf.get(x) === sd).sort((p, r) => raw(p) - raw(r) || p.span - r.span || (p.other.id < r.other.id ? -1 : 1));
+        if (!L0.length) continue;
+        // two that lead almost the same way nest like an arc diagram: the nearer (along the stroke) takes the stub
+        // nearer the stroke, the farther one the outer arc — so their chords do not cross once they leave the step
+        for (let pass = 0; pass < L0.length; pass++) {
+          let sw = false;
+          for (let i = 0; i + 1 < L0.length; i++) {
+            const p = L0[i], r = L0[i + 1], m = (raw(p) + raw(r)) / 2;
+            if (Math.abs(raw(r) - raw(p)) < 0.1 && (m > 0 ? p.span < r.span : p.span > r.span)) { L0[i] = r; L0[i + 1] = p; sw = true; }
+          }
+          if (!sw) break;
+        }
+        // the shortest stubs that fit on one ring, else on two (every other stub stepped out, where that one is clear),
+        // in the first room that holds them; no room holds them: they fan out as any other step's (fanOf)
+        const binOf = (u) => Math.floor(((Math.atan2(u[1], u[0]) + TAU) % TAU) / w);
+        const gring = (L) => Math.max(0.12, Math.asin(Math.min(1, gap / (2 * L))), Math.asin(Math.min(1, (Z.dot + Z.head * 0.6) / L)));
+        const ringOK = (c) => c.S.F > 0 && c.S.F / L0.length >= gring(c.L) && c.S.ts.every((t, k) => !(k % 2) || mask(c.L * 1.45, c.strict)[binOf(rotO(o, t))]);
+        let pick = null;
+        for (const [strict, fc] of ROOMS) {
+          const cs = HUBL.map((f) => ({ L: Z.stub * f, S: shares(Z.stub * f, o, L0.length, strict, fc && bear(L0)), strict }));
+          pick = cs.find((c) => c.S.fit) || cs.filter(ringOK).map((c) => Object.assign(c, { ring: true }))[0];
+          if (pick) break;
+        }
+        if (!pick) { left.push(...L0); continue; }
+        const outer = pick.ring ? pick.L * 1.45 : 0, okO = outer ? mask(outer, pick.strict) : null;
+        L0.forEach((x, k) => {
+          const u = rotO(o, pick.S.ts[k]), A = { x: q.x + u[0] * e, y: q.y + u[1] * e };
+          const l = outer && k % 2 && okO[binOf(u)] ? outer : pick.L;
+          const b = { x: q.x + u[0] * l, y: q.y + u[1] * l };
+          // a stub turned more than a right angle away from where its line leads makes the chord loop back: dear
+          const dx = x.other.x - q.x, dy = x.other.y - q.y, off = Math.acos(Math.max(-1, Math.min(1, (u[0] * dx + u[1] * dy) / (Math.hypot(dx, dy) || 1))));
+          tips.set(x, { a: A, b, u, bad: (pick.strict ? 0 : 1) + Math.max(0, off - Math.PI / 2) * 0.5 });
+        });
+      }
+      // tips that still come too close (no room even so): dear, for the side search
+      const tl = [...tips.values()];
+      tl.forEach((P, i) => tl.slice(i + 1).forEach((R) => { if (Math.hypot(P.b.x - R.b.x, P.b.y - R.b.y) < gap) R.bad += 2; }));
+      tips.forEach((t, x) => { x.tip = t; });
+      return left;
+    }
+    function fanOf(q, ends, Z, clr, memo, hub) {
       const key = q.id + ':' + ends.map((x) => x.other.id + (x.ch.side > 0 ? '+' : '-')).join(',');
       if (memo && memo.has(key)) { memo.get(key).forEach((t, i) => { ends[i].tip = t; }); return; }
       const ext = G.K.right(q.s), e = coreR(q.vis, q.R) + 2.5;
@@ -1787,11 +1989,14 @@
         const lim = Math.acos(Math.min(0.95, (clr + Z.dot) / Z.stub));
         x.a = Math.max(-lim, Math.min(lim, aim * (1 - w)));
       });
+      // the pointed step shares out its room (hubFan); what finds none there fans out as below
+      const rest = hub ? hubFan(q, ends, Z, clr, memo) : ends;
+      if (!rest.length) { if (memo) memo.set(key, ends.map((x) => x.tip)); return; }
       [1, -1].forEach((sd) => {
         const raw = (x) => { const dx = x.other.x - q.x, dy = x.other.y - q.y; return Math.atan2(x.o[0] * dy - x.o[1] * dx, x.o[0] * dx + x.o[1] * dy); };
         // in the order of where they lead; ties (straight out): the side they lead to, then nested — on each side the
         // nearer relation (along the stroke) nearer that side, the farther one nearer the middle (the outer arc)
-        const L = ends.filter((x) => x.side === sd).sort((p, r) => {
+        const L = rest.filter((x) => x.side === sd).sort((p, r) => {
           const da = p.a - r.a;
           if (Math.abs(da) > 0.02) return da;
           const sp = Math.sign(raw(p)) || 1, sr = Math.sign(raw(r)) || 1;
@@ -1824,8 +2029,8 @@
         if (strict && nearStroke(b.x, b.y, Math.min(clr, Z.stub * 0.85))) return false;
         return !circ.some((w) => Math.hypot(w.x - b.x, w.y - b.y) < coreR(w.vis, w.R) + 8);
       };
-      const taken = [];
-      ends.forEach((x) => {
+      const taken = ends.filter((x) => !rest.includes(x)).map((x) => x.tip.b);
+      rest.forEach((x) => {
         let S = null;
         const rot = (a) => [x.o[0] * Math.cos(a) - x.o[1] * Math.sin(a), x.o[0] * Math.sin(a) + x.o[1] * Math.cos(a)];
         const turns = [0, 0.12, -0.12, 0.24, -0.24, 0.38, -0.38, 0.55, -0.55, 0.75, -0.75].map((d) => x.a - Math.sign(x.a || 1) * d);
@@ -2053,7 +2258,7 @@
             const end = (q, other, ch, k) => { if (!ends.has(q)) ends.set(q, []); ends.get(q).push({ ch, k, other }); };
             chs.forEach((ch) => { end(ch.a, ch.b, ch, 'SA'); end(ch.b, ch.a, ch, 'SB'); });
             let bad = 0;
-            ends.forEach((list, q) => { fanOf(q, list, Z, clr, fanMemo); list.forEach((x) => { x.ch[x.k] = x.tip; bad += x.tip.bad || 0; }); });
+            ends.forEach((list, q) => { fanOf(q, list, Z, clr, fanMemo, q === src); list.forEach((x) => { x.ch[x.k] = x.tip; bad += x.tip.bad || 0; }); });
             // more than three curves on one side crowd it: the others are better off across
             const nExt = sides.filter((sd) => sd > 0).length, nInt = sides.length - nExt;
             const crowd = (Math.max(0, nExt - 3) + Math.max(0, nInt - 3)) * 90;
@@ -2337,7 +2542,7 @@
       let used = true;
       if (e.key === '+' || e.key === '=') zoomAt(c.x, c.y, 1.3, true);
       else if (e.key === '-' || e.key === '_') zoomAt(c.x, c.y, 1 / 1.3, true);
-      else if (e.key === '0') animateTo(fitView());
+      else if (e.key === '0') refit();
       else if (e.key === 'ArrowLeft') animateTo({ k: view.k, x: view.x + step, y: view.y }, 160);
       else if (e.key === 'ArrowRight') animateTo({ k: view.k, x: view.x - step, y: view.y }, 160);
       else if (e.key === 'ArrowUp') animateTo({ k: view.k, x: view.x, y: view.y + step }, 160);
@@ -2376,14 +2581,10 @@
       if (reduced()) swap();
       else { svg.classList.add('is-swapping'); swapTimer = setTimeout(swap, 170); }
     }
-    host.querySelector('.g-ctrl').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-z]');
-      if (!b) return;
-      if (cellId && b.dataset.z === 'fit') closeCell({ restore: false, instant: true, focus: false });
-      const c = { x: visW() / 2, y: (H - PADB) / 2 };
-      if (b.dataset.z === 'in') zoomAt(c.x, c.y, 1.35, true);
-      else if (b.dataset.z === 'out') zoomAt(c.x, c.y, 1 / 1.35, true);
-      else if (b.dataset.z === 'fit') animateTo(fitView());
+    // the one map control besides the menu: fit the whole map (zooming is the wheel, a pinch, or + / − / 0 on the map)
+    host.querySelector('.g-fit').addEventListener('click', () => {
+      if (cellId) closeCell({ restore: false, instant: true, focus: false });
+      refit();
     });
     // ── the Map view menu: layout, centre on current work, the key and appearance (one small button by the zoom
     // buttons; everything here used to be permanent chrome). A disclosure panel: Esc or a click outside closes it
@@ -2871,13 +3072,19 @@
     window.addEventListener('itinerary:composer', () => syncDock(true));
 
     // ── size ──
+    let sxTimer = null;
     const ro = new ResizeObserver(() => {
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
       syncDock(false);
       // linear: a pane that fits the map at a clearly different scale gets its lanes resized
       if (W && H && G && G.layout === 'linear' && Math.abs(Math.max(0.25, Math.min(0.8, fitK())) - G.kd) / G.kd > 0.08) render();
-      else if (W && H && G && (!fitted || untouched())) initialView();
+      else if (W && H && G && (!fitted || untouched())) {
+        initialView();
+        // organic: stretched to the new width once the window settles (render fits it again)
+        clearTimeout(sxTimer);
+        if (G.layout === 'organic' && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) sxTimer = setTimeout(() => { if (G && (!fitted || untouched())) render(); }, 90);
+      }
       else if (W && H && G) {
         if (cellPhase) { cellGeo = phaseLayout(cellPhase); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(null); }
         else if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); }
@@ -2910,7 +3117,7 @@
         }
       },
       focusNode(id) { const el = gN.querySelector(`[data-id="${CSS.escape(id)}"]`); if (el) { focusId = id; el.focus({ preventScroll: true }); } },
-      fit() { animateTo(fitView(), 0); },
+      fit() { refit(0); },
       closePop,
       closeCell,
       openPhase,

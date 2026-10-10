@@ -2,8 +2,9 @@
  * state.json (derived from the project's real files + the agent events log by build-state.py).
  * No build step, no framework. Polls state.json every 3 s.
  *
- * Layout: master (header + phases/steps) and detail (one step, one piece, or a file reader).
- * Wide (>= 1100 px): side by side, each scrolls on its own. Narrow: one at a time, with Back.
+ * Layout: the header across the top (the same in the list and the map), under it master (phases/steps) and detail
+ * (one step, one piece, or a file reader). Wide (>= 1100 px): side by side, each scrolls on its own. Narrow: one at a
+ * time, with Back.
  * Navigation: what is open above the overview (a problem or design and its view, the map's cell and lens, the detail
  * stack) is read as one list of levels — the trail under the phase bar — and every level entered is one browser
  * history entry, so Escape, the browser's Back and the trail all go up one level the same way. */
@@ -165,6 +166,34 @@
   // Claude is waiting for the person (an open gate / unanswered question)
   const waitingNow = () => !!(STATE && STATE.current && (STATE.current.waiting_for || stState(STATE.current.stage).status === 'blocked'));
 
+  // ───────── plain mode: a project not run through Jacquard (state.json `mode`) ─────────
+  // No pipeline to show: the header has no phase bar, the list shows the project's regions (top-level folders) and
+  // a region's page its files with their imports and calls (state.json `structure`, MODEL.md).
+  const plainMode = () => !!(STATE && STATE.mode === 'plain');
+  let SX = null;           // structure index, rebuilt when the state changes
+  function structIndex() {
+    if (SX && SX.state === STATE) return SX;
+    const s = (STATE && STATE.structure) || {};
+    const els = Array.isArray(s.elements) ? s.elements : [];
+    const rels = Array.isArray(s.relations) ? s.relations : [];
+    const byId = new Map(els.map((e) => [e.id, e]));
+    const keyOf = (id) => String(id).slice(String(id).indexOf(':') + 1);
+    const regions = els.filter((e) => e.kind === 'region').map((e) => ({ key: keyOf(e.id), el: e, files: [] }))
+      .sort((a, b) => (a.key === '.') - (b.key === '.') || a.key.localeCompare(b.key));
+    const region = new Map(regions.map((r) => [r.key, r]));
+    els.forEach((e) => { if (e.kind === 'file' && e.parent && region.has(keyOf(e.parent))) region.get(keyOf(e.parent)).files.push(e); });
+    regions.forEach((r) => r.files.sort((a, b) => a.path.localeCompare(b.path)));
+    const out = new Map(), inn = new Map();
+    rels.forEach((r) => {
+      if (r.type !== 'imports' && r.type !== 'calls') return;
+      if (!out.has(r.from)) out.set(r.from, []); out.get(r.from).push(r);
+      if (!inn.has(r.to)) inn.set(r.to, []); inn.get(r.to).push(r);
+    });
+    SX = { state: STATE, s, byId, regions, region, out, inn, keyOf };
+    return SX;
+  }
+  const regionKeyOfFile = (f) => (f && f.parent ? structIndex().keyOf(f.parent) : null);
+
   // ───────── view model ─────────
   function buildModel() {
     const cur = STATE ? STATE.current : null;
@@ -279,8 +308,9 @@
     if (window.ItineraryFeedback) window.ItineraryFeedback.init({state: () => STATE, stateParam: () => STATE_URL,
       config: () => CONFIG, reloadConfig: loadConfig, selection: () => window.ItineraryActions ? [...window.ItineraryActions.ids] : [],
       navigation: () => JSON.parse(JSON.stringify(stack))});
-    const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens');
-    if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
+    const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens'), qr = params.get('region');
+    if (qr && plainMode() && structIndex().region.has(qr) && !graphMode()) { stack = [{ sel: { type: 'region', id: qr } }]; autoSel = false; }
+    else if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
       // ?lens=<project path>: the Document lens on that file (on the map, or in the list view's pane)
       if (graphMode()) pendingMapOpen = { type: 'lens', id: ql };
       else { stack = [{ lens: { path: ql } }]; autoSel = false; }
@@ -413,8 +443,11 @@
     const was = app.dataset.view;
     app.dataset.mode = graphMode() ? 'graph' : 'list';
     app.dataset.view = viewName();
-    $('graph').hidden = !graphMode();
+    // plain mode: no pipeline map; the map area says so until the structure map exists
+    $('graph').hidden = !graphMode() || plainMode();
+    if ($('plain-map')) $('plain-map').hidden = !(graphMode() && plainMode());
     $('steps').hidden = graphMode();
+    $('steps').setAttribute('aria-label', plainMode() ? 'Regions' : 'Phases');
     $('master-foot').hidden = graphMode();
     // the graph keeps its zoom / pan under the panel; tell it how much of it the panel covers
     if (GRAPH && graphMode() && was !== app.dataset.view) {
@@ -450,6 +483,7 @@
   let pendingMapOpen = null;   // a ?phase= / ?stage= link into the graph: opened on the map once it is drawn
   function renderGraph() {
     if (!graphMode() || !M) return;      // not before the view model exists (statuses would be wrong, and cached)
+    if (plainMode()) { renderPlainMap(); return; }
     if (!GRAPH) GRAPH = window.ItineraryGraph.create($('graph'), graphApi);
     // (redrawn at most every 10 min while nothing changes, so a long wait trembles harder as it goes on)
     const key = stateKey + '|' + (CAT ? CAT.version : '') + '|' + Math.floor(Date.now() / 600000);
@@ -459,6 +493,16 @@
     if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => { navBoot = true; if (o.type === 'phase') GRAPH.openPhase(o.id); else if (o.type === 'lens') GRAPH.openLens(o.id, { kind: 'map' }); else GRAPH.openStep(o.id); }); }
     const t = viewedSel();
     GRAPH.select(viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null);
+  }
+  // plain mode's map area: an honest empty state (the pipeline map would be an empty S-curve here)
+  function renderPlainMap() {
+    const el = $('plain-map');
+    if (!el) return;
+    const st = (STATE && STATE.structure && STATE.structure.stats) || {};
+    const html = `<div class="plain-empty"><p class="plain-empty-h">the structure map comes next</p>
+      <p>${esc(projectName())} was not built with the Jacquard pipeline, so there is no pipeline to draw. A map of its own structure${st.regions ? ` (${plural(st.regions, 'region')}, ${plural(st.files || 0, 'file')} and how they connect)` : ''} is on its way. Use the list for now.</p>
+      <button type="button" class="act" data-viewmode="list">${ICON.list}<span class="act-label">Show the list</span></button></div>`;
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
   }
   const graphFiles = () => {
     const files = new Map();
@@ -565,6 +609,11 @@
     const e = els.find((x) => x.id === id);
     if (!e) return false;
     const key = String(id).slice(String(id).indexOf(':') + 1);
+    if (e.kind === 'region') {
+      if (graphMode()) setMode('list');
+      openFromList({ type: 'region', id: key }, null);
+      return true;
+    }
     if (e.kind === 'phase' || e.kind === 'stage') {
       const sel = { type: e.kind, id: key };
       if (graphMode() && GRAPH) openOnMap(sel); else openFromList(sel, null);
@@ -803,11 +852,18 @@
 
   function ensureSelection() {
     if (!stack.length && isWide() && !graphMode() && STATE && CAT) {
-      stack = [{ sel: currentSel() }];
+      const sel = currentSel();
+      if (!sel) return;
+      stack = [{ sel }];
       autoSel = true;
     }
   }
   function currentSel() {
+    if (plainMode()) {
+      // the region that changed last (what the list would show first if it were sorted by time)
+      const r = structIndex().regions.slice().sort((a, b) => String((b.el.time || {}).finished || '').localeCompare(String((a.el.time || {}).finished || '')))[0];
+      return r ? { type: 'region', id: r.key } : null;
+    }
     const c = STATE && STATE.current;
     if (!c) return { type: 'stage', id: CAT.stages[0].id };
     // the same thing the overview's focus card opens
@@ -819,16 +875,20 @@
   // the address names what is shown: the detail's phase / step / piece, else the map's open cell
   function writeUrl() {
     const p = new URLSearchParams(location.search);
-    p.delete('stage'); p.delete('piece'); p.delete('phase');
+    p.delete('stage'); p.delete('piece'); p.delete('phase'); p.delete('region');
     const t = stack.find((e) => e.sel) && [...stack].reverse().find((e) => e.sel && !e.file);
     const c = graphMode() && CELLS[CELLS.length - 1];
-    if (t && !(autoSel && stack.length === 1)) p.set(['piece', 'phase'].includes(t.sel.type) ? t.sel.type : 'stage', t.sel.id);
+    if (t && !(autoSel && stack.length === 1)) p.set(['piece', 'phase', 'region'].includes(t.sel.type) ? t.sel.type : 'stage', t.sel.id);
     else if (c && !stack.length) p.set(c.stage ? 'stage' : 'phase', c.stage || c.phase);
     const q = p.toString().replace(/%2F/gi, '/');
     history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
   }
 
   function saveScroll() { const t = top(); if (t) t.scroll = scroller().scrollTop; }
+
+  // the list side: the header (phase bar, status line) and the master column under it
+  const inList = (el) => $('master').contains(el) || $('hero').contains(el);
+  const listKey = (key) => `#hero [data-key="${CSS.escape(key)}"], #master [data-key="${CSS.escape(key)}"]`;
 
   // from the list: replaces the selection (wide) or opens the detail view (narrow)
   function openFromList(sel, key) {
@@ -844,7 +904,7 @@
     renderGraph();
     // wide: the list was redrawn under the pointer / keyboard; keep the focus on the control that was used
     if (isWide() && !graphMode() && key) {
-      const el = document.querySelector(`#master [data-key="${CSS.escape(key)}"]`);
+      const el = document.querySelector(listKey(key));
       if (el) el.focus({ preventScroll: true });
     }
   }
@@ -926,7 +986,8 @@
     stack.forEach((e, i) => {
       if (autoSel && !i) return;       // picked by the page (wide list), not entered
       L.push({ label: e.lens ? 'Connections' : e.file ? fileCrumb(e.file.path) : e.sel.type === 'phase' ? phaseCrumb(e.sel.id)
-        : e.sel.type === 'piece' ? pieceCrumb(e.sel.id) : (stageById(e.sel.id) || {}).title || e.sel.id, up: popStack });
+        : e.sel.type === 'piece' ? pieceCrumb(e.sel.id) : e.sel.type === 'region' ? regionLabel(e.sel.id)
+        : (stageById(e.sel.id) || {}).title || e.sel.id, up: popStack });
     });
     return L;
   }
@@ -1018,7 +1079,7 @@
     return s.go
       ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
       : s.where
-        ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}</p>`
+        ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}${s.ago ? ` · last change <span data-ago="${esc(s.ago)}">${esc(ago(s.ago))}</span>` : ''}</p>`
         : `<p class="status">${esc(s.text)}</p>`;
   }
   function renderTrail() {
@@ -1050,7 +1111,7 @@
     M = buildModel();
     const active = document.activeElement;
     const focusKey = active && active.dataset ? active.dataset.key : null;
-    const inMaster = active && $('master').contains(active);
+    const inMaster = active && inList(active);
     const inDetail = active && $('detail').contains(active);
     setView();
     renderHeader();
@@ -1060,7 +1121,7 @@
     else if (!(t && t.file && opts.keepReader !== false && $('reader-body'))) renderDetail({ scroll: opts.restore ? (t && t.scroll) || 0 : null });
     renderGraph();
     if (focusKey && (inMaster || inDetail)) {
-      const el = document.querySelector(`#${inMaster ? 'master' : 'detail'} [data-key="${CSS.escape(focusKey)}"]`);
+      const el = document.querySelector(inMaster ? listKey(focusKey) : `#detail [data-key="${CSS.escape(focusKey)}"]`);
       if (el && el !== document.activeElement) { rove(el); el.focus({ preventScroll: true }); }
     }
     fitTrails();
@@ -1076,6 +1137,8 @@
   // phase answers "what exactly, right now" (piece, step, who, how long). So the line names no piece or step.
   function statusLine() {
     if (!STATE) return { text: 'Not started yet — the phases light up once the project starts.' };
+    // plain mode: no phases to count; what the files say instead
+    if (plainMode()) { const last = STATE.structure && STATE.structure.last_change; return { where: 'plain repository', ago: valid(last) ? last : null }; }
     const c = STATE.current;
     const cur = M.phases.find((p) => p.status === 'current' || p.status === 'blocked');
     const n = M.phases.length;
@@ -1108,15 +1171,12 @@
   function renderHeader() {
     const name = projectName();
     document.title = `${name} · grex`;
-    const feature = STATE && STATE.project.feature;
-    const showFeature = feature && human(feature).toLowerCase() !== name.toLowerCase();
-    // the viewer's name as a headword; the project (and its feature) is the line under it
-    const sub = showFeature ? `${name} · ${human(feature)}` : name;
+    // the viewer's name as a headword; the project is the line under it
     let html = `<div class="hero-top">
-        <div class="hero-name"><h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(sub)}</p></div>
+        <div class="hero-name"><h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(name)}</p></div>
         <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
-    if (STATE) html += progressBar('');
+    if (STATE && !plainMode()) html += progressBar('');
     // (the map's layout switch, key and appearance live in the map's own "Map view" menu — graph.js)
     const where = whereHtml();
     html += `<div class="where">${where}</div>`;
@@ -1125,8 +1185,9 @@
     if (c && c.note) notes.push(`<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`);
     const unknown = allRuns().filter((r) => r.status === 'unknown');
     if (unknown.length) notes.push(`<p class="note">${ICON.info}<span>${plural(unknown.length, 'helper run')} started but never reported back (the session may have ended while it ran).</span></p>`);
-    // the map keeps its header short: supporting notes sit behind a labelled disclosure (open state kept across redraws)
-    if (notes.length && graphMode()) {
+    // where the header stays on screen (the map, the wide list) it keeps short: supporting notes sit behind a labelled
+    // disclosure (open state kept across redraws)
+    if (notes.length && (graphMode() || isWide())) {
       const was = $('hero').querySelector('.hero-notes');
       html += `<details class="hero-notes"${was && was.open ? ' open' : ''}><summary>${notes.length === 1 ? 'Note' : `Notes (${notes.length})`}</summary>${notes.join('')}</details>`;
     } else html += notes.join('');
@@ -1399,14 +1460,34 @@
   let FX = null;            // { phase, stage } the map's open cell / phase card
   const easeIO = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const PKIND = (p) => (p.status === 'done' ? 'done' : p.status === 'current' ? 'current' : p.status === 'blocked' ? 'blocked' : p.status === 'missing' ? 'missing' : p.view === 'next' ? 'next' : 'later');
-  function planetSvg(kind, x, y, r) {
+  // Each phase has its own body, more elaborate the further the pipeline goes (01 a bare dot … 06 rings, ticks and a
+  // double rim); the state still speaks through colour and halo, so a finished bar still reads 01 → 06.
+  function planetSvg(kind, x, y, r, level = 0) {
     const C = (cls, rr) => `<circle class="${cls}" cx="${f3(x)}" cy="${f3(y)}" r="${f3(rr)}"/>`;
-    if (kind === 'done') return C('pl pl-done', r) + C('pl-kiln', r * 0.5) + C('pl-bake', r + 2.4);
-    if (kind === 'current') return `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
-    if (kind === 'blocked') return C('pl-ring', r + 3) + C('pl pl-wait', r * 1.05);
-    if (kind === 'next') return C('pl-orbit', r + 3.2) + C('pl pl-next', r * 0.82);
-    if (kind === 'missing') return C('pl pl-skip pl-missing', r * 0.85);
-    return C('pl pl-later', r * 0.7);
+    const solid = kind === 'done' || kind === 'current' || kind === 'blocked';
+    const k = r * (kind === 'later' ? 0.7 : kind === 'next' ? 0.82 : 1);   // ornaments scale with the body
+    let orn = '';
+    if (level >= 1) orn += C('pl-orn', k * 1.45);
+    if (level >= 3) orn += C('pl-orn pl-orn-fine', k * 1.8);
+    if (level >= 4) {
+      const n = level >= 5 ? 12 : 8, a0 = k * (level >= 5 ? 1.6 : 1.62), a1 = k * (level >= 5 ? 1.95 : 2);
+      let d = '';
+      for (let i = 0; i < n; i++) {
+        const t = (i / n) * Math.PI * 2;
+        d += `M${f3(x + Math.cos(t) * a0)} ${f3(y + Math.sin(t) * a0)}L${f3(x + Math.cos(t) * a1)} ${f3(y + Math.sin(t) * a1)}`;
+      }
+      orn += `<path class="pl-orn pl-orn-tick" d="${d}"/>`;
+    }
+    if (level >= 5) orn += C('pl-orn pl-orn-fine', k * 2.2) + C('pl-orn pl-orn-fine', k * 2.4);
+    const kiln = level >= 2 && solid ? C('pl-kiln', r * 0.5) : '';
+    let body;
+    if (kind === 'done') body = C('pl pl-done', r);
+    else if (kind === 'current') body = `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
+    else if (kind === 'blocked') body = C('pl-ring', r + 3) + C('pl pl-wait', r * 1.05);
+    else if (kind === 'next') body = C('pl-orbit', r + 3.2) + C('pl pl-next', r * 0.82);
+    else if (kind === 'missing') body = C('pl pl-skip pl-missing', r * 0.85);
+    else body = C('pl pl-later', r * 0.7);
+    return `<g class="pl-body pk-${kind}">${body}${kiln}${orn}</g>`;
   }
   // a step's time and sequence, from state.json only (no relations, files or decision text)
   // durations, compact (the bar is narrow): 7 min · 4h 18m · 2d 3h
@@ -1500,7 +1581,7 @@
         track += `<line class="pl-line" x1="${f3(xa)}" y1="${f3(y)}" x2="${f3(Math.max(xa, lastX))}" y2="${f3(y)}" opacity="${f3(t)}"/>`;
         if (lastOn != null) track += `<line class="pl-line on" x1="${f3(xa)}" y1="${f3(y)}" x2="${f3(Math.max(xa, lastOn))}" y2="${f3(y)}" opacity="${f3(t)}"/>`;
       }
-      bodies += track + moons + planetSvg(a.kind, a.x, y, a.r);
+      bodies += track + moons + planetSvg(a.kind, a.x, y, a.r, M.phases.indexOf(a.p));
     });
     svg.setAttribute('width', f3(W)); svg.setAttribute('height', zone); svg.setAttribute('viewBox', `0 0 ${f3(W)} ${zone}`);
     svg.innerHTML = `${lines}${bodies}`;
@@ -1679,9 +1760,49 @@
       </div>`;
   }
 
+  // ───────── plain mode: the regions instead of the phase rail ─────────
+  const regionLabel = (key) => { const r = structIndex().region.get(key); return r ? r.el.label : key; };
+  const recentDays = () => (STATE && STATE.structure && STATE.structure.recent_days) || 14;
+  const regionState = (el) => (el && el.recent ? 'current' : 'later');
+  // what the structure left out: said once, under the list (never a silent cut)
+  function truncationNote() {
+    const t = STATE && STATE.structure && STATE.structure.truncated;
+    if (!t) return '';
+    const parts = [];
+    if (t.files) parts.push(`${t.files.kept.toLocaleString()} of ${t.files.total.toLocaleString()} files`);
+    if (t.regions) parts.push(`${t.regions.kept} of ${t.regions.total} regions`);
+    if (t.relations) parts.push(`the ${t.relations.kept.toLocaleString()} best-evidenced of ${t.relations.total.toLocaleString()} connections`);
+    if (t.walk) parts.push(`the first ${t.walk.stopped_after.toLocaleString()} entries of the folder tree`);
+    return parts.length ? `<p class="foot-note">A large project: this shows ${esc(parts.join(', '))}.</p>` : '';
+  }
+  function renderRegions() {
+    const X = structIndex();
+    let h = '<ol class="phases regions">';
+    for (const r of X.regions) {
+      const e = r.el, st = regionState(e), key = `region:${r.key}`, last = e.time && e.time.finished;
+      const meta = [plural(e.file_count || r.files.length, 'file'), valid(last) ? fmtShortDay(last) : ''].filter(Boolean).join(' · ');
+      h += `<li class="phase phase-${st}">
+        <button type="button" class="prow${isSelected('region', r.key) ? ' is-selected' : ''}" data-go="${esc(key)}" data-el="${esc(e.id)}" data-key="${esc(key)}" data-nav>
+          ${mark(st, 'node')}<span class="prow-title">${esc(e.label)}</span><span class="sr-only">: ${esc(plural(e.file_count || r.files.length, 'file'))}${valid(last) ? ', last change ' + esc(fmtDay(last)) : ''}${e.recent ? `, changed in the last ${recentDays()} days` : ''}</span>
+          <span class="prow-meta" aria-hidden="true">${esc(meta)}</span>${ICON.next}
+        </button></li>`;
+    }
+    h += '</ol>';
+    const S = (STATE && STATE.structure) || {};
+    if (!X.regions.length) h = `<p class="detail-empty">${esc(S.error ? `Could not read the project's structure (${S.error}).` : 'No project files found.')}</p>`;
+    $('steps').innerHTML = h;
+    $('master-foot').innerHTML = `<ul class="legend" aria-label="What the marks mean">
+        <li>${mark('current', 'mark-xs')}${esc(`changed in the last ${recentDays()} days`)}</li><li>${mark('later', 'mark-xs')}quiet</li>
+      </ul>${truncationNote()}
+      <p class="foot-note">Read from the project's own files and its git history. Nothing is typed in by hand.</p>${looks()}`;
+  }
+
   function renderMaster() {
     if (!CAT) return;
     if (!M) M = buildModel();
+    const skip = document.querySelector('.skip');
+    if (skip) skip.textContent = plainMode() ? 'Skip to the regions' : 'Skip to the phases';
+    if (plainMode()) { renderRegions(); return; }
     let h = '<ol class="phases">';
     for (const p of M.phases) {
       const st = p.view;
@@ -1725,13 +1846,13 @@
     const sc = scroller();
     const keep = opts.scroll == null ? sc.scrollTop : opts.scroll;
     if (!t) {
-      el.innerHTML = isWide() ? '<div class="detail-empty"><p>Choose a step on the left to see what happened there.</p></div>' : '';
+      el.innerHTML = isWide() ? `<div class="detail-empty"><p>${plainMode() ? 'Choose a region on the left to see its files.' : 'Choose a step on the left to see what happened there.'}</p></div>` : '';
       return;
     }
     if (LENS_PANE && !t.lens) { LENS_PANE.destroy(); LENS_PANE = null; }
     if (t.lens) { renderLensPane(t, opts); return; }
     if (t.file) { renderReader(t.file); if (opts.focus) focusTitle(); return; }
-    const body = t.sel.type === 'piece' ? pieceDetail(t.sel.id) : t.sel.type === 'phase' ? phaseDetail(t.sel.id) : stageDetail(t.sel.id);
+    const body = t.sel.type === 'region' ? regionDetail(t.sel.id) : t.sel.type === 'piece' ? pieceDetail(t.sel.id) : t.sel.type === 'phase' ? phaseDetail(t.sel.id) : stageDetail(t.sel.id);
     el.innerHTML = detailBar() + `<article class="detail-inner">${navTop(t.sel)}${body}${pagerBottom(t.sel)}</article>`;
     drawSpans();
     el.querySelectorAll('details[data-k]').forEach((d) => { if (openDetails.has(d.dataset.k)) d.open = true; });
@@ -1750,7 +1871,7 @@
     const label = prev ? prev.label : graphMode() ? 'Map' : !isWide() ? 'Overview' : null;
     if (!label) return '';
     // narrow: the header (and its phase bar and trail) is hidden while a detail is open, so they come along here
-    const bar = !isWide() && !graphMode() && STATE && M ? progressBar('d') : '';
+    const bar = !isWide() && !graphMode() && STATE && M && !plainMode() ? progressBar('d') : '';
     const trail = L.length ? trailHtml(L) : '';
     return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() && !graphMode() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}<div class="where">${trail}</div></div>`;
   }
@@ -2071,6 +2192,8 @@
       FILES = { state: STATE, map: new Map() };
       Object.values((STATE && STATE.stages) || {}).forEach((e) => (e.files || []).forEach((f) => FILES.map.set(f.path, f)));
       ((STATE && STATE.other_files) || []).forEach((f) => FILES.map.set(f.path, f));
+      // plain mode: the structure's files (their last change, their absolute path)
+      if (plainMode()) structIndex().byId.forEach((e) => { if (e.kind === 'file' && !FILES.map.has(e.path)) FILES.map.set(e.path, { path: e.path, abs: e.abs, time: e.time && e.time.finished }); });
     }
     return FILES.map.get(path) || { path };
   }
@@ -2234,6 +2357,72 @@
     return h;
   }
 
+  // ───────── region detail (plain mode) ─────────
+  // a region's own page: the regions it is connected with, then its files, each with its imports and calls
+  // (every connection is one in state.json `structure`, with the file and line it was read from)
+  function structLang(path) {
+    const e = structIndex().byId.get('file:' + path);
+    const f = e && (e.facts || []).find((x) => x.label === 'Language');
+    return f ? f.value : null;
+  }
+  function regionDetail(key) {
+    const X = structIndex();
+    const r = X.region.get(key);
+    if (!r) return '<h2 id="detail-title" class="detail-title" tabindex="-1">Unknown region</h2>';
+    const e = r.el, last = e.time && e.time.finished;
+    let h = `<p class="eyebrow">region</p>
+      <h2 id="detail-title" class="detail-title" tabindex="-1" data-el="${esc(e.id)}"${e.path ? ` title="${esc(e.path + '/')}"` : ''}>${esc(e.label)}</h2>
+      <div class="meta-row">${e.recent ? `<span class="chip chip-current">${mark('current', 'mark-sm')}changed recently</span>` : ''}<span class="meta">${esc([plural(r.files.length, 'file'), valid(last) ? `last change ${fmtDay(last)}` : ''].filter(Boolean).join(' · '))}</span></div>`;
+    // the regions it is connected with (counted in connections between their files)
+    const mine = new Set(r.files.map((f) => f.id));
+    const links = new Map();
+    const count = (otherFileId, dir) => {
+      const k = regionKeyOfFile(X.byId.get(otherFileId));
+      if (k == null || k === key) return;
+      if (!links.has(k)) links.set(k, { uses: 0, usedBy: 0 });
+      links.get(k)[dir] += 1;
+    };
+    mine.forEach((id) => {
+      (X.out.get(id) || []).forEach((rl) => count(rl.to, 'uses'));
+      (X.inn.get(id) || []).forEach((rl) => count(rl.from, 'usedBy'));
+    });
+    if (links.size) {
+      h += section('Connected regions', `<ul class="mini">${[...links.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => {
+        const o = X.region.get(k);
+        const sub = [n.uses ? `${regionLabel(key)} draws on it · ${plural(n.uses, 'connection')}` : '', n.usedBy ? `it draws on ${regionLabel(key)} · ${plural(n.usedBy, 'connection')}` : ''].filter(Boolean).join('; ');
+        return miniRow(`region:${k}`, regionState(o && o.el), regionLabel(k), sub, ' ');
+      }).join('')}</ul>`);
+    }
+    const name = (id) => {
+      const f = X.byId.get(id);
+      if (!f) return null;
+      return { path: f.path, text: regionKeyOfFile(f) === key ? f.path.slice(key === '.' ? 0 : key.length + 1) : f.path };
+    };
+    const linkList = (label, ids) => {
+      const uniq = [...new Set(ids)].map(name).filter(Boolean).sort((a, b) => a.text.localeCompare(b.text));
+      if (!uniq.length) return '';
+      const MAX = 8;
+      return `<span class="sfile-k">${esc(label)}</span> ${uniq.slice(0, MAX).map((n) => `<button type="button" class="link mono" data-file="${esc(n.path)}" data-title="${esc(n.path.split('/').pop())}" title="${esc(`Read ${n.path}`)}">${esc(n.text)}</button>`).join(', ')}${uniq.length > MAX ? ` <span class="muted">+${uniq.length - MAX} more</span>` : ''}`;
+    };
+    const rows = r.files.map((f) => {
+      const outs = X.out.get(f.id) || [], ins = X.inn.get(f.id) || [];
+      const conn = [
+        linkList('imports', outs.filter((x) => x.type === 'imports').map((x) => x.to)),
+        linkList('calls', outs.filter((x) => x.type === 'calls').map((x) => x.to)),
+        linkList('imported by', ins.filter((x) => x.type === 'imports').map((x) => x.from)),
+        linkList('called by', ins.filter((x) => x.type === 'calls').map((x) => x.from)),
+      ].filter(Boolean);
+      const title = key === '.' ? f.path : f.path.slice(key.length + 1);
+      const fl = f.time && f.time.finished;
+      const meta = `<span class="file-meta${f.recent ? ' sfile-new' : ''}"${f.recent ? ` title="${esc(`Changed in the last ${recentDays()} days`)}"` : ''}>${valid(fl) ? esc(fmtShortDay(fl)) : ''}${f.recent ? `<span class="sr-only">, changed in the last ${recentDays()} days</span>` : ''}</span>`;
+      const btn = `<button type="button" class="file" data-file="${esc(f.path)}" data-el="${esc(f.id)}" data-title="${esc(f.label)}" title="${esc(`Read here: ${f.path}`)}">
+        <span class="file-ic">${ICON[structLang(f.path) ? 'data' : fileKind(f.path)]}</span><span class="file-title mono">${esc(title)}</span>${meta}</button>`;
+      return `<li class="sfile"><div class="file-row">${btn}${fileActions(f.path, f.abs || absPath({ path: f.path }), title)}</div>${conn.length ? `<p class="sfile-links">${conn.join('<span class="sfile-sep" aria-hidden="true"> · </span>')}</p>` : ''}</li>`;
+    }).join('');
+    h += section('Files', r.files.length ? `<ul class="files sfiles">${rows}</ul>` : '<p class="muted">No files.</p>');
+    return h;
+  }
+
   // ───────── file reader ─────────
   // "Connections · 9": opens the Document lens on this file (what it draws on, what builds on it)
   function lensButton(v) {
@@ -2247,7 +2436,8 @@
     const href = fileHref(v.path, v.base);
     const fi = v.base === 'pipeline' ? {} : fileInfo(v.path);
     // a code file (connections.json `languages`): read as source, with line numbers
-    const lang = v.base === 'pipeline' ? null : (((STATE && STATE.connections && STATE.connections.files) || {})[v.path] || {}).lang || null;
+    const lang = v.base === 'pipeline' ? null : (((STATE && STATE.connections && STATE.connections.files) || {})[v.path] || {}).lang
+      || (plainMode() ? structLang(v.path) : null) || null;
     const kind = v.base === 'pipeline' ? 'Pipeline instructions' : lang ? `Code · ${lang}` : /\.md$/i.test(v.path) ? 'Document' : /\.json$/i.test(v.path) ? 'Data file' : 'Text file';
     const updated = fi.time ? `Last changed ${fmtDay(fi.time)}` : '';
     el.innerHTML = detailBar() + `<article class="detail-inner reader">
@@ -2373,7 +2563,7 @@
     if (t.dataset.go) {
       const sel = parseGo(t.dataset.go);
       if (graphMode() && GRAPH && !$('detail').contains(t) && (sel.type === 'phase' || sel.type === 'stage')) { openOnMap(sel); return; }
-      if ($('master').contains(t)) { openFromList(sel, t.dataset.key || t.dataset.go); return; }
+      if (inList(t)) { openFromList(sel, t.dataset.key || t.dataset.go); return; }
       const cur = top();
       if (cur && cur.sel && !cur.file && cur.sel.type === sel.type && cur.sel.id === sel.id) { scroller().scrollTop = 0; focusTitle(); return; }   // already shown
       if (t.dataset.move) moveTo(sel, t.dataset.move, t.dataset.key);

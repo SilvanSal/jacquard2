@@ -208,19 +208,22 @@ code, pre, .mono { font-family: var(--mono); font-size: .88em; }
 .master { padding-bottom: var(--sp-8); }
 .detail { background: var(--surface); --node-bg: var(--surface); }
 .app[data-view="list"] .detail { display: none; }
-.app[data-view="detail"] .master { display: none; }
+.app[data-view="detail"] :is(.hero, .master) { display: none; }
 .app[data-view="detail"] .detail { min-height: 100vh; min-height: 100dvh; }
 @media (min-width: 1100px) {
   html, body { height: 100%; }
   body { overflow: hidden; }
-  .app { display: grid; grid-template-columns: clamp(380px, 36%, 500px) minmax(0, 1fr); height: 100vh; height: 100dvh; min-height: 0; }
+  .app { display: grid; grid-template-columns: clamp(380px, 36%, 500px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 100vh; height: 100dvh; min-height: 0; }
+  .app > .hero { grid-column: 1 / -1; }
   .master, .detail { overflow-y: auto; overscroll-behavior: contain; min-height: 0; height: 100%; }
   .master { border-right: 1px solid var(--border); padding-bottom: var(--sp-6); }
 }
 
-/* ── header: name, the phase bar, one short status line ── */
-.hero { padding: var(--sp-5) var(--sp-4) 0; max-width: 720px; margin-inline: auto; }
-@media (min-width: 640px) { .hero { padding: var(--sp-6) var(--sp-6) 0; } }
+/* ── header: name, the phase bar, one short status line ──
+   One header across the page, the same in the list and the map (nothing in it moves when the view changes);
+   the phase bar spans its width. */
+.hero { padding: 14px var(--sp-4) 6px; }
+@media (min-width: 640px) { .hero { padding-inline: var(--sp-6); } }
 .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-1) var(--sp-4); flex-wrap: wrap; }
 .hero-name { min-width: 0; }
 .hero h1 { font-family: var(--font-title); font-size: var(--fs-title); line-height: 1.25; font-weight: 700; letter-spacing: -.01em; margin: 0; }
@@ -306,7 +309,7 @@ button.status:hover { background: var(--wait-soft); }
 /* ── the overview: one rail of phases ──
    Each row: a 24 px node on the rail, the title, one short meta on the right. The rail runs node centre to
    node centre: muted green up to the current phase, light grey after it. */
-.steps-nav { padding: var(--sp-5) var(--sp-4) 0; max-width: 720px; margin-inline: auto; --node-bg: var(--bg); }
+.steps-nav { padding: var(--sp-5) var(--sp-4) 0; max-width: 720px; --node-bg: var(--bg); }
 @media (min-width: 640px) { .steps-nav { padding: var(--sp-5) var(--sp-6) 0; } }
 .phases { list-style: none; margin: 0; padding: 0; }
 /* each phase draws the rail into its node (::before) and out of it (::after); finished phases are more
@@ -387,7 +390,7 @@ button.status:hover { background: var(--wait-soft); }
   background: var(--text); color: var(--bg); font-size: var(--fs-meta); line-height: 1.3; font-weight: 500; pointer-events: none; }
 .track-cap { font-size: var(--fs-meta); color: var(--muted); }
 
-.master-foot { padding: var(--sp-6) var(--sp-4) 0; max-width: 720px; margin-inline: auto; }
+.master-foot { padding: var(--sp-6) var(--sp-4) 0; max-width: 720px; }
 @media (min-width: 640px) { .master-foot { padding: var(--sp-6) var(--sp-6) 0; } }
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0; padding: var(--sp-4) 0 0; border-top: 1px solid var(--border);
   font-size: var(--fs-meta); color: var(--muted); }
@@ -754,15 +757,15 @@ body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-even
 body:has(.app[data-mode="graph"]) { overflow: hidden; }
 .app[data-mode="graph"] { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; }
 .app[data-mode="graph"] .master { display: flex; flex-direction: column; flex: 1; min-height: 0; height: auto; overflow: hidden; padding-bottom: 0; border-right: 0; background: none; }
-.app[data-mode="graph"] .hero { max-width: 980px; margin-inline: 0; padding-top: 14px; padding-bottom: 6px; }
-.app[data-mode="graph"] .hero .progress { margin-top: 10px; }
-.app[data-mode="graph"] .hero .status { margin-top: 4px; }
-/* narrow: canvas first — the List | Graph switch and the live note stack at the right of the name instead of wrapping under it */
+.app[data-mode="graph"] .hero { flex: none; }
+.hero .progress { margin-top: 10px; }
+.hero .status { margin-top: 4px; }
+/* narrow: content first — the List | Graph switch and the live note stack at the right of the name instead of wrapping under it */
 @media (max-width: 639px) {
-  .app[data-mode="graph"] .hero-top { flex-wrap: nowrap; }
-  .app[data-mode="graph"] .hero-side { flex: 0 1 auto; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 62%; text-align: right; }
-  .app[data-mode="graph"] .hero-side .live { align-items: flex-start; }
-  .app[data-mode="graph"] .hero-side .live::before { margin-top: 5px; flex: none; }
+  .hero-top { flex-wrap: nowrap; }
+  .hero-side { flex: 0 1 auto; flex-direction: column; align-items: flex-end; gap: 4px; max-width: 62%; text-align: right; }
+  .hero-side .live { align-items: flex-start; }
+  .hero-side .live::before { margin-top: 5px; flex: none; }
 }
 .app[data-view="graph"] .detail { display: none; }
 .app[data-view="gdetail"] .detail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 6; width: min(620px, 100%); height: auto; overflow-y: auto; overscroll-behavior: contain;
@@ -776,6 +779,23 @@ html:has(.app) { color-scheme: light; }
 body:has(.app) { background: #ffffff; }
 body:has(.app)::before { display: none; }
 .app .hero { background: #ffffff; }
+
+/* ── plain mode (a project not run through Jacquard): no phase bar; the list shows regions, a region's page its
+   files with their imports and calls; the map area holds an honest empty state until the structure map exists ── */
+.sfile + .sfile { margin-top: 2px; }
+.sfile-links { margin: 0 0 var(--sp-2); padding-left: calc(18px + var(--sp-3)); font-size: var(--fs-sm); color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+.sfile-links .link { font-size: 12px; }
+.sfile-k { color: var(--text-2); font-weight: 550; }
+.file-meta.sfile-new { color: var(--accent); }
+.file-meta.sfile-new::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.plain-map { position: relative; flex: 1 1 auto; min-height: 300px; display: flex; align-items: center; justify-content: center;
+  padding: var(--sp-6) var(--sp-4); background: #ffffff; }
+.plain-map[hidden] { display: none; }
+.plain-empty { max-width: 460px; text-align: center; color: var(--muted); font-size: var(--fs-md); line-height: 1.55; }
+.plain-empty p { margin: 0; }
+html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font-gloss); text-transform: none; font-size: 26px; line-height: 1.25; color: var(--text-2); }
+.plain-empty .act { margin-top: var(--sp-4); border: 1px solid var(--border-strong); color: var(--text); padding: 5px 12px; }
+.plain-empty .act-label { display: inline; }
 
 /* the map: pure white, black circles, straight grey lines, one accent; colour tokens follow the theme's state
    colours. It is a white sheet in dark mode too (color-scheme: light resolves every light-dark() token inside it). */
@@ -982,7 +1002,7 @@ body:has(.app)::before { display: none; }
 .g-pop .act { padding: 4px 7px; font-size: 12.5px; }
 .g-pop .act .ic { width: 15px; height: 15px; }
 .g-pop .act-label { display: inline; }
-/* the dock (bottom right): the Map view menu and the zoom buttons. The key, the layout switch, "centre on current
+/* the dock (bottom right): the Map view menu and the fit button. The key, the layout switch, "centre on current
    work" and the appearance choice live in the menu — one small button instead of permanent chrome (DESIGN.md §2) */
 .g-dock { position: absolute; right: 12px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 8px; }
 .g-mv-b { display: inline-flex; align-items: center; gap: 5px; height: 31px; padding: 0 11px 0 12px; border-radius: var(--r-full); background: var(--g-bg); border: 1px solid #e6e8eb;
@@ -1032,13 +1052,12 @@ body:has(.app)::before { display: none; }
 .g-tip .g-tip-rel.g-tip-out b { color: var(--g-muted); }
 .g-tip .g-tip-rel.g-tip-back b { font-weight: 600; color: var(--g-ink-2); }
 
-.g-ctrl { display: flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--r-full);
-  background: var(--g-bg); border: 1px solid #e6e8eb; box-shadow: 0 2px 10px -6px rgba(16, 24, 40, .25); }
-.g-ctrl button { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 26px; padding: 0 5px; border-radius: var(--r-full); color: var(--g-ink-2); font-size: 12.5px; font-weight: 600; }
-.g-ctrl button:hover { background: #f1f2f4; color: var(--g-ink); }
-.g-ctrl button:focus-visible { outline-offset: -1px; border-radius: var(--r-full); }
-.g-ctrl svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
-.g-ctrl .g-fit { padding: 0 10px; }
+/* fit the whole map: one icon button the height of the Map view button (a frame, arrows out to its corners) */
+.g-fit { display: inline-flex; align-items: center; justify-content: center; width: 31px; height: 31px; border-radius: var(--r-full);
+  background: var(--g-bg); border: 1px solid #e6e8eb; box-shadow: 0 2px 10px -6px rgba(16, 24, 40, .25); color: var(--g-ink-2); cursor: pointer; }
+.g-fit:hover { background: #f1f2f4; color: var(--g-ink); }
+.g-fit:focus-visible { outline-offset: 1px; border-radius: var(--r-full); }
+.g-fit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 /* the Organic | Linear switch lives in the map's Map view menu now; the header's supporting notes are one labelled disclosure */
 .hero-notes { margin: 2px 0 0; font-size: var(--fs-sm); }
 .hero-notes > summary { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px; margin-left: -6px; border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); cursor: pointer; list-style: none; }
@@ -1298,9 +1317,6 @@ html:has(.app) .toast, .app {
 .focus { border-radius: 10px; }
 .focus-main::after { border-radius: 10px; }
 .chip { border-radius: 6px; font-weight: 550; }
-.g-ctrl { border-radius: 8px; }
-.g-ctrl button { border-radius: 6px; }
-.g-ctrl button:focus-visible { border-radius: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -1324,6 +1340,15 @@ html:has(.app) .toast, .app {
 .span .pl-later { fill: var(--rib-later); }
 .span .pl-skip { fill: var(--node-bg, #fff); stroke: var(--rib-off); stroke-width: 1; stroke-dasharray: 1.6 1.3; }
 .span .pl-missing { stroke: var(--warn); }
+/* the phase's own ornament (rings, ticks): drawn in its state's colour, finer as it goes outward */
+.span .pl-orn { fill: none; stroke: var(--rib-ink); stroke-width: .9; }
+.span .pl-orn-fine { stroke-width: .6; }
+.span .pl-orn-tick { stroke-width: .8; stroke-linecap: round; }
+.span .pk-current .pl-orn { stroke: var(--accent); }
+.span .pk-blocked .pl-orn { stroke: var(--wait-node); }
+.span .pk-next .pl-orn { stroke: var(--rib-next); opacity: .8; }
+.span .pk-later .pl-orn { stroke: var(--rib-later); opacity: .7; }
+.span .pk-missing .pl-orn { stroke: var(--warn); opacity: .7; }
 .span .moon.is-hit .nd { filter: drop-shadow(0 0 0 transparent); }
 /* focus + context: the phase of the map's open cell / phase card widens; the others keep only their number */
 .progress .seg-item { transition: flex-grow .46s cubic-bezier(.65, 0, .35, 1); min-width: 0; }
@@ -1331,6 +1356,10 @@ html:has(.app) .toast, .app {
 .progress.is-fx .seg-item.is-fx-on { flex-grow: 9; }
 .progress.is-fx .seg-item:not(.is-fx-on) .seg-t { display: none; }
 .progress.is-fx .seg-item:not(.is-fx-on) .seg-n { display: inline; }
+/* the header's bar runs edge to edge: the last phase takes only the room its name (and its planet) needs,
+   so the line ends where the header does at any width */
+.hero .progress .seg-item:last-child { flex-basis: auto; min-width: 48px; }
+.hero .progress:not(.is-fx) .seg-item:last-child { flex-grow: 0; }
 .progress .seg-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fx-steps { position: absolute; left: 0; right: 0; height: 0; pointer-events: none; z-index: 1; }
 .fx-step { position: absolute; top: 0; display: flex; flex-direction: column; gap: 0; font-size: 11px; line-height: 13.5px; color: var(--muted);
@@ -1792,7 +1821,7 @@ html:has(.app) .ab-composer .ab-md { background: #fafbfc; }
 .pv-row { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 2px var(--sp-4) 4px; overflow-x: auto; scrollbar-width: thin; }
 .pv-row[hidden] { display: none; }
 @media (min-width: 640px) { .pv-row { padding-inline: var(--sp-6); } }
-.app:not([data-mode="graph"]) .pv-row { max-width: 720px; margin-inline: auto; padding-top: var(--sp-3); }
+.app:not([data-mode="graph"]) .pv-row { max-width: 720px; padding-top: var(--sp-3); }
 .app[data-mode="graph"] .pv-row { background: #ffffff; border-bottom: 1px solid #eceef1; }
 .pv-pin { flex: none; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 .pv-segs { display: inline-flex; flex: none; padding: 2px; border-radius: var(--r-full); background: var(--surface-2); border: 1px solid var(--border); }
@@ -1922,7 +1951,7 @@ button, summary, label, option { text-transform: inherit; }   /* browsers reset 
 /* the headword: grex /ɡrɛks/ n. */
 .hero h1.wordmark { display: flex; align-items: baseline; gap: .3em; font-family: var(--font); font-size: 30px; line-height: 1.1;
   font-weight: 650; letter-spacing: -.035em; text-shadow: none; }
-.wordmark .ipa, .wordmark .pos { font: inherit; font-weight: 250; letter-spacing: -.01em; color: color-mix(in srgb, var(--faint) 70%, #fff); }   /* same face and size, thin, light grey */
+.wordmark .ipa, .wordmark .pos { font: inherit; font-weight: 250; letter-spacing: -.01em; color: color-mix(in srgb, var(--faint) 45.5%, #fff); }   /* same face and size, thin, a pale grey (70% faint, then 35% further to white) */
 .hero-feature { margin-top: 5px; font-size: 13px; letter-spacing: 0; }
 /* the gloss voice (html:root body: above every theme's own metadata rules) */
 html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) {
@@ -1935,3 +1964,15 @@ html body .status-where { font-size: inherit; }
 .status-where { font-weight: inherit; }
 /* the trail is navigation, not a gloss: the clinical voice, lowercase */
 html:root body .status.trail { font-family: var(--font); font-style: normal; font-size: 13px; line-height: 1.5; text-transform: lowercase; font-feature-settings: "cv11", "tnum"; }
+
+/* ── map steps: their phase's elaboration (graph.js ornSvg; the header planets' vocabulary, app.js planetSvg) —
+   thin non-scaling rings and ticks just outside the circle, in the state's colour; a hollow core from phase 03 ── */
+.gs .orns { pointer-events: none; }
+.gs .orn { fill: none; stroke: var(--g-ink); stroke-width: .9; vector-effect: non-scaling-stroke; }
+.gs .orn-fine { stroke-width: .6; }
+.gs .orn-tick { stroke-width: .8; stroke-linecap: round; }
+.gs.v-current .orn { stroke: var(--g-now); }
+.gs.v-waiting .orn { stroke: var(--g-wait); }
+.gs:is(.v-next, .v-future, .v-skipped) .orn { stroke: var(--g-line-2); opacity: .75; }
+.gs.v-missing .orn { stroke: var(--g-warn); opacity: .7; }
+.gs .orn-kiln { fill: var(--g-bg); }

@@ -27,18 +27,21 @@
 <body>
   <a class="skip" href="#steps">Skip to the phases</a>
   <div id="app" class="app" data-view="list">
+    <!-- the header spans the page in both views (list and map), so nothing in it moves when the view changes -->
+    <header id="hero" class="hero">
+      <div class="hero-top">
+        <div class="hero-name"><h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">Loading…</p></div>
+        <span id="live" class="live">Connecting…</span>
+      </div>
+    </header>
     <div id="master" class="master">
-      <header id="hero" class="hero">
-        <div class="hero-top">
-          <div class="hero-name"><h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">Loading…</p></div>
-          <span id="live" class="live">Connecting…</span>
-        </div>
-      </header>
       <nav id="problem-row" class="pv-row" aria-label="Problem views" hidden></nav>
       <div id="banner" class="banner" role="note" hidden></div>
       <nav id="steps" class="steps-nav" aria-label="Phases" tabindex="-1"></nav>
       <div class="canvas">
         <section id="graph" class="graph" aria-label="Map of the pipeline" hidden></section>
+        <!-- a project not run through Jacquard (plain mode): the map area until its structure map exists -->
+        <section id="plain-map" class="plain-map" aria-label="Map of the project" hidden></section>
         <section id="pv-sheet" class="pv-sheet" aria-label="Problem view" hidden></section>
       </div>
       <footer id="master-foot" class="master-foot"></footer>
