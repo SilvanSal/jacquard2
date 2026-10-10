@@ -1,10 +1,10 @@
 # Caramel competitors for optional research checks
 
-_Checked 2026-10-10 against the current Caramel project and Itinerary's research-only design. This is a focused update to the earlier Caramel landscape, not a market-wide survey._
+_Checked 2026-10-10 against the current Caramel project and Grex's research-only design. This is a focused update to the earlier Caramel landscape, not a market-wide survey._
 
 ## Decision
 
-Keep Caramel as the optional research-phase assessor for domain-claim support, contradiction, scope/applicability, review provenance, freshness and recorded gaps. No inspected open-source project provides that whole contract as a drop-in replacement or plugs directly into Itinerary's read-only research-card projection.
+Keep Caramel as the optional research-phase assessor for domain-claim support, contradiction, scope/applicability, review provenance, freshness and recorded gaps. No inspected open-source project provides that whole contract as a drop-in replacement or plugs directly into Grex's read-only research-card projection.
 
 There is meaningful new competition at the edges. **DEFAME** is the strongest open-source alternative found in this focused scan for end-to-end checking of text claims with images and retrieved evidence. **Ethos** is a deterministic complement for checking whether cited passages, quotes, cells or pages actually exist in a particular document. **FactNET** adds a useful human-facing graph for decomposing complex claims and marking parts unresolved. These solve adjacent tasks; none establishes that a domain claim is applicable to Jacquard's selected research task or gives an independent reviewer record by itself.
 
@@ -40,7 +40,7 @@ For images, separate three questions in the claim card: **what the source image 
 
 ## Minimal fair comparison before any switch
 
-Build a frozen, small corpus from the same real Caramel claim already chosen to prove the Itinerary boundary. Include: (1) a supported statement with a precise excerpt, (2) a contradiction or superseded source, (3) a statement true only for a different revision/date/task, (4) an image or chart whose relevant evidence is visually present, and (5) a missing/ambiguous-evidence case. Keep all tools on the identical allowed source set and record its hashes; no competitor gets live web sources if Caramel sees only the frozen packet.
+Build a frozen, small corpus from the same real Caramel claim already chosen to prove the Grex boundary. Include: (1) a supported statement with a precise excerpt, (2) a contradiction or superseded source, (3) a statement true only for a different revision/date/task, (4) an image or chart whose relevant evidence is visually present, and (5) a missing/ambiguous-evidence case. Keep all tools on the identical allowed source set and record its hashes; no competitor gets live web sources if Caramel sees only the frozen packet.
 
 Compare Caramel, DEFAME where visual input matters, and Ethos where the source is a supported document type. Use Loki only if broad web fact-checking is an actual desired baseline. Measure claim-level support/refute/insufficient-information, evidence-span/page accuracy, contradiction handling, condition applicability, stale-source detection, human-review requirement, reviewer independence, reproducibility, setup/runtime cost and provider calls. Preserve raw outputs and score each dimension separately; do not collapse this into one accuracy number. Run both a human-reviewed pass and a blinded second reviewer pass, since model-generated confidence is not independence. PageIndex can be a separate retrieval arm if retrieval quality is at issue, but keep its answer model and evidence budget identical.
 
@@ -50,7 +50,7 @@ Compare Caramel, DEFAME where visual input matters, and Ethos where the source i
 
 All links below are primary project/paper sources, inspected 2026-10-10:
 
-- Caramel's original [competitor landscape](../../caramel/project/specs/strategy/competitor-landscape.md) (2026-07-06) and [research brief](../../caramel/project/specs/strategy/competitor-research-brief.md); original adjacent reports [landscape report](../../caramel/project/input/landscape-report.md) and [Iris.ai report](../../caramel/project/reports/competitor-research-iris-ai.md); current Itinerary scope in [`CARAMEL.md`](CARAMEL.md).
+- Caramel's original [competitor landscape](../../caramel/project/specs/strategy/competitor-landscape.md) (2026-07-06) and [research brief](../../caramel/project/specs/strategy/competitor-research-brief.md); original adjacent reports [landscape report](../../caramel/project/input/landscape-report.md) and [Iris.ai report](../../caramel/project/reports/competitor-research-iris-ai.md); current Grex scope in [`CARAMEL.md`](CARAMEL.md).
 - [DEFAME paper](https://proceedings.mlr.press/v267/braun25b.html) and [official implementation](https://github.com/multimodal-ai-lab/DEFAME).
 - [Ethos official repository and limits](https://github.com/docushell/ethos).
 - [Loki paper](https://arxiv.org/abs/2410.01794) and [official implementation](https://github.com/Libr-AI/OpenFactVerification).

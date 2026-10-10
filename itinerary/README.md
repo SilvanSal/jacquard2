@@ -1,4 +1,18 @@
-# Itinerary — a live map of the project
+# Grex — a live map of the project
+
+> **Why "Grex"** — the top pick for *independent cells becoming one body*.
+>
+> - **The biological link:** when solitary soil amoebae (*Dictyostelium discoideum*) starve, thousands of
+>   independent, free-roaming individuals migrate toward one another and merge into a single crawling
+>   pseudoplasmodium, with cell differentiation and a unified, nervous-like wave response. In developmental
+>   biology and mycology this multicellular slug is formally classified as a **grex**.
+> - **Literal Latin:** a flock, herd, or swarm.
+> - It is pure classical Latin, extremely short (4 letters), and the textbook biological example of independent
+>   solo cells uniting into an emergent, animal-like body — as the pipeline's separate agents become one build.
+>
+> The page is set like a scientific book or a dictionary, kept clean: the name as a headword, one book serif
+> (Source Serif 4), labels in small caps, glosses in italic. The folder, files and protocol names keep the
+> earlier working name `itinerary` so paths, hooks and links stay stable.
 
 A small web page that answers four questions about the project: **where is it, what happened, what's next,
 and does anything need me?**
@@ -683,7 +697,7 @@ stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-a
    `SubagentStart` block and the `SubagentStop` group that calls `itinerary-events.sh`; delete the `itinerary`
    entry from `.claude/launch.json` if you added one.
 3. Optional: delete `specs/.pipeline-state/events.jsonl`, the `itinerary/**` lines in `.gitignore`, the
-   "Itinerary" section of `00-START-HERE.md`, and the itinerary test block in `hooks/test-hooks.sh`
+   "Grex" section of `00-START-HERE.md`, and the itinerary test block in `hooks/test-hooks.sh`
    (it skips itself when the files are gone).
 
 In this repository the whole feature is one branch (`itinerary`): reverting its commit removes all of it.

@@ -50,7 +50,7 @@ The dispatch prompt names exactly one mode (and `step` for amend).
 
 When the orchestrator requests a research companion, use `itinerary/prompts/research-view-composer.md` to make a small `research.network` view under `specs/architecture/views/research-<topic>.json`. Cite the saved landscapes/ADRs, preserve unverified claims and per-layer lean versus actual choice, and let the orchestrator stamp/check the source versions. Research composition does not authorize another research pass or gate decision.
 
-## Itinerary stage views
+## Grex stage views
 
 At `candidates`, after the candidate source document is complete, compose one **planned** C4 view per serious candidate (3–4 total), each in its own JSON file under `specs/architecture/views/`. At `finalize`, add a separate planned view of the chosen architecture after `architecture.md` is written. These views help the operator inspect structure; they do not replace the sourced candidate descriptions, Mermaid artifacts, Gate B, or ADRs. Follow `itinerary/prompts/stage-view-composer.md` for citations, size limits and schema. Cite exact project-relative paths and line numbers from the candidate/architecture source documents; do not fabricate `basis` hashes—the orchestrator stamps them. Do not create a view when a mode is blocked or its design is unsettled.
 
@@ -70,7 +70,7 @@ At `candidates`, after the candidate source document is complete, compose one **
 5. **Recommend exactly one candidate — your genuine best pick, with a firm rationale ("this is the best fit because …")**, tied to the weighted drivers; no hedging, no "any would do". If it is not the top total, say so and why. Then, for each alternative, one line on **why it loses**, and at most one concrete fact that would change the pick.
 6. **Spike flag:** warranted only if the recommended candidate's single top unknown (a) cannot be settled by reading docs, (b) would change the pick if it failed, (c) is testable in a throwaway. Write exactly one question with pass criterion / fail signal.
 7. **AI-agent suitability** (this pipeline's builders are LLM agents): prefer stable, well-documented, strongly-typed, widely-used technology; avoid bleeding-edge APIs unless a driver demands it — and say so when one does.
-8. After `candidates.md` is complete, produce one distinct planned C4 view for each serious candidate as described under **Itinerary stage views**. Preserve all existing candidate requirements and Gate B.
+8. After `candidates.md` is complete, produce one distinct planned C4 view for each serious candidate as described under **Grex stage views**. Preserve all existing candidate requirements and Gate B.
 
 ### finalize (Phase 3)
 Read the operator decision record (and sub-choice; unanswered sub-choice = its recommended option, record that). If a spike ran and failed you should not be here — return `blocked`.

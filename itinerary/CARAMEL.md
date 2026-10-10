@@ -1,4 +1,4 @@
-# Itinerary × Caramel — domain-claim assessment
+# Grex × Caramel — domain-claim assessment
 
 _2026-10-10. Research-only integration, authorized by the owner; Caramel itself remains unchanged. Based on the local `../../caramel/project/` checkout; older overview documents describe only P1–P3, while the checked code also contains scope, packet, report and gap-loop capabilities._
 
@@ -32,7 +32,7 @@ Opening the badge should reveal:
 
 Prefer labels such as **Caramel checks pass**, **Needs review**, **Outside selected scope**, **Applicability unassessed**, and **Assessment out of date**. Passing the checks describes those checks; it is not a universal truth verdict. “Not mechanically excluded” cannot become “applicable”, especially when task dimensions or free-text conditions are unevaluated. Display the review and applicability axes separately rather than compressing everything into one green marker.
 
-The implementation is a read-only projection of results for **explicitly bound claims** into the existing research card/evidence panel. A real stored MCU claim was exercised in a disposable project, without adding unrelated hardware claims to Pantry Pal. Reuse Caramel's assessment logic in its own environment; Itinerary must not reimplement it. Use a small versioned local result artifact with claim/task/source/checker fingerprints and diagnostics. The normal Itinerary install remains independent of Caramel. Missing provider, unresolved binding, invalid result or stale inputs display unavailable/unassessed; they never supply a positive badge. A bare stored status or parsed report prose is insufficient to establish a current positive assessment.
+The implementation is a read-only projection of results for **explicitly bound claims** into the existing research card/evidence panel. A real stored MCU claim was exercised in a disposable project, without adding unrelated hardware claims to Pantry Pal. Reuse Caramel's assessment logic in its own environment; Grex must not reimplement it. Use a small versioned local result artifact with claim/task/source/checker fingerprints and diagnostics. The normal Grex install remains independent of Caramel. Missing provider, unresolved binding, invalid result or stale inputs display unavailable/unassessed; they never supply a positive badge. A bare stored status or parsed report prose is insufficient to establish a current positive assessment.
 
 Regression cases cover: passing checks with self-review visible; failed checks despite stored `verified`; absent/unevaluated applicability; changed source; unresolved binding; provider unavailable. No larger knowledge graph, downstream routing system or repair of Caramel's unrelated subsystems is implied.
 
@@ -64,7 +64,7 @@ Using the existing project environment, the MCU corpus and `knowledge/manifests/
 | Example `F-same70-001` | Stored confidence `high`; derived confidence `medium`; `confidence_mismatch` / `structurally_invalid` | A concrete corpus/core mismatch. This does not establish that the domain claim is false. |
 | Revision-A exclusions | 20 adjacent, 3 scope-excluded; coverage incomplete | The existing distinctions are useful and must survive projection. |
 | Revision-B route | 7 admitted, 8 scope-excluded | Scope already changes the packet; preserving it is essential. |
-| Rendered revision-A packet | 17,420 characters | It already exceeds Itinerary's approximately 9,000-character shared handoff budget. |
+| Rendered revision-A packet | 17,420 characters | It already exceeds Grex's approximately 9,000-character shared handoff budget. |
 | Unknown seed | Empty route, no flagged seed; coverage unassessed | The adapter must explicitly report unresolved IDs. An empty set is not successful resolution. |
 
 Code inspection found further contract gaps:
@@ -76,7 +76,7 @@ Code inspection found further contract gaps:
 - `Scope.condition` is free text; `scope.py` does not evaluate arbitrary conditions. Missing scope dimensions exclude nothing. “Not mechanically excluded” must not be rendered as “applicability established”.
 - Apply-pass machinery, numeric grounding validators and requirement-trigger rules exist in demo-specific modules. They are useful designs and evidence of work, but they are not a generic core API. A numeric grounding pass is not proof that a derivation or implementation is semantically correct.
 
-These are historical contract observations. The claim-level export below bypasses routing and runs validation/eligibility directly; route-policy alignment is not a prerequisite for that projection. They do not themselves create an Itinerary task to repair Caramel. Do not weaken a gate or silently rewrite a corpus's status/confidence. Preserve discrepancies for reviewed work in Caramel's own project.
+These are historical contract observations. The claim-level export below bypasses routing and runs validation/eligibility directly; route-policy alignment is not a prerequisite for that projection. They do not themselves create an Grex task to repair Caramel. Do not weaken a gate or silently rewrite a corpus's status/confidence. Preserve discrepancies for reviewed work in Caramel's own project.
 
 ## 4. Running the integration
 
@@ -133,10 +133,10 @@ Local sources inspected:
 - Core modules named in §3, including the actual route, eligibility, scope and citation-gate code paths.
 - MCU manifest/findings/sources and the existing T1 knowledge report.
 - Demo-specific `scicode_flagship/infra/build_apply.py`, `validate_grounding.py`, and `loop_adapters.py`, plus the location of requirement-trigger/apply-pass modules.
-- Itinerary `MODEL.md`, `actions.py`, `serve.py`, `actions-ui.js`, and `prompts/view-composer.md`.
+- Grex `MODEL.md`, `actions.py`, `serve.py`, `actions-ui.js`, and `prompts/view-composer.md`.
 
 The probes were read-only local calls to corpus loading, propagation, eligibility, routing and rendering. They did not alter Caramel, run research, call a subject model, execute counted benchmarks or validate every demo/worktree. Counts are a snapshot of the checked checkout on the stated date. These historical probes preceded the research-only adapter described above.
 
-**The decisive boundary:** Caramel can make the grounds and limitations of a research claim inspectable. Itinerary visualizes that assessment at the relevant research statement. Whether those grounds are sufficient and applicable remains visible; the rest of the pipeline keeps its existing workflow.
+**The decisive boundary:** Caramel can make the grounds and limitations of a research claim inspectable. Grex visualizes that assessment at the relevant research statement. Whether those grounds are sufficient and applicable remains visible; the rest of the pipeline keeps its existing workflow.
 
 Current competitor review: [CARAMEL-COMPETITORS.md](CARAMEL-COMPETITORS.md). This comparison proposes trials; it does not establish a better replacement or change the provider.

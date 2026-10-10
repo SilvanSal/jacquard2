@@ -21,7 +21,7 @@ _Operator technical profile: [non-technical / some-scripting / developer] — th
 
 ## Candidates
 
-After this document is complete, provide one **planned** Itinerary C4 view for each serious candidate as separate JSON files under `specs/architecture/views/`. These are optional explanatory companions to the detailed candidate sections below and their Mermaid sketches. The Gate B recommendation and operator decision remain here and in the decision record.
+After this document is complete, provide one **planned** Grex C4 view for each serious candidate as separate JSON files under `specs/architecture/views/`. These are optional explanatory companions to the detailed candidate sections below and their Mermaid sketches. The Gate B recommendation and operator decision remain here and in the decision record.
 
 ### Candidate A: [Name] — (recommended) / not recommended
 

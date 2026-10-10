@@ -1,6 +1,6 @@
 # Change intent and impact preview — design round
 
-_Status: design 2026-10-09; first vertical slice implemented 2026-10-10 (see below). Itinerary still has no write path: Claude applies a reviewed request under the normal pipeline gates._
+_Status: design 2026-10-09; first vertical slice implemented 2026-10-10 (see below). Grex still has no write path: Claude applies a reviewed request under the normal pipeline gates._
 
 ## Implementation status (2026-10-10)
 
@@ -19,7 +19,7 @@ Not yet implemented: **Possible effects** written by Claude remain in Claude's r
 
 ## Purpose and boundary
 
-Change lets a person revise a piece of recorded intent from the selected element, inspect the likely effects, and send an explicit change request into the normal Claude session. The person remains in control of the selection, the proposed wording, and whether the request is sent. Itinerary prepares and explains the change; Claude and Jacquard perform it under the existing permissions, iteration-loop triage, and review gates.
+Change lets a person revise a piece of recorded intent from the selected element, inspect the likely effects, and send an explicit change request into the normal Claude session. The person remains in control of the selection, the proposed wording, and whether the request is sent. Grex prepares and explains the change; Claude and Jacquard perform it under the existing permissions, iteration-loop triage, and review gates.
 
 The Change flow does not edit application code in the page, run agents in the background, commit, or bypass a gate. A preview is a proposal against a particular set of file versions. The existing action bridge already freezes and hashes the reviewed delivery and asks for a fresh review when project inputs change; Change should reuse that boundary for its request and add target-file revalidation at application time.
 
@@ -41,11 +41,11 @@ The target must resolve to one file, one stable element ID, and one field or JSO
 ## Flow
 
 1. The person selects an intent element and opens **Change**. The current field is shown with its source path and ID; the person enters the replacement intent and an optional reason. The current basket remains intact.
-2. Itinerary rebuilds the deterministic model and prepares an impact preview. The proposed wording is never silently substituted for the source or for the person's other selections.
+2. Grex rebuilds the deterministic model and prepares an impact preview. The proposed wording is never silently substituted for the source or for the person's other selections.
 3. The preview shows the exact base text and a reversible patch preview, with each targeted line or JSON Pointer identified. It also shows the target and impact evidence versions used to prepare the result.
 4. The person reviews the patch and selects **Send change to Claude**. That sends the frozen request through the existing local action bridge. It is queued for the person's next Claude message, not executed by the page.
 5. Claude checks that the target version still matches, then applies the requested intent edit in its normal session. The Stage 11 orchestrator triages it as Patch, Enhancement, or New Feature using all six questions in `../pipeline/11-iteration-loop.md`. It retains the selected track's normal research, step-spec, test, review, handoff, architecture amendment, and human gates.
-6. After the pipeline work, the model is rebuilt from files. Itinerary presents the actual change and reconciles the predicted impacts against the resulting file diff, relations, test/review results, and unresolved items.
+6. After the pipeline work, the model is rebuilt from files. Grex presents the actual change and reconciles the predicted impacts against the resulting file diff, relations, test/review results, and unresolved items.
 
 The UI does not promise that an intent edit is a one-file patch: the iteration loop decides how much work and which gates the request requires. A request touching an accepted architecture decision must take the documented amend path. If any gate blocks, the view says so and keeps the request and preview available for follow-up.
 

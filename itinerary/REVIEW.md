@@ -1,4 +1,4 @@
-# Itinerary — accepted design feedback
+# Grex — accepted design feedback
 
 _Recorded 2026-10-09 after reviewing DESIGN.md, MODEL.md, the implementation, and the Pantry Pal demo. These are accepted design requirements and a quality backlog; they are not a claim that the implementation already meets them._
 
@@ -80,4 +80,4 @@ in CONTINUE.md; actual Claude receipt is not established by those tests._
 
 ## Integration follow-up
 
-[CARAMEL.md](CARAMEL.md) retains the local investigation and a conditional architecture for **underlying domain-claim assessment only**. Ordinary evidence/dependency tracking stays in Itinerary. Build this integration only when a concrete task demonstrates the need; discussion alone does not put it next. No runtime integration has been built.
+[CARAMEL.md](CARAMEL.md) retains the local investigation and a conditional architecture for **underlying domain-claim assessment only**. Ordinary evidence/dependency tracking stays in Grex. Build this integration only when a concrete task demonstrates the need; discussion alone does not put it next. No runtime integration has been built.

@@ -68,7 +68,9 @@ The agents and hooks exist in the target project only after bootstrap (`bootstra
   stack — and add any env var names the pinned stack needs to `.env.example`. (The optional 02.5 architecture spike runs the Coder before the stack is pinned, so its Bash
   commands will prompt for permission unless you run Phase B early for the chosen candidate.)
 
-## Itinerary (visual progress)
+## Grex (visual progress)
+
+_Why the name, and the look: see the top of [itinerary/README.md](itinerary/README.md#grex--a-live-map-of-the-project)._
 
 `itinerary/` (if present) is a live, clickable map of the stages for the operator: done / happening now / waiting
 for you / coming up, which helpers ran (and which is running), the decisions and answers recorded, and links to
@@ -313,7 +315,7 @@ needed is in the repo; do this **before** continuing the pipeline:
    the **operator-profile question only** (`pipeline/00-constitution.md`) and record them as an **additional
    operator** in the constitution (never overwrite the original; set your communication mode from the person
    at the keyboard). Give a short plain-language recap — what's being built, the decisions made so far, where
-   we are, what's next — and offer the itinerary page if `itinerary/` exists (§ "Itinerary"): it shows every
+   we are, what's next — and offer the itinerary page if `itinerary/` exists (§ "Grex"): it shows every
    decision made so far and the files behind it.
 5. **Only still-open decisions.** Present just the pending gate / unanswered IDs from `continue.md`. **Never
    re-ask an answered question** — answers in `assumptions.md`, `drivers.md` and `candidates.md` are binding.

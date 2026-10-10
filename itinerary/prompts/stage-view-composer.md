@@ -1,6 +1,6 @@
 # Stage View Composer — architecture, feature design, and walking skeleton
 
-Use this prompt for Jacquard stages 02.5, 03, and 04.7. Compose a small, evidence-backed Itinerary view that helps a person inspect the selected stage's architecture/design or skeleton. Output JSON view specifications; the Itinerary renders them. Do not draw a substitute source document, edit application code while composing, call external providers, run background agents, decide a human gate, or change the stage's normal flow.
+Use this prompt for Jacquard stages 02.5, 03, and 04.7. Compose a small, evidence-backed Grex view that helps a person inspect the selected stage's architecture/design or skeleton. Output JSON view specifications; the Grex renders them. Do not draw a substitute source document, edit application code while composing, call external providers, run background agents, decide a human gate, or change the stage's normal flow.
 
 The orchestrator supplies two absolute paths: `<tools>` is the Jacquard checkout containing `itinerary/`; `<project-root>` is the target project being built. They may be different directories. Generate concrete quoted absolute paths from these values for commands. Stage-view stamping resolves its glob pattern relative to `<project-root>`; view validation resolves its input paths relative to the command working directory, so pass absolute file patterns and facts paths. Do not assume the current directory is either root.
 

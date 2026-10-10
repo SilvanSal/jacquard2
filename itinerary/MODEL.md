@@ -1,4 +1,4 @@
-# Itinerary — Model contract
+# Grex — Model contract
 
 _The foundation every view and the action primitive (DESIGN.md §3) builds on. `build-state.py` emits it as the
 `model` section of `state.json`, next to the existing stage-oriented fields (which stay for backward

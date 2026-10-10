@@ -1,4 +1,4 @@
-# Itinerary — default-surface clutter review
+# Grex — default-surface clutter review
 
 Source-based UX review of the current graph view and its relationship to the list view. These are proposals for a design decision, not user-testing findings. They preserve the map, both layouts, manual selection, and the wider product scope in `DESIGN.md`.
 

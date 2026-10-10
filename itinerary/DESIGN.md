@@ -1,4 +1,4 @@
-# Itinerary — Design
+# Grex — Design
 
 _Status: living document. Every agent and contributor builds against this. If code and this document disagree,
 fix one of them on purpose — don't let them drift._
@@ -183,7 +183,7 @@ See [prompts/research-view-composer.md](prompts/research-view-composer.md).
 - **D. Domain-claim assessment, when needed.** Inspect whether the external/domain assertions behind a
   requirement, calculation or rule are sound and applicable to the selected task. **Caramel is the candidate
   optional local provider for this role only**; ordinary repository evidence and dependency tracking stay in
-  Itinerary. See [CARAMEL.md](CARAMEL.md) for the conditional boundary and observed prerequisites. The bounded research-only adapter projects explicitly bound Caramel results without importing a default provider dependency. Reveal it from the relevant selection, with no new permanent chrome. Assessment and applicability
+  Grex. See [CARAMEL.md](CARAMEL.md) for the conditional boundary and observed prerequisites. The bounded research-only adapter projects explicitly bound Caramel results without importing a default provider dependency. Reveal it from the relevant selection, with no new permanent chrome. Assessment and applicability
   remain separate from lifecycle state.
 
 ## 5. Visual language

@@ -62,7 +62,7 @@ consumes, plus the machine-checkable contracts:
 verifying a contract format (JSON Schema/OpenAPI details) or a pinned library's documented behavior —
 never for choosing, adding or changing technology.
 
-## Itinerary feature view
+## Grex feature view
 After the requirements, design, eval spec and contracts are complete, use `itinerary/prompts/stage-view-composer.md` to create a **planned** feature view only if one concrete question benefits from it. Save it under `specs/[feature]/views/design/`. Cite exact lines from the confirmed schema, planned design/contracts and architecture. Do not read code, claim behavior is implemented, or use the view to settle ambiguity or architecture deviation. If you stop for a fidelity question or deviation, do not create a settled-design view. The source documents remain authoritative and the view does not alter the operator's fidelity gate; the orchestrator stamps and validates it.
 
 ## Posture — implement the schema inside the architecture, don't re-open either

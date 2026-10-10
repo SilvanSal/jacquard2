@@ -74,9 +74,9 @@ existing "every named test/eval exists in the diff" check absorbs contract-tests
 - **Tests and golden cases are authored from the confirmed spec** (schema, resolved ledger,
   operator/domain sources) — never from the implementation or from what the code currently does.
 
-## Feature design view (Itinerary companion)
+## Feature design view (Grex companion)
 
-Itinerary offers views from `specs/{feature}/views/design/*.json` while this stage is selected. After the triad and contracts are drafted, compose a small planned view only when it answers a concrete question about this feature's design (for example, a sequence for one important use case or a state machine for a lifecycle). Use `itinerary/prompts/stage-view-composer.md`; ground it in the confirmed schema, `design.md`, contracts and the chosen system architecture. This is an explanatory companion: the triad/contracts remain the source of truth, and the view cannot resolve ambiguity, change architecture, or bypass the operator's existing fidelity gate. If the design is stopped for a fidelity question or architecture deviation, do not publish a view that implies the design is settled. Cite exact lines from planned documents; do not claim implementation. The orchestrator stamps and validates the view before it is offered.
+Grex offers views from `specs/{feature}/views/design/*.json` while this stage is selected. After the triad and contracts are drafted, compose a small planned view only when it answers a concrete question about this feature's design (for example, a sequence for one important use case or a state machine for a lifecycle). Use `itinerary/prompts/stage-view-composer.md`; ground it in the confirmed schema, `design.md`, contracts and the chosen system architecture. This is an explanatory companion: the triad/contracts remain the source of truth, and the view cannot resolve ambiguity, change architecture, or bypass the operator's existing fidelity gate. If the design is stopped for a fidelity question or architecture deviation, do not publish a view that implies the design is settled. Cite exact lines from planned documents; do not claim implementation. The orchestrator stamps and validates the view before it is offered.
 
 ## Fidelity gate ("is this really what we want?")
 After the four outputs exist, the orchestrator presents a plain-language summary of the triad and

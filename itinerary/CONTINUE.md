@@ -1,4 +1,4 @@
-# Itinerary — continuation
+# Grex — continuation
 
 _2026-10-09. Read DESIGN.md first. This note continues the saved Ask/Brief work from `ba22b50` and the progressive-disclosure rule from `79de7de`._
 
@@ -24,7 +24,7 @@ Update this coordination entry when claiming a task, and record its result below
 
 Owner authorized the small research-only Caramel integration and asked for a testable baseline today. `research_checks.py` provides default-off stage preferences, an explicit offline export in Caramel's own interpreter and a defensive read-only projection. The architecture and Stage 06 orchestrator instructions follow `prompts/research-assessment.md`; restricted researcher scopes stay unchanged. No checker runs on browser refresh or checkbox changes, and there is no downstream Caramel workflow.
 
-The checkbox lives under **Scope and open questions** on a saved research network; configure CLI can set it before the first view. Badges attach only to exactly bound finding statements and preserve ordinary recorded/unverified statuses. Evidence details include current failures, source passages and recorded entailment, reviewer independence, task/scope, conditions, assumptions and freshness. Provider/corpus/source/checker/adapter snapshots and binding identity are checked. The local provider configuration and snapshots are ignored by Git and hidden from the static server. No runtime dependency is added to normal Itinerary, and no Caramel source was modified.
+The checkbox lives under **Scope and open questions** on a saved research network; configure CLI can set it before the first view. Badges attach only to exactly bound finding statements and preserve ordinary recorded/unverified statuses. Evidence details include current failures, source passages and recorded entailment, reviewer independence, task/scope, conditions, assumptions and freshness. Provider/corpus/source/checker/adapter snapshots and binding identity are checked. The local provider configuration and snapshots are ignored by Git and hidden from the static server. No runtime dependency is added to normal Grex, and no Caramel source was modified.
 
 A real stored MCU claim was exported and displayed in a disposable stage-view project: it failed the current gate despite stored `verified`, and its revision-A scope excluded task revision B. This is adapter verification, not hardware truth or an independent review. Pantry Pal research intentionally has no Caramel binding; enabled means **No bound results yet**. See CARAMEL.md for setup/limits and CARAMEL-COMPETITORS.md for the primary-source comparison; the latter is research, not a benchmark or provider migration.
 
@@ -186,7 +186,7 @@ offering "regenerate after the fix" for a resolved problem is a later extension.
 
 ## Caramel decision
 
-Caramel is optional during **research only**, for underlying domain assertions that merit assessment. The owner authorized the bounded adapter above; the rest of the pipeline keeps its existing workflow. Ordinary repository dependency evidence stays in Itinerary. Default off, no permanent chrome, no default provider dependency or autonomous research service. See CARAMEL.md for the exact supported boundary, setup and limits.
+Caramel is optional during **research only**, for underlying domain assertions that merit assessment. The owner authorized the bounded adapter above; the rest of the pipeline keeps its existing workflow. Ordinary repository dependency evidence stays in Grex. Default off, no permanent chrome, no default provider dependency or autonomous research service. See CARAMEL.md for the exact supported boundary, setup and limits.
 
 ## Verification and working state
 
