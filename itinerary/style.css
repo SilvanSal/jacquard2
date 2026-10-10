@@ -37,7 +37,7 @@ body:has(.app[data-mode="graph"]:not([data-pview]):not([data-view="gdetail"])) .
 @font-face { font-family: "Geist"; src: url("fonts/Geist-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter"; src: url("fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
-@font-face { font-family: "Pinyon Script"; src: url("fonts/PinyonScript.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "La Belle Aurore"; src: url("fonts/LaBelleAurore.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 /* Itinerary — progress page. Tokens first; everything else uses them.
    Every colour is a light-dark() pair, so a theme is written once and follows the system's light / dark.
    <html data-theme> picks the material (theme.js); data-mode="light|dark" forces one mode (?mode=). */
@@ -1899,14 +1899,14 @@ html:has(.app) .ab-composer .ab-md { background: #fafbfc; }
 }
 
 /* ── Grex: a dictionary entry, two voices ──
-   Clinical voice: Inter, lowercase only, for everything the page says. Contrast voice: Pinyon Script, the English
-   roundhand of 18th-century engraved copybooks, case as written, for the glosses — "Phase 5 of 6",
+   Clinical voice: Inter, lowercase only, for everything the page says. Contrast voice: La Belle Aurore, a loose,
+   unpolished pen hand like an old letter, case as written, for the glosses — "Phase 5 of 6",
    "Demo · frozen at …", who is working. Text that is someone else's keeps its letters: file contents, code, paths,
    IDs, what you type, and the diagrams (views/ keep their own face, like figures in a book). */
 html:root, html:root[data-theme] {
   --font: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-title: var(--font); --font-meta: var(--font);
-  --font-gloss: "Pinyon Script", "Snell Roundhand", "Apple Chancery", cursive;
+  --font-gloss: "La Belle Aurore", "Segoe Print", "Bradley Hand", cursive;
 }
 body { text-transform: lowercase; font-feature-settings: "cv11", "tnum"; font-variant-numeric: tabular-nums; }
 button, summary, label, option { text-transform: inherit; }   /* browsers reset case on controls */
@@ -1928,7 +1928,7 @@ button, summary, label, option { text-transform: inherit; }   /* browsers reset 
 html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) {
   font-family: var(--font-gloss); font-style: normal; font-weight: 400; text-transform: none; letter-spacing: .01em;
   font-feature-settings: normal; }
-/* the roundhand runs small: one fixed size wherever it appears (its hosts carry different base sizes) */
+/* the hand runs small: one fixed size wherever it appears (its hosts carry different base sizes) */
 html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) { font-size: 19px; line-height: 1.25; }
 html:root body :is(.track-cap, .dnav-pos) { font-size: 17px; }
 html body .status-where { font-size: inherit; }
