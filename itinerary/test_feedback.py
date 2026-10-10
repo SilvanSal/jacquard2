@@ -131,8 +131,9 @@ class FeedbackTests(unittest.TestCase):
 class FeedbackHTTPTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.root = Path(self.temp.name)
-        self.saved = serve.ROOT, serve.TARGETS, serve.TOKEN, serve.FEEDBACK_ROOT, serve.GRANOLA_ROOT
+        self.saved = serve.ROOT, serve.TARGETS, serve.TOKEN, serve.FEEDBACK_ROOT, serve.GRANOLA_ROOT, serve.TESTING
         serve.ROOT, serve.TARGETS, serve.TOKEN = self.root, {"itinerary/state.json": self.root}, "test-token"
+        serve.TESTING = True
         serve.FEEDBACK_ROOT, serve.GRANOLA_ROOT = self.root / "itinerary/feedback", self.root / "missing-granola"
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(serve.Handler, directory=str(self.root)))
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True); self.thread.start()
@@ -140,7 +141,7 @@ class FeedbackHTTPTests(unittest.TestCase):
 
     def tearDown(self):
         self.httpd.shutdown(); self.httpd.server_close(); self.thread.join(3)
-        serve.ROOT, serve.TARGETS, serve.TOKEN, serve.FEEDBACK_ROOT, serve.GRANOLA_ROOT = self.saved
+        serve.ROOT, serve.TARGETS, serve.TOKEN, serve.FEEDBACK_ROOT, serve.GRANOLA_ROOT, serve.TESTING = self.saved
         self.temp.cleanup()
 
     def post(self, body, token="test-token", origin=None):
@@ -163,6 +164,23 @@ class FeedbackHTTPTests(unittest.TestCase):
         code, status = self.post({"operation": "status"}); self.assertEqual(code, 200)
         self.assertEqual(len(status["history"]), 1); self.assertFalse(status["speech"]["available"])
         self.assertFalse((self.root / "specs/.pipeline-state/inbox.jsonl").exists())
+
+    def test_feedback_only_in_testing_mode(self):
+        serve.TESTING = False
+        req = {"operation": "save", "id": str(uuid.uuid4()), "text": "Test note", "snapshot": snapshot()}
+        for body in (req, {"operation": "status"}):
+            code, result = self.post(body)
+            self.assertEqual(code, 403); self.assertFalse(result["ok"]); self.assertIn("--testing", result["error"])
+        self.assertFalse(serve.FEEDBACK_ROOT.exists())
+        with urlopen(self.base + "/__config") as response: self.assertIs(json.loads(response.read())["testing"], False)
+        serve.TESTING = True
+        with urlopen(self.base + "/__config") as response: self.assertIs(json.loads(response.read())["testing"], True)
+        self.assertEqual(self.post({"operation": "status"})[0], 200)
+
+    def test_testing_flag_defaults_off(self):
+        with patch("sys.argv", ["serve.py", "--help"]), patch("sys.stdout", new_callable=io.StringIO) as out:
+            with self.assertRaises(SystemExit): serve.main()
+        self.assertIn("--testing", out.getvalue()); self.assertIn("show the testing-feedback panel", out.getvalue())
 
     def test_inference_only_after_explicit_transcribe(self):
         with patch.object(feedback, "transcribe", return_value={"ok": True, "text": "Speech", "segments": []}) as infer:

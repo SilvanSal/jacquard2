@@ -1,7 +1,8 @@
 /* problems-ui.js — problems and their problem-scoped views (DESIGN.md §4 layer C, prompts/view-composer.md).
  *
  *   header: one calm control, "Problems ▾" (or "Problem: <title> ▾" while one is active) — open problems, New
- *   problem…, Show resolved. Choosing one makes it the ACTIVE problem (sessionStorage + &problem=<id>).
+ *   problem…, Show resolved. Choosing one makes it the ACTIVE problem (&problem=<id>; the URL is the only memory,
+ *   so a clean link always opens the clean overview).
  *   view row: only while a problem is active, directly under the header — Map · <view · notation> · …
  *   sheet: a chosen view replaces the canvas (a white sheet over the map, which keeps its zoom and pan underneath;
  *   in the list view it takes the list's place). Items show their evidence; items with a `model_ref` open the
@@ -14,7 +15,6 @@
 (() => {
   'use strict';
 
-  const KEY = 'itinerary.problem.v1';
   const MAX_TITLE = 160, MAX_TEXT = 4000;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const CHEV = '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
@@ -48,16 +48,22 @@
     return new Set(st && st.model && Array.isArray(st.model.elements) ? st.model.elements.map((e) => e.id) : []);
   };
   const viewLabel = (v) => `${v.title || v.question || v.view_id || 'View'}${v.notation_name ? ' · ' + v.notation_name : ''}`;
+  // a stage collection whose views are all research networks reads "Research", other stage collections "Design"
+  const kindLabel = (p) => {
+    if (!isStageDesign(p)) return 'Problem';
+    const shown = views(p).find((v) => v.id === viewId);
+    return (shown ? shown.notation === 'research.network' : views(p).length && views(p).every((v) => v.notation === 'research.network')) ? 'Research' : 'Design';
+  };
 
-  // ───────── remembering: sessionStorage per state file + the ?problem= deep link ─────────
+  // ───────── remembering: the URL only (?problem= / ?design= + &pview=) — what is on screen, nothing restored behind it ─────────
   function save() {
-    try { sessionStorage.setItem(KEY, JSON.stringify({ state: api.stateParam(), kind: activeKind, problem: activeKind === 'problem' ? active : null, design: activeKind === 'stage' ? active : null, view: viewId })); } catch (e) { /* fine */ }
     const p = new URLSearchParams(location.search);
     if (active && activeKind === 'problem') p.set('problem', active); else p.delete('problem');
     if (active && activeKind === 'stage') p.set('design', active); else p.delete('design');
     if (active && viewId) p.set('pview', viewId.slice(viewId.indexOf('/') + 1)); else p.delete('pview');
     const q = p.toString().replace(/%2F/gi, '/');
     history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
+    if (api.navChange) api.navChange();
   }
   function load() {
     const q = new URLSearchParams(location.search);
@@ -74,14 +80,6 @@
       activeKind = 'stage';
       const pv = q.get('pview');
       viewId = pv && /^[\w.-]{1,80}$/.test(pv) ? `view:${active}/${pv}` : null;
-      return;
-    }
-    let o = null;
-    try { o = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { o = null; }
-    if (o && o.state === api.stateParam() && okId(o.kind === 'stage' ? o.design : o.problem)) {
-      activeKind = o.kind === 'stage' ? 'stage' : 'problem';
-      active = activeKind === 'stage' ? o.design : o.problem;
-      viewId = typeof o.view === 'string' && o.view.startsWith(`view:${active}/`) ? o.view : null;
     }
   }
 
@@ -111,8 +109,7 @@
     const resolved = list().filter((x) => x.status === 'resolved');
     const designs = stageDesigns();
     const designActive = isStageDesign(p);
-    const displayedView = p && views(p).find(v => v.id === viewId);
-    const collectionLabel = designActive && (displayedView ? displayedView.notation === 'research.network' : views(p).length && views(p).every(v => v.notation === 'research.network')) ? 'Research' : 'Design';
+    const collectionLabel = p ? kindLabel(p) : 'Problem';
     const show = !!(p || list().length || designs.length || (api && api.config()));
     el.ctl.hidden = !show;
     el.btn.innerHTML = p
@@ -144,6 +141,7 @@
         : `<button type="button" class="pb-act" role="menuitem" data-pb-status="resolve">Mark as resolved</button>`;
       h += `<button type="button" class="pb-act" role="menuitem" data-pb-close>Stop showing this problem</button></div>`;
     }
+    if (designActive) h += `<div class="pb-sec pb-acts"><button type="button" class="pb-act" role="menuitem" data-pb-close>Stop showing ${collectionLabel === 'Research' ? 'this research' : 'these designs'}</button></div>`;
     h += `<div class="pb-sec pb-acts"><button type="button" class="pb-act" role="menuitem" data-pb-new>New problem…</button>`;
     if (resolved.length) h += `<button type="button" class="pb-act" role="menuitemcheckbox" aria-checked="${showResolved}" data-pb-resolved>${showResolved ? 'Hide' : 'Show'} resolved (${resolved.length})</button>`;
     h += '</div>';
@@ -226,9 +224,12 @@
     const map = el.row.querySelector('[data-pv=""]');
     if (map) map.focus({preventScroll: true});
   }
+  // up one level from the diagram, the page's way (Back / Escape / the trail agree); a level on top of it (the reader)
+  // is left open when the diagram's own Back is used
+  const leaveDiagram = () => (api.up && !(api.deeper && api.deeper()) ? api.up() : closeDiagram());
   function onDiagramKey(event) {
     if (event.key !== 'Escape' || event.defaultPrevented || !viewId || el.sheet.hidden || menuOpen) return;
-    if (document.querySelector('dialog[open], #reader-body') || event.target.closest('#feedback-widget, textarea, input:not([type="checkbox"]), select, [contenteditable="true"]')) return;
+    if (document.querySelector('dialog[open]') || (api.deeper && api.deeper()) || event.target.closest('#feedback-widget, .ab-composer, #ab-tray, textarea, input:not([type="checkbox"]), select, [contenteditable="true"]')) return;
     const evidence = el.sheet.querySelector('.pv-ev');
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -240,7 +241,7 @@
       evidence.hidden = true;
       return;
     }
-    closeDiagram();
+    leaveDiagram();
   }
   async function setStatus(op) {
     const p = current();
@@ -512,7 +513,7 @@
     box.classList.toggle('is-sticky', !!sticky);
   }
   function onSheetClick(e) {
-    if (e.target.closest('[data-pv-close]')) { closeDiagram(); return; }
+    if (e.target.closest('[data-pv-close]')) { leaveDiagram(); return; }
     const z = e.target.closest('[data-pz]');
     if (z) { const v = viewId; const cur = currentZoom(); const s = z.dataset.pz; applyZoom(v, s === 'fit' ? null : Math.max(0.3, Math.min(3, cur * (s === '+' ? 1.25 : 0.8)))); return; }
     const open = e.target.closest('[data-pv-open]');
@@ -691,7 +692,8 @@
 
   window.ItineraryProblems = {
     /* api: { state(), stateParam(), config(), reloadConfig(), reloadState(), toast(text), graphMode(), openElement(id) → bool,
-              readFile(path), basket() → [ids] } */
+              readFile(path), basket() → [ids], navChange() (what is shown changed), up() (one level up, the page's
+              way), deeper() → bool (a level is open on top of the diagram) } */
     init(a) {
       if (api || !document.getElementById('problem-row')) return;
       api = a;
@@ -725,5 +727,16 @@
     },
     openStage,
     get active() { return active; },
+    // where the page is, for the trail: the collection and the view on the sheet (null = none active)
+    where() {
+      const p = current();
+      if (!p) return null;
+      const v = viewId ? views(p).find((x) => x.id === viewId) : null;
+      return { kind: activeKind, label: kindLabel(p), title: p.title, view: v ? v.title || v.question || v.view_id || 'View' : null };
+    },
+    // going up: from the view to the collection's map (focus on its Map tab), from the collection to no collection
+    closeView() { closeDiagram(); },
+    hideView() { if (viewId) showView(null); },
+    close() { if (active) activate(null); },
   };
 })();

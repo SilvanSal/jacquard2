@@ -99,6 +99,7 @@ INBOX_OVERRIDE: Path | None = None         # --inbox FILE (tests): where /__acti
 COMMENTS_ROOT_OVERRIDE: Path | None = None # --comments-root DIR (tests): isolated annotation project root
 STATE_FILES: dict[str, Path] = {}          # --demo-root DIR (tests): a state key built from / into a project copy
 FEEDBACK_ROOT = HERE / "feedback"         # central viewer feedback, including testing the demo
+TESTING = False                            # --testing: the page shows the testing-feedback panel; /__feedback accepts
 GRANOLA_ROOT = Path(os.environ.get("ITINERARY_GRANOLA_ROOT") or str(ROOT.parent.parent / "GRANOLA_VIBECODED"))
 MAX_CHANGE_TARGET_ID = 2000
 
@@ -273,7 +274,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(403, {"ok": False, "error": "local pages only"})
             return
         self._json(200, {"token": TOKEN, "platform": platform_name(), "actions": ["reveal", "open"],
-                         "folders": True, "editor": bool(shutil.which("code"))})
+                         "folders": True, "editor": bool(shutil.which("code")), "testing": TESTING})
 
     def _resolve(self, raw: str) -> Path | None:
         """An existing, non-hidden file or folder inside the project folder (not the folder itself) — else None."""
@@ -384,6 +385,9 @@ class Handler(SimpleHTTPRequestHandler):
         self._json(200, {"ok": True, "action": action, "kind": "folder" if target.is_dir() else "file"})
 
     def _feedback(self):
+        if not TESTING:
+            self._json(403, {"ok": False, "error": "testing feedback is off (start the page server with --testing)"})
+            return
         req = self._guarded_json(feedback.MAX_BODY)
         if req is None:
             return
@@ -931,8 +935,10 @@ def main() -> int:
                                                       "with its state.json kept inside the copy (tests)")
     ap.add_argument("--feedback-root", default=None, help="save testing feedback in this folder (default itinerary/feedback)")
     ap.add_argument("--granola-root", default=None, help="reuse this Granola project's offline Parakeet transcription setup")
+    ap.add_argument("--testing", action="store_true", help="show the testing-feedback panel")
     args = ap.parse_args()
-    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE, FEEDBACK_ROOT, GRANOLA_ROOT
+    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE, FEEDBACK_ROOT, GRANOLA_ROOT, TESTING
+    TESTING = args.testing
     if args.feedback_root:
         FEEDBACK_ROOT = Path(args.feedback_root).resolve()
     if args.granola_root:
@@ -958,7 +964,7 @@ def main() -> int:
         if rel == "itinerary/state.json" or (ROOT / rel).parent.is_dir():
             regenerate(rel)
             _last.pop(rel, None)
-    print(f"Itinerary: http://localhost:{args.port}/itinerary/   (project: {ROOT})   Ctrl+C to stop", flush=True)
+    print(f"Grex: http://localhost:{args.port}/itinerary/   (project: {ROOT})   Ctrl+C to stop", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

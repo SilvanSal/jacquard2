@@ -4,7 +4,9 @@
  *
  * Layout: master (header + phases/steps) and detail (one step, one piece, or a file reader).
  * Wide (>= 1100 px): side by side, each scrolls on its own. Narrow: one at a time, with Back.
- * Navigation is a small stack mirrored into browser history, so the browser's Back works too. */
+ * Navigation: what is open above the overview (a problem or design and its view, the map's cell and lens, the detail
+ * stack) is read as one list of levels — the trail under the phase bar — and every level entered is one browser
+ * history entry, so Escape, the browser's Back and the trail all go up one level the same way. */
 (() => {
   'use strict';
 
@@ -41,6 +43,7 @@
   let autoSel = false;     // the top entry was picked automatically (wide screens), not by the person
   let listScroll = 0;
   let openerKey = null;
+  let CELLS = [];          // the map's open cell: [] · [{ phase }] · [{ phase, stage }] · [{ phase }, { phase, stage }] (a step from its phase card)
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -245,9 +248,9 @@
       CAT = await r.json();
     } catch (e) {
       showBanner(location.protocol === 'file:'
-        ? 'This page has to be opened through its small local server. In the project folder run <code>python itinerary/serve.py</code> and open <code>http://localhost:8765/itinerary/</code> (or ask Claude in the chat to open the itinerary).'
+        ? 'This page has to be opened through its small local server. In the project folder run <code>python itinerary/serve.py</code> and open <code>http://localhost:8765/itinerary/</code> (or ask Claude in the chat to open Grex).'
         : 'Could not load <code>stages.json</code>.');
-      $('project-name').textContent = 'Progress page unavailable';
+      $('project-sub').textContent = 'Progress page unavailable';
       return;
     }
     // the page manages scroll positions itself (list position, each detail level)
@@ -267,27 +270,32 @@
     // Ask & Brief (actions-ui.js): the context basket, its tray and the composer
     if (window.ItineraryActions) window.ItineraryActions.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, copy });
     // Problems & their views (problems-ui.js): one header control; a view row only while a problem is active
-    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []) });
+    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []),
+      // a view on the sheet covers the map: whatever was open on the map closes under it
+      navChange: () => { if (problemView() && graphMode() && GRAPH) { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); } navSoon(); },
+      up: () => up(), deeper: () => stack.length > 0 && !autoSel });
+    await Promise.all([poll(), loadConfig()]);
+    // the testing-feedback panel (feedback-ui.js): only when the page server runs with --testing, else nothing at all
     if (window.ItineraryFeedback) window.ItineraryFeedback.init({state: () => STATE, stateParam: () => STATE_URL,
       config: () => CONFIG, reloadConfig: loadConfig, selection: () => window.ItineraryActions ? [...window.ItineraryActions.ids] : [],
       navigation: () => JSON.parse(JSON.stringify(stack))});
-    await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens');
     if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
       // ?lens=<project path>: the Document lens on that file (on the map, or in the list view's pane)
       if (graphMode()) pendingMapOpen = { type: 'lens', id: ql };
-      else { stack = [{ lens: { path: ql } }]; autoSel = false; history.replaceState({ d: 1, pushed: false }, ''); }
+      else { stack = [{ lens: { path: ql } }]; autoSel = false; }
     } else if ((qs || qph) && !qp && graphMode()) pendingMapOpen = qs ? { type: 'stage', id: qs } : { type: 'phase', id: qph };
     else if (qs || qp || qph) {
       stack = [{ sel: qs ? { type: 'stage', id: qs } : qp ? { type: 'piece', id: qp } : { type: 'phase', id: qph } }];
       autoSel = false;
-      history.replaceState({ d: 1, pushed: false }, '');
     }
     ensureSelection();
     renderAll({ restore: true });
     window.scrollTo(0, 0);
     booted = true;
     if (window.ItineraryProblems) window.ItineraryProblems.update();
+    navInit();
+    window.addEventListener('resize', fitTrails);
     setInterval(poll, POLL_MS);
     setInterval(tick, 10000);
   }
@@ -420,12 +428,13 @@
 
   function setMode(m) {
     if (m === MODE || (m === 'graph' && !window.ItineraryGraph)) return;
+    // the map's cell and lens close with it (they are levels of the map)
+    if (GRAPH && MODE === 'graph') { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); }
     MODE = m;
-    FX = null;
+    FX = null; CELLS = [];
     try { localStorage.setItem(VIEW_KEY, m); } catch (e) { /* not remembered: fine */ }
     // leaving or entering the graph closes whatever detail was open (the list picks its own on wide screens)
     stack = []; autoSel = false;
-    history.replaceState({ d: 0, pushed: false }, '');
     const p = new URLSearchParams(location.search);
     if (m === 'graph') p.set('view', 'graph'); else p.delete('view');
     const q = p.toString().replace(/%2F/gi, '/');
@@ -446,7 +455,8 @@
     const key = stateKey + '|' + (CAT ? CAT.version : '') + '|' + Math.floor(Date.now() / 600000);
     if (key !== graphKey) { graphKey = key; GRAPH.render(); }
     else GRAPH.refreshLens();
-    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => (o.type === 'phase' ? GRAPH.openPhase(o.id) : o.type === 'lens' ? GRAPH.openLens(o.id, { kind: 'map' }) : GRAPH.openStep(o.id))); }
+    // (what a link opens is where the page starts: no history entry of its own, as in the list)
+    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => { navBoot = true; if (o.type === 'phase') GRAPH.openPhase(o.id); else if (o.type === 'lens') GRAPH.openLens(o.id, { kind: 'map' }); else GRAPH.openStep(o.id); }); }
     const t = viewedSel();
     GRAPH.select(viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null);
   }
@@ -532,16 +542,16 @@
   function openReader(path) {
     const f = fileInfo(path);
     const entry = { file: { path, base: 'root', title: f.title ? plain(f.title) : path.split('/').pop() } };
-    if (graphMode() && !stack.length) { stack = [entry]; history.pushState({ d: 1, pushed: true }, ''); afterNav(true); return; }
+    if (graphMode() && !stack.length) { stack = [entry]; afterNav(true); return; }
     push(entry);
   }
-  // the reader's "Connections": the lens on the map (graph view; Back returns to the reader) or in the pane (list)
+  // the reader's "Connections": the lens on the map (graph view; Back returns to the reader) or in the pane (list, and
+  // over a problem's view, which would cover the map)
   function openLensFor(path) {
-    if (graphMode() && GRAPH) {
+    if (graphMode() && GRAPH && !problemView()) {
       const cur = top();
       const label = cur && cur.file ? cur.file.title : null;
       stack = [];
-      history.replaceState({ d: 0, pushed: false }, '');
       afterNav(false);
       GRAPH.openLens(path, { kind: 'reader', label, back: () => openReader(path) });
       return;
@@ -564,7 +574,7 @@
     const path = e.kind === 'file' ? e.path : (e.defined_at && e.defined_at.path) || e.path;
     if (!path) return false;
     if (graphMode() && GRAPH) {
-      if (stack.length) { stack = []; history.replaceState({ d: 0, pushed: false }, ''); afterNav(false); }
+      if (stack.length) { stack = []; afterNav(false); }
       GRAPH.openLens(path, { kind: 'map' });
     } else push({ lens: { path } });
     return true;
@@ -635,7 +645,15 @@
     cellHtml: (sid) => cellCard(sid),
     phaseCellHtml: (id, stepsHtml) => phaseCellCard(id, stepsHtml),
     statusText: (n) => graphStatus(n),
-    cellFocus: (f) => setFx(f),
+    // the map's cell opened / closed: a step from its phase card is one level deeper than the card; a cell uncovers the map
+    cellFocus: (f) => {
+      CELLS = !f ? [] : !f.stage ? [f] : CELLS[0] && !CELLS[0].stage && CELLS[0].phase === f.phase ? [CELLS[0], f] : [f];
+      setFx(f);
+      if (f && window.ItineraryProblems && window.ItineraryProblems.hideView) window.ItineraryProblems.hideView();
+      navSoon();
+    },
+    navChange: () => navSoon(),
+    up: () => up(),
     openStage: (sid, section) => openGraphDetail({ type: 'stage', id: sid }, (section ? 'g:' : 's:') + sid, section),
     openPhase: (id) => openGraphDetail({ type: 'phase', id }, null),
     phaseReturn: (id) => document.querySelector(`#hero [data-go="phase:${CSS.escape(id)}"]`),
@@ -643,8 +661,7 @@
     readFile: (n) => {
       const f = fileInfo(n.path);
       const entry = { file: { path: n.path, base: 'root', title: f.title ? plain(f.title) : nodeName(n) } };
-      if (!stack.length) { openerKey = n.id; stack = [entry]; history.pushState({ d: 1, pushed: true }, ''); }
-      else { stack.push(entry); history.pushState({ d: stack.length, pushed: true }, ''); }
+      if (!stack.length) { openerKey = n.id; stack = [entry]; } else stack.push(entry);
       afterNav(true);
     },
     reveal: (n) => graphReveal(n),
@@ -763,10 +780,7 @@
   function openGraphDetail(sel, key, section) {
     openerKey = key || (sel.type === 'stage' ? 's:' + sel.id : null);
     autoSel = false;
-    // a panel already open is replaced (Back still returns to the bare map)
-    if (stack.length) history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
-    else history.pushState({ d: 1, pushed: true }, '');
-    stack = [{ sel }];
+    stack = [{ sel }];     // a panel already open is replaced (Back still returns to the bare map)
     afterNav(true);
     if (section === 'decisions') {
       const d = document.querySelector('#detail [data-sec="decisions"], #detail [data-sec="what-you-will-be-asked"]');
@@ -775,11 +789,7 @@
   }
   // graph view: a phase or a step opens on the map itself (the phase / step cell); an open panel closes first
   function openOnMap(sel) {
-    if (stack.length) {
-      stack = [];
-      history.replaceState({ d: 0, pushed: false }, '');
-      afterNav(false);
-    }
+    if (stack.length) { stack = []; afterNav(false); }
     if (sel.type === 'phase') GRAPH.openPhase(sel.id); else GRAPH.openStep(sel.id);
   }
   function afterNav(focus) {
@@ -795,7 +805,6 @@
     if (!stack.length && isWide() && !graphMode() && STATE && CAT) {
       stack = [{ sel: currentSel() }];
       autoSel = true;
-      history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
     }
   }
   function currentSel() {
@@ -806,13 +815,17 @@
     return { type: 'stage', id: c.stage };
   }
 
-  function syncUrl() {
+  function syncUrl() { writeUrl(); navSoon(); }
+  // the address names what is shown: the detail's phase / step / piece, else the map's open cell
+  function writeUrl() {
     const p = new URLSearchParams(location.search);
     p.delete('stage'); p.delete('piece'); p.delete('phase');
     const t = stack.find((e) => e.sel) && [...stack].reverse().find((e) => e.sel && !e.file);
+    const c = graphMode() && CELLS[CELLS.length - 1];
     if (t && !(autoSel && stack.length === 1)) p.set(['piece', 'phase'].includes(t.sel.type) ? t.sel.type : 'stage', t.sel.id);
+    else if (c && !stack.length) p.set(c.stage ? 'stage' : 'phase', c.stage || c.phase);
     const q = p.toString().replace(/%2F/gi, '/');
-    history.replaceState(history.state, '', location.pathname + (q ? '?' + q : ''));
+    history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
   }
 
   function saveScroll() { const t = top(); if (t) t.scroll = scroller().scrollTop; }
@@ -821,17 +834,8 @@
   function openFromList(sel, key) {
     openerKey = key;
     autoSel = false;
-    if (isWide() && !graphMode()) {
-      stack = [{ sel }];
-      history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
-    } else if (graphMode() && stack.length) {
-      stack = [{ sel }];
-      history.replaceState({ d: 1, pushed: !!(history.state && history.state.pushed) }, '');
-    } else {
-      listScroll = window.scrollY;
-      stack = [{ sel }];
-      history.pushState({ d: 1, pushed: true }, '');
-    }
+    if (!isWide() && !graphMode()) listScroll = window.scrollY;
+    stack = [{ sel }];
     syncUrl();
     setView();
     renderHeader();
@@ -851,7 +855,6 @@
     if (autoSel) autoSel = false;
     if (!isWide() && viewName() === 'list') listScroll = window.scrollY;
     stack.push(entry);
-    history.pushState({ d: stack.length, pushed: true }, '');
     syncUrl();
     setView();
     renderHeader();
@@ -878,17 +881,8 @@
     renderGraph();
   }
 
-  function back() {
-    if (history.state && history.state.pushed && history.state.d === stack.length && stack.length > 0) { history.back(); return; }
-    stack.pop();
-    history.replaceState({ d: stack.length, pushed: false }, '');
-    afterPop();
-  }
-  function onPop(e) {
-    const d = (e.state && e.state.d) || 0;
-    if (d < stack.length) stack = stack.slice(0, d);
-    afterPop();
-  }
+  function back() { up(); }
+  function popStack() { stack.pop(); afterPop(); }
   function afterPop() {
     const fromDetail = $('detail').contains(document.activeElement) || document.activeElement === document.body;
     ensureSelection();
@@ -901,6 +895,153 @@
       const el = openerKey && document.querySelector(`#steps [data-key="${CSS.escape(openerKey)}"], #hero [data-key="${CSS.escape(openerKey)}"]`);
       if (el) el.focus({ preventScroll: true });
     } else if (fromDetail && top()) focusTitle();
+  }
+
+  // ───────── where you are: one trail, one way up ─────────
+  /* The levels open above the overview, outermost first, read from what is on screen: the problem / design and the
+   * view on its sheet (problems-ui.js), the map's phase card / step cell and its lens (graph.js), then the detail
+   * stack (panel, reader, the list's lens). Each closes itself (`up`). A view covers the map, so the map's levels
+   * only count without one. Every level entered is one history entry ({ n: depth, b: the depth this page's entries
+   * start at }), so Escape, Back and the last-but-one crumb all go up exactly one level. */
+  const problemView = () => { const w = window.ItineraryProblems && window.ItineraryProblems.where && window.ItineraryProblems.where(); return !!(w && w.view); };
+  const phaseCrumb = (id) => { const i = CAT.phases.findIndex((p) => p.id === id); const p = CAT.phases[i]; return p ? `${String(i + 1).padStart(2, '0')} ${p.short || shortTitle(p)}` : id; };
+  const pieceCrumb = (id) => { const x = slices().find((y) => y.id === id); return x ? `Piece ${pieceIndex(id) + 1} · ${pieceTitle(x)}` : 'Piece'; };
+  const fileCrumb = (path) => String(path || '').split('/').filter(Boolean).pop() || path;
+  function levels() {
+    const L = [];
+    if (!CAT) return L;
+    const P = window.ItineraryProblems && window.ItineraryProblems.where ? window.ItineraryProblems.where() : null;
+    if (P) {
+      L.push({ label: `${P.label}: ${P.title}`, up: () => window.ItineraryProblems.close() });
+      if (P.view) L.push({ label: P.view, up: () => window.ItineraryProblems.closeView() });
+    }
+    if (graphMode() && GRAPH && !(P && P.view)) {
+      CELLS.forEach((c, i) => L.push(c.stage
+        ? { label: (stageById(c.stage) || {}).title || c.stage, up: () => (i ? GRAPH.openPhase(CELLS[0].phase) : GRAPH.closeCell()) }
+        : { label: phaseCrumb(c.phase), up: () => GRAPH.closeCell() }));
+      const f = GRAPH.lensFrom;
+      if (f && f.kind === 'reader') L.push({ label: fileCrumb(f.path), up: () => GRAPH.closeLens() });
+      if (f) L.push({ label: 'Connections', up: () => GRAPH.closeLens() });
+    }
+    stack.forEach((e, i) => {
+      if (autoSel && !i) return;       // picked by the page (wide list), not entered
+      L.push({ label: e.lens ? 'Connections' : e.file ? fileCrumb(e.file.path) : e.sel.type === 'phase' ? phaseCrumb(e.sel.id)
+        : e.sel.type === 'piece' ? pieceCrumb(e.sel.id) : (stageById(e.sel.id) || {}).title || e.sel.id, up: popStack });
+    });
+    return L;
+  }
+  // closing the deepest level until `t` are left (each close takes away at least one, or it stops)
+  function closeTo(t) {
+    for (let g = 0; g < 12; g++) {
+      const L = levels();
+      if (L.length <= t) return;
+      L[L.length - 1].up();
+      if (levels().length >= L.length) return;
+    }
+  }
+  // Escape, Back buttons: one level up — through history when the level has its own entry (popstate closes it)
+  function up() {
+    const n = levels().length;
+    if (!n) return false;
+    const s = history.state || {};
+    if (navReady && s.n === n && n > (s.b == null ? n : s.b)) history.back();
+    else closeTo(n - 1);
+    return true;
+  }
+  // a crumb: up to that depth (0 = the overview: everything closes, a problem or design too)
+  let navTarget = null, navGoUrl = null;
+  function upTo(t) {
+    const n = levels().length;
+    if (t >= n) return;
+    const s = history.state || {};
+    const k = navReady && s.n === n ? Math.min(n - t, n - (s.b == null ? n : s.b)) : 0;
+    if (k > 0) { navTarget = t; history.go(-k); } else closeTo(t);
+  }
+  function onPop(e) {
+    const s = e.state || {};
+    let t = typeof s.n === 'number' ? s.n : 0;
+    if (navTarget != null) { t = Math.min(t, navTarget); navTarget = null; }
+    if (navGoUrl) { history.replaceState(s, '', navGoUrl); navGoUrl = null; }
+    closeTo(t);
+    // Forward to a level that is no longer open: this entry now stands for what is shown
+    const n = levels().length;
+    if (n < t) history.replaceState({ n, b: Math.min(n, s.b == null ? n : s.b) }, '');
+    navSoon();
+  }
+  /* After every change (once per task): the history follows the levels — one entry pushed per level entered, the
+   * entries of levels closed some other way (×, a click on the canvas, a menu) are stepped back over. */
+  let navReady = false, navQueued = false, navUrl = '', navBoot = false;
+  const here = () => location.pathname + location.search + location.hash;
+  function navSoon() { if (!navQueued) { navQueued = true; queueMicrotask(navFlush); } }
+  function navFlush() {
+    navQueued = false;
+    if (navReady) {
+      writeUrl();
+      const n = levels().length, s = history.state || {};
+      const h = typeof s.n === 'number' ? s.n : 0, b = Math.min(h, typeof s.b === 'number' ? s.b : h);
+      if (n > h && navBoot) history.replaceState({ n, b: n }, '');
+      else if (n > h) {
+        const url = here();
+        history.replaceState(s, '', navUrl);          // the level below keeps its own address
+        for (let k = h + 1; k <= n; k++) history.pushState({ n: k, b }, '', url);
+      } else if (n < h && h > b) {
+        navTarget = n; navGoUrl = here();
+        history.go(-Math.min(h - n, h - b));
+      } else history.replaceState({ n, b: Math.min(b, n) }, '');
+      navUrl = here();
+    }
+    navBoot = false;
+    renderTrail();
+  }
+  function navInit() {
+    writeUrl();
+    const n = levels().length, s = history.state || {};
+    // a reload keeps the entries below it; a fresh page starts its own at what it shows
+    history.replaceState({ n, b: s.n === n && typeof s.b === 'number' && s.b <= n ? s.b : n }, '');
+    navUrl = here();
+    navReady = true;
+    renderTrail();
+  }
+
+  // the line under the phase bar: the live status on the overview, the trail one level or more deep
+  function trailHtml(L) {
+    const items = [{ label: graphMode() ? 'Map' : 'Overview' }, ...L], last = items.length - 1;
+    return `<nav class="status trail" aria-label="You are here"><ol>${items.map((x, i) => (i === last
+      ? `<li class="tr-c tr-here"><span aria-current="location" title="${esc(x.label)}">${esc(x.label)}</span></li>`
+      : `<li class="tr-c"><button type="button" class="tr-b" data-crumb="${i}" data-key="crumb:${i}" title="${esc(i ? x.label : graphMode() ? 'The whole map' : 'The overview')}">${esc(x.label)}</button></li>`)
+      + (i ? '' : '<li class="tr-gap" aria-hidden="true" hidden>…</li>')).join('')}</ol></nav>`;
+  }
+  function whereHtml() {
+    const L = levels();
+    if (L.length) return trailHtml(L);
+    const s = statusLine();
+    return s.go
+      ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
+      : s.where
+        ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}</p>`
+        : `<p class="status">${esc(s.text)}</p>`;
+  }
+  function renderTrail() {
+    if (!CAT || !M) return;
+    const h = $('hero').querySelector(':scope > .where');
+    if (h) { const html = whereHtml(); if (h._html !== html) { h._html = html; h.innerHTML = html; } }
+    const d = $('detail').querySelector('.detail-bar .where');
+    if (d) { const L = levels(), html = L.length ? trailHtml(L) : ''; if (d._html !== html) { d._html = html; d.innerHTML = html; } }
+    fitTrails();
+  }
+  // one line: too long, the middle crumbs give way to "…" (from the outside in; the level above stays), then the
+  // last one is cut with an ellipsis
+  function fitTrails() {
+    document.querySelectorAll('.trail ol').forEach((ol) => {
+      if (!ol.clientWidth) return;
+      const cs = [...ol.querySelectorAll(':scope > .tr-c')], gap = ol.querySelector(':scope > .tr-gap');
+      cs.forEach((c) => { c.hidden = false; });
+      gap.hidden = true;
+      ol.classList.add('is-measuring');
+      for (let i = 1; i < cs.length - 2 && ol.scrollWidth > ol.clientWidth + 1; i++) { cs[i].hidden = true; gap.hidden = false; }
+      ol.classList.remove('is-measuring');
+      gap.title = cs.filter((c) => c.hidden).map((c) => c.textContent).join(' › ');
+    });
   }
 
   // ───────── render ─────────
@@ -922,6 +1063,7 @@
       const el = document.querySelector(`#${inMaster ? 'master' : 'detail'} [data-key="${CSS.escape(focusKey)}"]`);
       if (el && el !== document.activeElement) { rove(el); el.focus({ preventScroll: true }); }
     }
+    fitTrails();
     tick();
   }
 
@@ -965,21 +1107,19 @@
 
   function renderHeader() {
     const name = projectName();
-    document.title = `${name} · Progress`;
+    document.title = `${name} · Grex`;
     const feature = STATE && STATE.project.feature;
     const showFeature = feature && human(feature).toLowerCase() !== name.toLowerCase();
+    // the viewer's name as a headword; the project (and its feature) is the line under it
+    const sub = showFeature ? `${name} · ${human(feature)}` : name;
     let html = `<div class="hero-top">
-        <div class="hero-name"><h1 id="project-name">${esc(name)}</h1>${showFeature ? `<p class="hero-feature">${esc(human(feature))}</p>` : ''}</div>
+        <div class="hero-name"><h1 class="wordmark" lang="la">Grex</h1><p class="hero-feature" id="project-sub">${esc(sub)}</p></div>
         <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     if (STATE) html += progressBar('');
-    const s = statusLine();
     // (the map's layout switch, key and appearance live in the map's own "Map view" menu — graph.js)
-    html += s.go
-      ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
-      : s.where
-        ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}</p>`
-        : `<p class="status">${esc(s.text)}</p>`;
+    const where = whereHtml();
+    html += `<div class="where">${where}</div>`;
     const c = STATE && STATE.current;
     const notes = [];
     if (c && c.note) notes.push(`<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`);
@@ -992,7 +1132,9 @@
     } else html += notes.join('');
     $('hero').innerHTML = html;
     if (window.ItineraryProblems) window.ItineraryProblems.mount($('hero').querySelector('.pb-slot'));
+    $('hero').querySelector(':scope > .where')._html = where;
     drawSpans();
+    fitTrails();
   }
 
   function phaseFraction(p) {
@@ -1231,11 +1373,20 @@
     box._ribs.forEach((r) => { const d = r.dot ? Math.hypot(r.tx - x, r.ty - y) : Math.abs(r.x - x); if (!best || d < best.d) best = { d, r }; });
     ribTip(box, best && best.d <= (best.r.dot ? best.r.w : Math.max(5, best.r.w / 2)) ? best.r : null);
   });
-  const spanRO = window.ResizeObserver ? new ResizeObserver((es) => es.forEach((e) => drawSpan(e.target))) : null;
+  // the drawing follows the boxes it is measured from: the bar, and each phase segment while its flex-grow transition
+  // runs (a focus change interrupted by a hidden tab settles on the final sizes, not a mid-transition frame)
+  const spanRO = window.ResizeObserver ? new ResizeObserver((es) => new Set(es.map((e) => e.target.closest('.spanbox'))).forEach((b) => b && drawSpan(b))) : null;
   function drawSpans() {
     if (spanRO) spanRO.disconnect();
-    document.querySelectorAll('.spanbox').forEach((b) => { drawSpan(b); if (spanRO) spanRO.observe(b); });
+    document.querySelectorAll('.spanbox').forEach((b) => {
+      drawSpan(b);
+      if (spanRO) { spanRO.observe(b); b.querySelectorAll('.seg-item').forEach((li) => spanRO.observe(li)); }
+    });
   }
+  document.addEventListener('transitionend', (e) => {
+    const b = e.propertyName === 'flex-grow' && e.target.closest && e.target.closest('.spanbox');
+    if (b) drawSpan(b);
+  });
   /* The phase bar as planets and moons — the map's node vocabulary: every phase a point (a "planet": done hard-baked
    * black, working now blue with its living halo, waiting amber and ringed, up next with an orbit, ahead small grey),
    * joined by one thin quiet line (ink as far as the work has come); its steps small points ("moons") on a thin orbit
@@ -1593,16 +1744,15 @@
   function focusTitle() { const h = $('detail-title'); if (h) h.focus({ preventScroll: true }); }
 
   function detailBar() {
-    const prev = stack[stack.length - 2];
-    let label = null;
-    if (prev) label = prev.lens ? 'Connections' : prev.file ? prev.file.title : prev.sel.type === 'piece' ? pieceTitle(slices().find((x) => x.id === prev.sel.id) || { id: prev.sel.id })
-      : prev.sel.type === 'phase' ? (phaseById(prev.sel.id) || {}).title : (stageById(prev.sel.id) || {}).title;
-    else if (graphMode()) label = 'Map';
-    else if (!isWide()) label = 'Overview';
+    // Back names the level it returns to, as the trail does (the level below this one; a page-picked detail has none)
+    const L = levels();
+    const prev = stack.length && !autoSel ? L[L.length - 2] : null;
+    const label = prev ? prev.label : graphMode() ? 'Map' : !isWide() ? 'Overview' : null;
     if (!label) return '';
-    // narrow: the header (and its phase bar) is hidden while a detail is open, so the bar comes along here
+    // narrow: the header (and its phase bar and trail) is hidden while a detail is open, so they come along here
     const bar = !isWide() && !graphMode() && STATE && M ? progressBar('d') : '';
-    return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() && !graphMode() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}</div>`;
+    const trail = L.length ? trailHtml(L) : '';
+    return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() && !graphMode() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}<div class="where">${trail}</div></div>`;
   }
 
   // ───────── moving between phases, steps and pieces ─────────
@@ -2174,8 +2324,9 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-look],[data-viewmode],[data-maplayout],[data-stage-design],#reader-body a[href]');
+    const t = ev.target.closest('[data-crumb],[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-look],[data-viewmode],[data-maplayout],[data-stage-design],#reader-body a[href]');
     if (!t) return;
+    if (t.dataset.crumb !== undefined) { upTo(+t.dataset.crumb); return; }
     if (t.dataset.stageDesign) {
       if (window.ItineraryProblems) {
         // The diagram sheet lives in the overview; leave the list's detail page before opening it.
@@ -2231,8 +2382,12 @@
   }
 
   function onKey(e) {
+    // Escape: up one level (as Back and the trail), until the overview; then it clears the map's highlight.
+    // Fields, dialogs, the composer, the basket and the feedback panel keep their own Escape.
     if (e.key === 'Escape') {
-      if (stack.length > 1 || (stack.length && ((!isWide() && viewName() === 'detail') || viewName() === 'gdetail'))) { e.preventDefault(); back(); return; }
+      if (e.defaultPrevented || document.querySelector('dialog[open]')
+        || (e.target.closest && e.target.closest('#feedback-widget, .ab-composer, #ab-tray, input, textarea, select, [contenteditable="true"]'))) return;
+      if (up() || (graphMode() && GRAPH && GRAPH.clearHighlight())) { e.preventDefault(); return; }
       if (isWide() && !graphMode()) { const s = document.querySelector('#steps .is-selected[data-nav], #steps .is-selected [data-nav]'); if (s) s.focus(); }
       return;
     }

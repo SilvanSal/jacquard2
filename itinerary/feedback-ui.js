@@ -1,4 +1,5 @@
-/* Quick testing notes. Local save, frozen page context, optional photo and offline speech. */
+/* Quick testing notes. Local save, frozen page context, optional photo and offline speech.
+ * Testing mode only: inert (no button, no DOM, no handlers) unless the page server runs with --testing. */
 (() => {
   'use strict';
   const MAX_SECONDS = 120;
@@ -283,7 +284,8 @@
     finally { busy = false; controls(); }
   }
   function init(input) {
-    if (api) return; api = input;
+    if (api || !input || !input.config || !(input.config() || {}).testing) return;
+    api = input;
     const widget = document.createElement('aside'); widget.id = 'feedback-widget'; widget.className = 'fb-widget';
     widget.innerHTML = `<button class="fb-launch" type="button" aria-expanded="false" aria-controls="feedback-panel">Feedback</button>
       <section id="feedback-panel" class="fb-panel" role="region" aria-label="Testing feedback" hidden>

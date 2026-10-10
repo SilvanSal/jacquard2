@@ -1,6 +1,6 @@
 # Testing feedback
 
-The viewer's bottom-right **Feedback** button saves local testing notes here. These runtime records are ignored by Git and are not exposed by the static server. Agents may read this folder directly when asked to review feedback. Nothing is automatically sent to an agent or queued as a Change.
+The viewer's bottom-right **Feedback** button saves local testing notes here. It exists only in testing mode: start the page server with `python itinerary/serve.py --testing`; without the flag there is no button and `/__feedback` refuses (403). These runtime records are ignored by Git and are not exposed by the static server. Agents may read this folder directly when asked to review feedback. Nothing is automatically sent to an agent or queued as a Change.
 
 Each UUID folder contains `note.md`, `feedback.json`, `context.json`, `state.json` and `page.html`. The context records the page URL, active view, viewport, scroll positions and selected model IDs; the state is the browser's frozen model, not a fresh rebuild. HTML is an inert page copy with embedded styling and scripts/network/forms disabled. It is useful for inspecting the diagram and content; it is not a pixel-perfect screenshot or a reproduced runtime result. Optional `photo.jpg` provides the actual visual capture. Its capture time and selected surface are recorded separately from the frozen page time; an uploaded photo's page identity is user-reported.
 

@@ -2324,9 +2324,10 @@
     host.addEventListener('keydown', (e) => {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const inPop = e.target.closest && e.target.closest('.g-pop');
-      if (e.key === 'Escape' && (popId || !tip.hidden)) { e.preventDefault(); e.stopPropagation(); const sat = popAnchor; closePop(!sat); hideTip(); if (sat && sat.isConnected) sat.focus({ preventScroll: true }); return; }
-      if (e.key === 'Escape' && lensFrom) { e.preventDefault(); e.stopPropagation(); closeLens(); return; }
-      if (e.key === 'Escape' && cellId) { e.preventDefault(); e.stopPropagation(); closeCell(); return; }
+      if (e.key === 'Escape' && (popId || !tip.hidden)) { e.preventDefault(); e.stopPropagation(); const sat = popAnchor, pop1 = !!popId; closePop(!sat); hideTip(); if (!pop1) clearHighlight(); if (sat && sat.isConnected) sat.focus({ preventScroll: true }); return; }
+      // up one level the page's way (Back and the trail do the same); the last Escape clears the pointed node's highlight
+      if (e.key === 'Escape' && (lensFrom || cellId)) { e.preventDefault(); e.stopPropagation(); goUp(); return; }
+      if (e.key === 'Escape' && clearHighlight()) { e.preventDefault(); e.stopPropagation(); return; }
       if (inPop || (e.target.closest && e.target.closest('.g-cellwrap, .g-lenswrap'))) return;
       const g = e.target.closest && e.target.closest('.gn');
       if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); activate(g.dataset.id, 'key'); return; }
@@ -2656,7 +2657,7 @@
     cellWrap.addEventListener('click', (e) => {
       const b = e.target.closest('[data-cell],[data-sat],[data-cellstage],[data-celllens]');
       if (!b) return;
-      if (b.dataset.cell === 'close') { closeCell(); return; }
+      if (b.dataset.cell === 'close') { goUp(); return; }
       if (b.dataset.cell === 'more') {
         const ph = cellPhase, sid = ph ? null : G.byId.get(cellId).sid;
         closeCell({ instant: true, focus: false });
@@ -2778,7 +2779,7 @@
       svg.classList.add('is-lensmode');
       if (!lens) {
         lens = window.ItineraryLens.create(lensHost, Object.assign({}, api.lens, {
-          back: () => closeLens(),
+          back: () => goUp(),
           backLabel: () => lensBackLabel(),
           veil: (el, rects, seed) => { el.innerHTML = veilMarkup(rects, seed); },
         }));
@@ -2788,6 +2789,7 @@
       lens.open(path);
       if (reduced()) lensWrap.classList.add('is-open');
       else requestAnimationFrame(() => lensWrap.classList.add('is-open'));
+      if (api.navChange) api.navChange();
       return true;
     }
     function closeLens(opts = {}) {
@@ -2808,12 +2810,22 @@
       }
       if (cellId) cellWrap.classList.remove('is-lensed');
       else { svg.classList.remove('is-cellmode'); highlight(hoverId || null); }
+      if (api.navChange) api.navChange();
       if (opts.silent) return;
       if (f.kind === 'reader' && f.back) { f.back(); return; }
       const el = f.kind === 'cell' ? cellWrap.querySelector(`[data-sat="${CSS.escape(f.satId || '')}"]`)
         : f.kind === 'phase' ? cellWrap.querySelector(`[data-celllens="${CSS.escape(f.path)}"]`)
           : f.nodeId ? gN.querySelector(`[data-id="${CSS.escape(f.nodeId)}"]`) : null;
       if (el) el.focus({ preventScroll: true });
+    }
+
+    // the page's "up one level" (app.js: Escape, Back and the trail agree); on its own the map closes the top layer
+    function goUp() { if (!(api.up && api.up())) { if (lensFrom) closeLens(); else closeCell(); } }
+    // a node's highlight left behind by the pointer or the keyboard (the map dimmed around it): cleared by Escape
+    function clearHighlight() {
+      if (cellId || lensFrom || !svg.classList.contains('is-hl')) return false;
+      hoverId = null; highlight(null); hideTip();
+      return true;
     }
 
     function ensureVisible(n) {
@@ -2906,6 +2918,9 @@
       closeLens,
       refreshLens() { if (lens && lensFrom) lens.refresh(); },
       get lensOpen() { return !!lensFrom; },
+      // where the lens was opened from ({ kind: 'map' | 'cell' | 'phase' | 'reader', path, label }), null = closed
+      get lensFrom() { return lensFrom ? Object.assign({}, lensFrom) : null; },
+      clearHighlight,
       get lens() { return lensFrom ? lens : null; },
       openStep(sid) { if (!W || !H) { deferred = () => this.openStep(sid); return; } if (G && G.byId.get('s:' + sid)) openCell('s:' + sid); },
       get popOpen() { return !!popId; },

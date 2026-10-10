@@ -2,7 +2,8 @@
 
 The current test server is at <http://127.0.0.1:8780/itinerary/>; substitute port 8780 in the example links below to use it.
 
-Start another local viewer with `python itinerary/serve.py`, then open
+Start another local viewer with `python itinerary/serve.py --testing` (`--testing` shows the bottom-right
+**Feedback** panel for testing notes; without it the panel and the `/__feedback` route are off), then open
 <http://localhost:8765/itinerary/>. These workflows check the current local demo; they are not claims that a
 provider-driven build, first-time comprehension study, or end-to-end Claude handoff has succeeded.
 
