@@ -1794,7 +1794,7 @@
     $('master-foot').innerHTML = `<ul class="legend" aria-label="What the marks mean">
         <li>${mark('current', 'mark-xs')}${esc(`changed in the last ${recentDays()} days`)}</li><li>${mark('later', 'mark-xs')}quiet</li>
       </ul>${truncationNote()}
-      <p class="foot-note">Read from the project's own files and its git history. Nothing is typed in by hand.</p>${looks()}`;
+      <p class="foot-note">Read from the project's own files and its git history. Nothing is typed in by hand.</p>`;
   }
 
   function renderMaster() {
@@ -1823,19 +1823,10 @@
     $('master-foot').innerHTML = `<ul class="legend" aria-label="What the marks mean">
         ${['done', 'current', 'blocked', 'next', 'later'].map((s) => `<li>${mark(s, 'mark-xs')}${esc(STATUS[s])}</li>`).join('')}
       </ul>
-      <p class="foot-note">Everything here is read from the project's own files and from a log of which helpers ran. Nothing is typed in by hand.</p>${looks()}`
+      <p class="foot-note">Everything here is read from the project's own files and from a log of which helpers ran. Nothing is typed in by hand.</p>`
       + ((STATE && (STATE.other_files || []).length)
         ? `<details class="other-files" data-k="other-files"${otherOpen ? ' open' : ''}><summary>Other project files (${STATE.other_files.length})</summary>
             <p class="foot-note">Files the pipeline wrote that do not belong to a particular step.</p>${groupFiles(STATE.other_files)}</details>` : '');
-  }
-
-  // the look switcher (theme.js owns the themes; this only draws the buttons)
-  function looks() {
-    const T = window.ItineraryTheme;
-    if (!T) return '';
-    const cur = T.get();
-    return `<div class="looks" role="group" aria-label="Look of this page"><span class="looks-label" aria-hidden="true">Look</span>${
-      T.list.map((t) => `<button type="button" class="look" data-look="${esc(t.id)}" aria-pressed="${t.id === cur}" title="${esc(t.hint)}"><span class="look-sw" aria-hidden="true"></span>${esc(t.name)}</button>`).join('')}</div>`;
   }
 
   // ───────── detail ─────────
@@ -2514,7 +2505,7 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-crumb],[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-look],[data-viewmode],[data-maplayout],[data-stage-design],#reader-body a[href]');
+    const t = ev.target.closest('[data-crumb],[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-viewmode],[data-maplayout],[data-stage-design],#reader-body a[href]');
     if (!t) return;
     if (t.dataset.crumb !== undefined) { upTo(+t.dataset.crumb); return; }
     if (t.dataset.stageDesign) {
@@ -2529,11 +2520,6 @@
     if (t.dataset.maplayout) {
       if (GRAPH) GRAPH.setLayout(t.dataset.maplayout);
       document.querySelectorAll('[data-maplayout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.maplayout === t.dataset.maplayout)));
-      return;
-    }
-    if (t.dataset.look) {
-      if (window.ItineraryTheme) window.ItineraryTheme.set(t.dataset.look);
-      document.querySelectorAll('[data-look]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.look === t.dataset.look)));
       return;
     }
     if (t.matches('#reader-body a[href]')) {
