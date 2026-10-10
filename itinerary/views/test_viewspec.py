@@ -197,6 +197,60 @@ class ViewSpecTests(unittest.TestCase):
                 spec["brief_basket"] = [basket_ref]
                 self.assertEqual(validate(spec), [])
 
+    def test_class_members_multiplicities_and_relationship_rules(self):
+        def view(**edge):
+            return {"view_id": "c", "question": "What types are there?", "notation": "uml.class", "why_this_notation": "Domain model.", "elements": [
+                {"id": "a", "kind": "class", "label": "A", "evidence": citation(), "attributes": [{"name": "x", "type": "int", "visibility": "private", "evidence": citation("src/example.py", 2, "x: int")}, "y: str"],
+                 "operations": [{"name": "run", "params": "", "returns": "None"}]},
+                {"id": "i", "kind": "interface", "label": "I", "evidence": citation()},
+                {"id": "e", "kind": "enumeration", "label": "E", "literals": ["on", {"name": "off"}], "evidence": citation()},
+                {"id": "b", "kind": "class", "label": "B", "evidence": citation()},
+            ], "edges": [{"id": "r", "kind": "association", "from": "a", "to": "b", "evidence": citation(), **edge}]}
+        self.assertEqual(validate(base(view(multiplicity={"from": "1", "to": "0..*"}, roles={"to": "items"}, navigable="to"))), [])
+        for bad in ({"multiplicity": {"middle": "1"}}, {"multiplicity": {"to": ""}}, {"roles": []}, {"navigable": "up"}):
+            with self.subTest(bad=bad):
+                self.assertTrue(validate(base(view(**bad))))
+        self.assertTrue(any("interface it realizes" in e for e in validate(base(view(kind="realization", to="b")))))
+        self.assertEqual(validate(base(view(kind="realization", to="i"))), [])
+        self.assertTrue(any("generalization" in e for e in validate(base(view(kind="generalization", to="i")))))
+        self.assertTrue(any("enumeration" in e for e in validate(base(view(kind="composition", to="e")))))
+        broken = view()
+        broken["elements"][0]["operations"] = [{"params": ""}]
+        broken["elements"][2]["operations"] = ["x()"]
+        broken["elements"][0]["literals"] = ["x"]
+        errors = validate(base(broken))
+        self.assertTrue(any("operations[0]" in e for e in errors) and any("literals, not operations" in e for e in errors) and any("only enumerations" in e for e in errors))
+
+    def test_activity_and_lineage_flow_rules(self):
+        def activity(*edges):
+            return {"view_id": "a", "question": "How?", "notation": "uml.activity", "why_this_notation": "Flow.", "elements": [
+                {"id": "s", "kind": "initial", "label": "start", "evidence": citation()}, {"id": "a", "kind": "action", "label": "Act", "evidence": citation()},
+                {"id": "o", "kind": "object", "label": "Item", "evidence": citation()}, {"id": "f", "kind": "activity_final", "label": "end", "evidence": citation()},
+                {"id": "p", "kind": "partition", "label": "Lane", "evidence": citation()}],
+                "edges": [{"id": f"e{i}", "evidence": citation(), **edge} for i, edge in enumerate(edges)]}
+        ok = activity({"kind": "control_flow", "from": "s", "to": "a"}, {"kind": "object_flow", "from": "a", "to": "o"}, {"kind": "control_flow", "from": "a", "to": "f"})
+        self.assertEqual(validate(base(ok)), [])
+        for edge, message in (({"kind": "control_flow", "from": "a", "to": "o"}, "object_flow"), ({"kind": "control_flow", "from": "f", "to": "a"}, "final node"),
+                              ({"kind": "control_flow", "from": "a", "to": "s"}, "initial node"), ({"kind": "control_flow", "from": "a", "to": "p"}, "partitions")):
+            with self.subTest(message=message):
+                self.assertTrue(any(message in e for e in validate(base(activity(edge)))))
+        layout = copy.deepcopy(ok)
+        layout["layout"] = "diagonal"
+        self.assertTrue(any("layout" in e for e in validate(base(layout))))
+        lineage = {"view_id": "l", "question": "Where?", "notation": "lineage", "why_this_notation": "A value.", "elements": [
+            {"id": "s", "kind": "source", "label": "in", "evidence": citation()}, {"id": "t", "kind": "transform", "label": "f", "evidence": citation()},
+            {"id": "k", "kind": "sink", "label": "out", "evidence": citation()}],
+            "edges": [{"id": "x", "kind": "flows_to", "from": "k", "to": "t", "label": "v", "evidence": citation()}, {"id": "y", "kind": "flows_to", "from": "t", "to": "s", "label": "v", "evidence": citation()}]}
+        errors = validate(base(lineage))
+        self.assertTrue(any("sink has no outgoing" in e for e in errors) and any("source has no incoming" in e for e in errors))
+
+    def test_er_nullable_must_be_boolean(self):
+        view = er_view()
+        view["elements"][0]["attributes"][0]["nullable"] = "no"
+        self.assertTrue(any("nullable" in e for e in validate(base(view))))
+        view["elements"][0]["attributes"][0]["nullable"] = False
+        self.assertEqual(validate(base(view)), [])
+
     def test_missing_evidence_is_rejected_even_when_uncertain(self):
         spec = base(sequence_view())
         spec["views"][0]["elements"][0].pop("evidence")

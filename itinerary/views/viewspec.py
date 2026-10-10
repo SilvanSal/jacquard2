@@ -458,7 +458,7 @@ def _validate_er(elements: list[Any], edges: list[Any], element_map: dict[str, d
             names.add(name)
             if "type" in attribute and not _text(attribute.get("type")):
                 errors.append(f"{at}.type: expected a non-empty type when present")
-            for flag in ("pk", "fk"):
+            for flag in ("pk", "fk", "nullable"):
                 if flag in attribute and not isinstance(attribute.get(flag), bool):
                     errors.append(f"{at}.{flag}: expected a boolean")
             _evidence(attribute.get("evidence"), at, errors, fact_ids, facts_given, facts)
@@ -502,6 +502,83 @@ def _validate_er(elements: list[Any], edges: list[Any], element_map: dict[str, d
                 errors.append(f"{at}.identifying: expected a boolean")
             elif identifying and (fk_attr is None or fk_attr.get("pk") is not True):
                 errors.append(f"{at}.identifying: the evidenced FK column must also be marked pk=true")
+
+
+def _validate_members(element: dict[str, Any], where: str, errors: list[str], fact_ids: set[str], facts_given: bool, facts: Any) -> None:
+    """Class-member lists: strings, or objects with a name (and their own evidence when given)."""
+    kind = element.get("kind")
+    for key in ("attributes", "operations", "literals"):
+        if key not in element:
+            continue
+        members = element[key]
+        at = f"{where}.elements[{element.get('id', '?')}].{key}"
+        if not isinstance(members, list):
+            errors.append(f"{at}: expected a list")
+        elif key == "literals" and kind != "enumeration":
+            errors.append(f"{at}: only enumerations have literals")
+        elif key == "operations" and kind == "enumeration":
+            errors.append(f"{at}: enumerations list literals, not operations")
+        else:
+            for index, member in enumerate(members):
+                if isinstance(member, str):
+                    if not member.strip():
+                        errors.append(f"{at}[{index}]: expected non-empty text")
+                elif not isinstance(member, dict) or not _text(member.get("name")):
+                    errors.append(f"{at}[{index}]: expected text or an object with a name")
+                else:
+                    if "evidence" in member:
+                        _evidence(member["evidence"], f"{at}[{index}]", errors, fact_ids, facts_given, facts)
+                    if "visibility" in member and member["visibility"] not in {"public", "private", "protected", "package"}:
+                        errors.append(f"{at}[{index}].visibility: expected public, private, protected or package")
+
+
+def _validate_class_edges(edges: list[Any], element_map: dict[str, dict[str, Any]], where: str, errors: list[str]) -> None:
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        at = f"{where}.edges[{edge.get('id', '?')}]"
+        for key in ("multiplicity", "roles"):
+            value = edge.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, dict) or not value or any(side not in {"from", "to"} or not _text(text) for side, text in value.items()):
+                errors.append(f"{at}.{key}: expected non-empty text for from and/or to")
+        if "navigable" in edge and edge["navigable"] not in {"to", "from", "both"}:
+            errors.append(f"{at}.navigable: expected to, from or both")
+        kinds = (element_map.get(edge.get("from"), {}).get("kind"), element_map.get(edge.get("to"), {}).get("kind"))
+        if edge.get("kind") == "realization" and kinds[1] not in (None, "interface"):
+            errors.append(f"{at}: a realization points at the interface it realizes")
+        if edge.get("kind") == "generalization" and (kinds[0] != kinds[1] or kinds[0] == "enumeration") and None not in kinds:
+            errors.append(f"{at}: generalization connects two classes or two interfaces")
+        if edge.get("kind") in {"aggregation", "composition"} and "enumeration" in kinds:
+            errors.append(f"{at}: an enumeration cannot be the whole or the part of an {edge.get('kind')}")
+
+
+def _validate_activity_like(notation: str, elements: list[Any], edges: list[Any], element_map: dict[str, dict[str, Any]],
+                            where: str, errors: list[str]) -> None:
+    """Activity nodes/flows and lineage steps share the activity vocabulary (lineage is drawn as an activity)."""
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        at = f"{where}.edges[{edge.get('id', '?')}]"
+        source, target = element_map.get(edge.get("from"), {}), element_map.get(edge.get("to"), {})
+        sk, tk = source.get("kind"), target.get("kind")
+        if notation == "uml.activity":
+            if "partition" in (sk, tk):
+                errors.append(f"{at}: partitions group nodes; flows connect nodes")
+            if sk in {"activity_final", "flow_final"}:
+                errors.append(f"{at}.from: a final node has no outgoing flow")
+            if tk == "initial":
+                errors.append(f"{at}.to: an initial node has no incoming flow")
+            if edge.get("kind") == "control_flow" and "object" in (sk, tk):
+                errors.append(f"{at}: control flows cannot touch object nodes; use an object_flow")
+            if edge.get("kind") == "object_flow" and (sk in {"initial", "decision", "merge", "fork", "join"} and tk in {"initial", "decision", "merge", "fork", "join", "activity_final", "flow_final"}):
+                errors.append(f"{at}: an object_flow carries data between actions or object nodes")
+        elif notation == "lineage":
+            if sk == "sink":
+                errors.append(f"{at}.from: a sink has no outgoing flow; use a separate source for what is read back")
+            if tk == "source":
+                errors.append(f"{at}.to: a source has no incoming flow")
 
 
 def _validate_deployment(elements: list[Any], edges: list[Any], element_map: dict[str, dict[str, Any]],
@@ -702,10 +779,19 @@ def _validate_view(view: Any, index: int, errors: list[str], fact_ids: set[str],
         elif notation == "lineage" and kind == "flows_to" and not _text(edge.get("label")):
             errors.append(f"{at}.label: lineage flows_to edges need the value name")
 
+    if "layout" in view and view["layout"] not in {"down", "right"}:
+        errors.append(f"{where}.layout: expected down or right")
     if notation == "bpmn.process":
         _validate_bpmn(elements, edges, element_map, outgoing, where, errors)
     elif notation == "er.diagram":
         _validate_er(elements, edges, element_map, where, errors, fact_ids, facts_given, facts)
+    elif notation == "uml.class":
+        for element in element_map.values():
+            _validate_members(element, where, errors, fact_ids, facts_given, facts)
+        _validate_class_edges(edges, element_map, where, errors)
+    elif notation in {"uml.activity", "lineage"}:
+        _validate_activity_like(notation, elements, edges, element_map, where, errors)
+
     elif notation in {"c4.deployment", "uml.deployment"}:
         _validate_deployment(elements, edges, element_map, notation, where, errors)
 

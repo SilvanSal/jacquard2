@@ -1,0 +1,98 @@
+{
+  "problem": "Understand which columns the stored pantry table has and what the database itself requires of them.",
+  "hypotheses": [
+    "The database requires a best_before value for every row through a NOT NULL constraint."
+  ],
+  "views": [
+    {
+      "view_id": "items-table",
+      "title": "Pantry table",
+      "question": "Which columns does the stored pantry table have, and what does the database itself require of them?",
+      "notation": "er.diagram",
+      "why_this_notation": "This is a persistence question about the real table, so it is drawn as an entity with its columns (crow's-foot ER). The demo creates one table with no keys or foreign keys, so there are no relationship lines to draw.",
+      "elements": [
+        {
+          "id": "items",
+          "kind": "entity",
+          "label": "items",
+          "model_ref": "file:src/pantry/store.py",
+          "evidence": [
+            {
+              "path": "src/pantry/store.py",
+              "line": 7,
+              "snippet": "SCHEMA = \"CREATE TABLE IF NOT EXISTS items (name TEXT NOT NULL, qty INTEGER NOT NULL, best_before TEXT NOT NULL)\""
+            },
+            "py-call-0421de0c92f5"
+          ],
+          "attributes": [
+            {
+              "name": "name",
+              "type": "TEXT",
+              "nullable": false,
+              "evidence": [
+                {
+                  "path": "src/pantry/store.py",
+                  "line": 7,
+                  "snippet": "SCHEMA = \"CREATE TABLE IF NOT EXISTS items (name TEXT NOT NULL, qty INTEGER NOT NULL, best_before TEXT NOT NULL)\""
+                }
+              ]
+            },
+            {
+              "name": "qty",
+              "type": "INTEGER",
+              "nullable": false,
+              "evidence": [
+                {
+                  "path": "src/pantry/store.py",
+                  "line": 7,
+                  "snippet": "SCHEMA = \"CREATE TABLE IF NOT EXISTS items (name TEXT NOT NULL, qty INTEGER NOT NULL, best_before TEXT NOT NULL)\""
+                }
+              ]
+            },
+            {
+              "name": "best_before",
+              "type": "TEXT",
+              "nullable": false,
+              "evidence": [
+                {
+                  "path": "src/pantry/store.py",
+                  "line": 7,
+                  "snippet": "SCHEMA = \"CREATE TABLE IF NOT EXISTS items (name TEXT NOT NULL, qty INTEGER NOT NULL, best_before TEXT NOT NULL)\""
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "edges": [],
+      "excluded": [
+        {
+          "what": "The pantry.db file and its connection",
+          "why": "They are storage mechanics, not part of the table structure."
+        }
+      ],
+      "uncertainties": [
+        {
+          "what": "Primary key",
+          "why": "The CREATE TABLE statement declares none; SQLite adds a hidden rowid that the code never mentions."
+        },
+        {
+          "what": "Relationships to other tables",
+          "why": "The demo creates only the items table, so no foreign key is declared."
+        }
+      ]
+    }
+  ],
+  "brief_basket": [
+    "file:src/pantry/store.py"
+  ],
+  "likely_missing": [
+    {
+      "what": "Test of the NOT NULL constraint",
+      "why": "No test inserts a row without best_before directly; the constructor check in PantryItem is what the tests exercise.",
+      "evidence": [
+        "py-function-e73834d527cc"
+      ]
+    }
+  ]
+}

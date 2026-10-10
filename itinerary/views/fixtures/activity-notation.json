@@ -1,0 +1,774 @@
+{
+  "problem": "Test UML activity and lineage rendering using synthetic notation data.",
+  "hypotheses": [
+    "Standard UML 2.5.1 activity nodes and flows should preserve their meaning."
+  ],
+  "views": [
+    {
+      "view_id": "activity-partitions-fixture",
+      "title": "Partitions, fork/join (synthetic)",
+      "question": "Synthetic fixture: how do partitions, fork/join bars and object flows render?",
+      "notation": "uml.activity",
+      "why_this_notation": "Notation test only. These steps are synthetic; this is not a diagram of pantry application behavior.",
+      "elements": [
+        {
+          "id": "p-cust",
+          "kind": "partition",
+          "label": "Customer",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "p-wh",
+          "kind": "partition",
+          "label": "Warehouse",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "p-bill",
+          "kind": "partition",
+          "label": "Billing",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "start",
+          "kind": "initial",
+          "label": "Start",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-cust"
+        },
+        {
+          "id": "place",
+          "kind": "action",
+          "label": "Place order",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-cust"
+        },
+        {
+          "id": "order",
+          "kind": "object",
+          "label": "Order",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-cust"
+        },
+        {
+          "id": "fork",
+          "kind": "fork",
+          "label": "Pick and charge in parallel",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-wh"
+        },
+        {
+          "id": "pick",
+          "kind": "action",
+          "label": "Pick the items",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-wh"
+        },
+        {
+          "id": "charge",
+          "kind": "action",
+          "label": "Charge the card",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-bill"
+        },
+        {
+          "id": "join",
+          "kind": "join",
+          "label": "Both finished",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-wh"
+        },
+        {
+          "id": "ship",
+          "kind": "action",
+          "label": "Ship the order",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-wh"
+        },
+        {
+          "id": "done",
+          "kind": "activity_final",
+          "label": "Done",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "parent": "p-wh"
+        }
+      ],
+      "edges": [
+        {
+          "id": "c1",
+          "kind": "control_flow",
+          "from": "start",
+          "to": "place",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "o1",
+          "kind": "object_flow",
+          "from": "place",
+          "to": "order",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "new order"
+        },
+        {
+          "id": "c2",
+          "kind": "control_flow",
+          "from": "place",
+          "to": "fork",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c3",
+          "kind": "control_flow",
+          "from": "fork",
+          "to": "pick",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c4",
+          "kind": "control_flow",
+          "from": "fork",
+          "to": "charge",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "o2",
+          "kind": "object_flow",
+          "from": "order",
+          "to": "charge",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "order total"
+        },
+        {
+          "id": "c5",
+          "kind": "control_flow",
+          "from": "pick",
+          "to": "join",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c6",
+          "kind": "control_flow",
+          "from": "charge",
+          "to": "join",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c7",
+          "kind": "control_flow",
+          "from": "join",
+          "to": "ship",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c8",
+          "kind": "control_flow",
+          "from": "ship",
+          "to": "done",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        }
+      ],
+      "excluded": [],
+      "uncertainties": []
+    },
+    {
+      "view_id": "activity-loop-fixture",
+      "title": "Decision, merge, loop (synthetic)",
+      "question": "Synthetic fixture: how do decisions, merges, loops and flow finals render?",
+      "notation": "uml.activity",
+      "why_this_notation": "Notation test only. These steps are synthetic; this is not a diagram of pantry application behavior.",
+      "elements": [
+        {
+          "id": "start",
+          "kind": "initial",
+          "label": "Start",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "again",
+          "kind": "merge",
+          "label": "Try again or first attempt",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "auth",
+          "kind": "action",
+          "label": "Authorise the card",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "ok",
+          "kind": "decision",
+          "label": "Card accepted?",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "confirm",
+          "kind": "action",
+          "label": "Confirm the payment",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "done",
+          "kind": "activity_final",
+          "label": "Done",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "ask",
+          "kind": "action",
+          "label": "Ask for another card",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "stop",
+          "kind": "flow_final",
+          "label": "Give up on this attempt",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        }
+      ],
+      "edges": [
+        {
+          "id": "c1",
+          "kind": "control_flow",
+          "from": "start",
+          "to": "again",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c2",
+          "kind": "control_flow",
+          "from": "again",
+          "to": "auth",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c3",
+          "kind": "control_flow",
+          "from": "auth",
+          "to": "ok",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c4",
+          "kind": "control_flow",
+          "from": "ok",
+          "to": "confirm",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "guard": "approved"
+        },
+        {
+          "id": "c5",
+          "kind": "control_flow",
+          "from": "confirm",
+          "to": "done",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c6",
+          "kind": "control_flow",
+          "from": "ok",
+          "to": "ask",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "guard": "declined, retries left"
+        },
+        {
+          "id": "c7",
+          "kind": "control_flow",
+          "from": "ask",
+          "to": "again",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c8",
+          "kind": "control_flow",
+          "from": "ok",
+          "to": "stop",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "guard": "else"
+        }
+      ],
+      "excluded": [],
+      "uncertainties": []
+    },
+    {
+      "view_id": "lineage-fixture",
+      "title": "Lineage (synthetic)",
+      "question": "Synthetic fixture: how does a lineage render as an activity with object flows?",
+      "notation": "lineage",
+      "why_this_notation": "Notation test only. These values and steps are synthetic; this is not a diagram of pantry application data.",
+      "elements": [
+        {
+          "id": "lines",
+          "kind": "source",
+          "label": "line items",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "rate",
+          "kind": "source",
+          "label": "tax rate",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "fx",
+          "kind": "source",
+          "label": "currency rate",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "sum",
+          "kind": "transform",
+          "label": "sum_lines",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "tax",
+          "kind": "transform",
+          "label": "apply_tax",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "round",
+          "kind": "transform",
+          "label": "round_money",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "convert",
+          "kind": "transform",
+          "label": "convert",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "total",
+          "kind": "sink",
+          "label": "invoice.total",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        }
+      ],
+      "edges": [
+        {
+          "id": "l1",
+          "kind": "flows_to",
+          "from": "lines",
+          "to": "sum",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "line amounts"
+        },
+        {
+          "id": "l2",
+          "kind": "flows_to",
+          "from": "sum",
+          "to": "tax",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "subtotal"
+        },
+        {
+          "id": "l3",
+          "kind": "flows_to",
+          "from": "rate",
+          "to": "tax",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "rate"
+        },
+        {
+          "id": "l4",
+          "kind": "flows_to",
+          "from": "tax",
+          "to": "round",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "gross"
+        },
+        {
+          "id": "l5",
+          "kind": "flows_to",
+          "from": "round",
+          "to": "convert",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "rounded"
+        },
+        {
+          "id": "l6",
+          "kind": "flows_to",
+          "from": "fx",
+          "to": "convert",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "rate"
+        },
+        {
+          "id": "l7",
+          "kind": "flows_to",
+          "from": "convert",
+          "to": "total",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "amount in target currency"
+        }
+      ],
+      "highlight": [
+        {
+          "ref": "round",
+          "reason": "Synthetic emphasis to check the highlight underlay.",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        }
+      ],
+      "excluded": [],
+      "uncertainties": []
+    }
+  ],
+  "brief_basket": [
+    "file:itinerary/views/test_diagrams.cjs"
+  ],
+  "likely_missing": []
+}

@@ -77,7 +77,7 @@
       'c4.container': ['person', 'software_system', 'container'],
       'c4.component': ['person', 'software_system', 'container', 'component']
     };
-    if (!kinds[view.notation]) throw Error('This standalone renderer supports sequence, state machine and C4 views.');
+    if (!kinds[view.notation]) throw Error('This standalone renderer supports sequence, state machine, BPMN, C4, ER, class, activity and lineage views.');
     if (view.elements.length > 12 || view.edges.length > 40) throw Error('The view exceeds the standalone renderer limits.');
     const ids = new Map();
     for (const item of [...view.elements, ...view.edges]) {
@@ -126,6 +126,10 @@
       const result=scope.ItineraryBPMN.render(view, options);
       const checked=measuredBoxes(result.boxes,view.elements);
       return {...result,boxes:checked.boxes,diagnostics:[...new Set([...result.diagnostics,...checked.diagnostics])]};
+    }
+    if(view && ['er.diagram','uml.class','uml.activity','lineage'].includes(view.notation)) {
+      if(!scope.ItineraryDiagrams)throw Error('The diagram renderer (diagrams.js) is not loaded.');
+      return scope.ItineraryDiagrams.render(view, options);
     }
     view=sequenceSpec(view);
     const nodes = supported(view), facts = new Map((options.facts || []).map(f => [f.id, f]));

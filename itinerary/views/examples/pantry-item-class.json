@@ -1,0 +1,137 @@
+{
+  "problem": "Understand how a pantry item is described as a type and what it refers to.",
+  "hypotheses": [
+    "The item's best-before date is a required reference to a date value."
+  ],
+  "views": [
+    {
+      "view_id": "pantry-item-class",
+      "title": "PantryItem type",
+      "question": "What does a PantryItem consist of, and what does it refer to?",
+      "notation": "uml.class",
+      "why_this_notation": "This is a domain-model question about one type and what it refers to. The best-before attribute is drawn as an association to date (UML allows an attribute typed by a class to be shown either way); the multiplicity is an interpretation.",
+      "elements": [
+        {
+          "id": "item",
+          "kind": "class",
+          "label": "PantryItem",
+          "model_ref": "file:src/pantry/models.py",
+          "evidence": [
+            "py-class-bd8df82d1274"
+          ],
+          "attributes": [
+            {
+              "name": "name",
+              "type": "str",
+              "evidence": [
+                {
+                  "path": "src/pantry/models.py",
+                  "line": 8,
+                  "snippet": "name: str"
+                }
+              ]
+            },
+            {
+              "name": "quantity",
+              "type": "int",
+              "evidence": [
+                {
+                  "path": "src/pantry/models.py",
+                  "line": 9,
+                  "snippet": "quantity: int"
+                }
+              ]
+            }
+          ],
+          "operations": [
+            {
+              "name": "__post_init__",
+              "params": "",
+              "evidence": [
+                "py-function-104c6d6b6e94"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "date",
+          "kind": "class",
+          "label": "date",
+          "evidence": [
+            "py-import-8b6f48577c2d"
+          ]
+        },
+        {
+          "id": "error",
+          "kind": "class",
+          "label": "ValueError",
+          "evidence": [
+            "py-raise-5161dd465400"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "best-before",
+          "kind": "association",
+          "from": "item",
+          "to": "date",
+          "navigable": "to",
+          "roles": {
+            "to": "best_before"
+          },
+          "multiplicity": {
+            "from": "*",
+            "to": "1"
+          },
+          "evidence": [
+            {
+              "path": "src/pantry/models.py",
+              "line": 10,
+              "snippet": "best_before: date  # required; E-01.1 rejects an item without one"
+            }
+          ],
+          "inferred": true,
+          "reason": "The attribute annotation names the type; multiplicity 1 comes from the comment 'required' and the None check, which Python annotations do not enforce.",
+          "confidence": "med"
+        },
+        {
+          "id": "raises",
+          "kind": "dependency",
+          "from": "item",
+          "to": "error",
+          "label": "«use»",
+          "evidence": [
+            "py-raise-5161dd465400",
+            "py-raise-92f9e64dd7b7"
+          ]
+        }
+      ],
+      "highlight": [
+        {
+          "ref": "best-before",
+          "reason": "The date is declared required, but only an explicit None check backs that up.",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ]
+        }
+      ],
+      "excluded": [
+        {
+          "what": "dataclass machinery (frozen, generated __init__)",
+          "why": "It does not appear in the source as members of the type."
+        }
+      ],
+      "uncertainties": [
+        {
+          "what": "Visibility of members",
+          "why": "Python has no access modifiers in this code, so none is drawn."
+        }
+      ]
+    }
+  ],
+  "brief_basket": [
+    "file:src/pantry/models.py"
+  ],
+  "likely_missing": []
+}

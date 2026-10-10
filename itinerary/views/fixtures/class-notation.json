@@ -1,0 +1,339 @@
+{
+  "problem": "Test UML class rendering using synthetic notation data.",
+  "hypotheses": [
+    "Standard UML 2.5.1 relationship symbols should preserve their meaning."
+  ],
+  "views": [
+    {
+      "view_id": "class-notation-fixture",
+      "title": "Class symbols (synthetic)",
+      "question": "Synthetic fixture: how do UML class relationships and compartments render?",
+      "notation": "uml.class",
+      "why_this_notation": "Notation test only. These types are synthetic; this is not a diagram of pantry application types.",
+      "elements": [
+        {
+          "id": "payable",
+          "kind": "interface",
+          "label": "Payable",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "operations": [
+            {
+              "name": "pay",
+              "params": "amount: Money",
+              "returns": "Receipt",
+              "visibility": "public"
+            }
+          ]
+        },
+        {
+          "id": "status",
+          "kind": "enumeration",
+          "label": "OrderStatus",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "literals": [
+            "placed",
+            "paid",
+            "shipped"
+          ]
+        },
+        {
+          "id": "person",
+          "kind": "class",
+          "label": "Person",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "abstract": true,
+          "attributes": [
+            {
+              "name": "name",
+              "type": "str",
+              "visibility": "public"
+            }
+          ],
+          "operations": [
+            {
+              "name": "greet",
+              "params": "",
+              "visibility": "public"
+            }
+          ]
+        },
+        {
+          "id": "customer",
+          "kind": "class",
+          "label": "Customer",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "email",
+              "type": "str",
+              "visibility": "private"
+            }
+          ]
+        },
+        {
+          "id": "order",
+          "kind": "class",
+          "label": "Order",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "placed_at",
+              "type": "datetime",
+              "visibility": "private"
+            }
+          ],
+          "operations": [
+            {
+              "name": "total",
+              "params": "",
+              "returns": "Money",
+              "visibility": "public"
+            }
+          ]
+        },
+        {
+          "id": "line",
+          "kind": "class",
+          "label": "OrderLine",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "quantity",
+              "type": "int",
+              "visibility": "private"
+            }
+          ]
+        },
+        {
+          "id": "invoice",
+          "kind": "class",
+          "label": "Invoice",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "operations": [
+            {
+              "name": "pay",
+              "params": "amount: Money",
+              "returns": "Receipt",
+              "visibility": "public"
+            }
+          ]
+        },
+        {
+          "id": "team",
+          "kind": "class",
+          "label": "SupportTeam",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        },
+        {
+          "id": "agent",
+          "kind": "class",
+          "label": "Agent",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs"
+        }
+      ],
+      "edges": [
+        {
+          "id": "is-person",
+          "kind": "generalization",
+          "from": "customer",
+          "to": "person",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "is-person2",
+          "kind": "generalization",
+          "from": "agent",
+          "to": "person",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "places",
+          "kind": "association",
+          "from": "customer",
+          "to": "order",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "multiplicity": {
+            "from": "1",
+            "to": "0..*"
+          },
+          "roles": {
+            "from": "buyer",
+            "to": "orders"
+          },
+          "navigable": "to"
+        },
+        {
+          "id": "has-lines",
+          "kind": "composition",
+          "from": "order",
+          "to": "line",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "multiplicity": {
+            "from": "1",
+            "to": "1..*"
+          },
+          "roles": {
+            "to": "lines"
+          }
+        },
+        {
+          "id": "is-payable",
+          "kind": "realization",
+          "from": "invoice",
+          "to": "payable",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "has-status",
+          "kind": "dependency",
+          "from": "order",
+          "to": "status",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "label": "«use»"
+        },
+        {
+          "id": "bills",
+          "kind": "association",
+          "from": "order",
+          "to": "invoice",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "multiplicity": {
+            "from": "1",
+            "to": "0..1"
+          }
+        },
+        {
+          "id": "staffed",
+          "kind": "aggregation",
+          "from": "team",
+          "to": "agent",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "multiplicity": {
+            "from": "1",
+            "to": "*"
+          },
+          "roles": {
+            "to": "members"
+          }
+        }
+      ],
+      "excluded": [],
+      "uncertainties": []
+    }
+  ],
+  "brief_basket": [
+    "file:itinerary/views/test_diagrams.cjs"
+  ],
+  "likely_missing": []
+}

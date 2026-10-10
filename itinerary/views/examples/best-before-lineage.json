@@ -1,0 +1,127 @@
+{
+  "problem": "Follow the best-before date from the item into the stored table.",
+  "hypotheses": [
+    "The date is checked once on construction and written as ISO text."
+  ],
+  "views": [
+    {
+      "view_id": "best-before-lineage",
+      "title": "Where best_before goes",
+      "question": "Where does an item's best-before date come from and what happens to it before it is stored?",
+      "notation": "lineage",
+      "layout": "right",
+      "why_this_notation": "One value is followed through a check, a conversion and storage, so it is drawn as a lineage (a UML activity with object flows): the value is the object, each step is an action.",
+      "elements": [
+        {
+          "id": "src",
+          "kind": "source",
+          "label": "PantryItem.best_before (date)",
+          "model_ref": "file:src/pantry/models.py",
+          "evidence": [
+            {
+              "path": "src/pantry/models.py",
+              "line": 10,
+              "snippet": "best_before: date  # required; E-01.1 rejects an item without one"
+            }
+          ]
+        },
+        {
+          "id": "check",
+          "kind": "transform",
+          "label": "__post_init__: reject None",
+          "evidence": [
+            "py-condition-142c2e11cabf",
+            "py-raise-92f9e64dd7b7"
+          ]
+        },
+        {
+          "id": "iso",
+          "kind": "transform",
+          "label": "add_item: best_before.isoformat()",
+          "model_ref": "file:src/pantry/store.py",
+          "evidence": [
+            "py-call-b598d2bba1be"
+          ]
+        },
+        {
+          "id": "col",
+          "kind": "sink",
+          "label": "items.best_before (TEXT NOT NULL)",
+          "evidence": [
+            {
+              "path": "src/pantry/store.py",
+              "line": 7,
+              "snippet": "SCHEMA = \"CREATE TABLE IF NOT EXISTS items (name TEXT NOT NULL, qty INTEGER NOT NULL, best_before TEXT NOT NULL)\""
+            },
+            "py-call-0c83ab478c14"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "f1",
+          "kind": "flows_to",
+          "from": "src",
+          "to": "check",
+          "label": "best_before : date",
+          "evidence": [
+            "py-class-bd8df82d1274"
+          ],
+          "inferred": true,
+          "reason": "The dataclass-generated __init__ calls __post_init__; the generated code is not visible in the source.",
+          "confidence": "high"
+        },
+        {
+          "id": "f2",
+          "kind": "flows_to",
+          "from": "check",
+          "to": "iso",
+          "label": "best_before : date",
+          "evidence": [
+            "py-function-9c95bc7308d3"
+          ],
+          "inferred": true,
+          "reason": "add_item receives a PantryItem, which has passed its constructor check; the call site is not part of this view.",
+          "confidence": "high"
+        },
+        {
+          "id": "f3",
+          "kind": "flows_to",
+          "from": "iso",
+          "to": "col",
+          "label": "ISO 8601 text",
+          "evidence": [
+            "py-call-0c83ab478c14"
+          ]
+        }
+      ],
+      "highlight": [
+        {
+          "ref": "check",
+          "reason": "The only explicit check that a best-before date is present: it raises ValueError when the value is None.",
+          "evidence": [
+            "py-condition-142c2e11cabf",
+            "py-raise-92f9e64dd7b7"
+          ]
+        }
+      ],
+      "excluded": [
+        {
+          "what": "Reading rows back (list_items) and the expiry filter",
+          "why": "They follow the stored value; this view ends at the table."
+        }
+      ],
+      "uncertainties": [
+        {
+          "what": "Callers other than the tests",
+          "why": "Only the test module calls add_item in this demo; other call sites would need their own evidence."
+        }
+      ]
+    }
+  ],
+  "brief_basket": [
+    "file:src/pantry/models.py",
+    "file:src/pantry/store.py"
+  ],
+  "likely_missing": []
+}

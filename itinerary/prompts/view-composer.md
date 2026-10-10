@@ -97,6 +97,11 @@ found that way must be cited with path + line like any other evidence.
   question): `source` (input, config, DB column), `transform` (function/step, with path:line), `sink`
   (storage/output); edges `flows_to` labelled with the value's name at that point.
 
+**Optional fields the renderer understands** (use them when evidenced): class elements `attributes`, `operations`,
+`literals` (enumerations); association edges `multiplicity` (`{from: "1", to: "0..*"}`), `roles`, `navigable`; ER
+attributes `pk`, `fk`, `type`, `nullable: false`; ER relationships `identifying: false` (dashed); any view `layout`:
+`down` | `right` (lineage defaults to `right`). Unknown fields are rejected by the validator — run it.
+
 ## 6. Output (one JSON object)
 ```json
 {

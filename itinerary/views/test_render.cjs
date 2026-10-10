@@ -58,7 +58,7 @@ test('spec strings stay text, evidence inspection is accessible, and IDs are uni
   const aIDs=all(a.svg).filter(n=>n.attributes.id).map(n=>n.attributes.id);const bIDs=all(b.svg).filter(n=>n.attributes.id).map(n=>n.attributes.id);assert.ok(!aIDs.some(id=>bIDs.includes(id)));
 });
 test('invalid or unsupported diagrams fail before drawing',()=>{
-  assert.throws(()=>ItineraryViews.render({notation:'uml.class',elements:[],edges:[]}),/supports/);
+  assert.throws(()=>ItineraryViews.render({notation:'c4.deployment',elements:[],edges:[]}),/supports/);
   const v=seq([message(2)]);assert.throws(()=>ItineraryViews.render(v),/ascending/);
   v.edges=[message(1)];v.elements[0].evidence=[];assert.throws(()=>ItineraryViews.render(v),/evidence/);
   v.elements[0].evidence=ev;v.elements[1].id='a';assert.throws(()=>ItineraryViews.render(v),/unique/);

@@ -1,0 +1,540 @@
+{
+  "problem": "Test ER crow's-foot rendering using synthetic notation data.",
+  "hypotheses": [
+    "Standard crow's-foot symbols should preserve their cardinality meaning."
+  ],
+  "views": [
+    {
+      "view_id": "er-notation-fixture",
+      "title": "ER symbols (synthetic)",
+      "question": "Synthetic fixture: how do crow's-foot cardinalities and key markers render?",
+      "notation": "er.diagram",
+      "why_this_notation": "Notation test only. These tables are synthetic; this is not a diagram of pantry application persistence.",
+      "elements": [
+        {
+          "id": "customers",
+          "kind": "entity",
+          "label": "customers",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true,
+              "nullable": false
+            },
+            {
+              "name": "name",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "TEXT",
+              "nullable": false
+            },
+            {
+              "name": "email",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "TEXT"
+            }
+          ]
+        },
+        {
+          "id": "orders",
+          "kind": "entity",
+          "label": "orders",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true
+            },
+            {
+              "name": "customer_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "fk": true,
+              "nullable": false
+            },
+            {
+              "name": "placed_at",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "TEXT"
+            }
+          ]
+        },
+        {
+          "id": "order_items",
+          "kind": "entity",
+          "label": "order_items",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "order_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true,
+              "fk": true
+            },
+            {
+              "name": "product_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true,
+              "fk": true
+            },
+            {
+              "name": "quantity",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER"
+            }
+          ]
+        },
+        {
+          "id": "products",
+          "kind": "entity",
+          "label": "products",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true
+            },
+            {
+              "name": "category_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "fk": true
+            },
+            {
+              "name": "sku",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "TEXT"
+            }
+          ]
+        },
+        {
+          "id": "categories",
+          "kind": "entity",
+          "label": "categories",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true
+            },
+            {
+              "name": "parent_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "fk": true
+            },
+            {
+              "name": "name",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "TEXT"
+            }
+          ]
+        },
+        {
+          "id": "payments",
+          "kind": "entity",
+          "label": "payments",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true
+            },
+            {
+              "name": "order_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "fk": true
+            },
+            {
+              "name": "amount",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "NUMERIC"
+            }
+          ]
+        },
+        {
+          "id": "addresses",
+          "kind": "entity",
+          "label": "addresses",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_diagrams.cjs",
+          "attributes": [
+            {
+              "name": "id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "pk": true
+            },
+            {
+              "name": "customer_id",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "INTEGER",
+              "fk": true
+            },
+            {
+              "name": "city",
+              "evidence": [
+                {
+                  "path": "itinerary/views/test_diagrams.cjs",
+                  "line": 1,
+                  "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+                }
+              ],
+              "type": "TEXT"
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "id": "placed",
+          "kind": "relationship",
+          "from": "orders",
+          "to": "customers",
+          "label": "placed by",
+          "cardinality": {
+            "from": "zero_or_many",
+            "to": "one"
+          },
+          "fk_column": {
+            "entity": "orders",
+            "attribute": "customer_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": false
+        },
+        {
+          "id": "contains",
+          "kind": "relationship",
+          "from": "order_items",
+          "to": "orders",
+          "label": "belongs to",
+          "cardinality": {
+            "from": "one_or_many",
+            "to": "one"
+          },
+          "fk_column": {
+            "entity": "order_items",
+            "attribute": "order_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": true
+        },
+        {
+          "id": "lists",
+          "kind": "relationship",
+          "from": "order_items",
+          "to": "products",
+          "label": "refers to",
+          "cardinality": {
+            "from": "zero_or_many",
+            "to": "one"
+          },
+          "fk_column": {
+            "entity": "order_items",
+            "attribute": "product_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": true
+        },
+        {
+          "id": "filed",
+          "kind": "relationship",
+          "from": "products",
+          "to": "categories",
+          "label": "filed under",
+          "cardinality": {
+            "from": "many",
+            "to": "zero_or_one"
+          },
+          "fk_column": {
+            "entity": "products",
+            "attribute": "category_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": false
+        },
+        {
+          "id": "parent",
+          "kind": "relationship",
+          "from": "categories",
+          "to": "categories",
+          "label": "parent of",
+          "cardinality": {
+            "from": "zero_or_many",
+            "to": "zero_or_one"
+          },
+          "fk_column": {
+            "entity": "categories",
+            "attribute": "parent_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": false
+        },
+        {
+          "id": "paid",
+          "kind": "relationship",
+          "from": "payments",
+          "to": "orders",
+          "label": "pays for",
+          "cardinality": {
+            "from": "zero_or_one",
+            "to": "one"
+          },
+          "fk_column": {
+            "entity": "payments",
+            "attribute": "order_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": false
+        },
+        {
+          "id": "lives",
+          "kind": "relationship",
+          "from": "addresses",
+          "to": "customers",
+          "label": "lives at",
+          "cardinality": {
+            "from": "one_or_many",
+            "to": "one"
+          },
+          "fk_column": {
+            "entity": "addresses",
+            "attribute": "customer_id"
+          },
+          "evidence": [
+            {
+              "path": "itinerary/views/test_diagrams.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test ER, class, activity and lineage symbols, not project behavior. */"
+            }
+          ],
+          "identifying": false
+        }
+      ],
+      "excluded": [],
+      "uncertainties": []
+    }
+  ],
+  "brief_basket": [
+    "file:itinerary/views/test_diagrams.cjs"
+  ],
+  "likely_missing": []
+}

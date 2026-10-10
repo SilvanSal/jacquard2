@@ -1,0 +1,204 @@
+{
+  "problem": "Understand which checks accept or reject a PantryItem when it is constructed.",
+  "hypotheses": [
+    "A missing best_before is rejected after the empty-name check."
+  ],
+  "views": [
+    {
+      "view_id": "construct-item-activity",
+      "title": "Construction checks",
+      "question": "In which order is a pantry item checked when it is constructed, and where does it stop?",
+      "notation": "uml.activity",
+      "why_this_notation": "The question is about the order of two checks with a branch at each, inside one function, so it is drawn as an activity. The conditions and raises are cited code; only the generated constructor call and the normal end are interpretations.",
+      "elements": [
+        {
+          "id": "start",
+          "kind": "initial",
+          "label": "Construction starts",
+          "evidence": [
+            "py-class-bd8df82d1274"
+          ]
+        },
+        {
+          "id": "construct",
+          "kind": "action",
+          "label": "Construct PantryItem(name, quantity, best_before)",
+          "evidence": [
+            "py-class-bd8df82d1274"
+          ],
+          "model_ref": "file:src/pantry/models.py"
+        },
+        {
+          "id": "blank",
+          "kind": "decision",
+          "label": "Is the name blank?",
+          "evidence": [
+            "py-condition-71ff164eac50"
+          ]
+        },
+        {
+          "id": "raise-name",
+          "kind": "action",
+          "label": "Raise ValueError: name is required",
+          "evidence": [
+            "py-raise-5161dd465400"
+          ]
+        },
+        {
+          "id": "rejected-name",
+          "kind": "activity_final",
+          "label": "Rejected: blank name",
+          "evidence": [
+            "py-raise-5161dd465400"
+          ]
+        },
+        {
+          "id": "missing",
+          "kind": "decision",
+          "label": "Is best_before None?",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ]
+        },
+        {
+          "id": "raise-date",
+          "kind": "action",
+          "label": "Raise ValueError: best_before is required",
+          "evidence": [
+            "py-raise-92f9e64dd7b7"
+          ]
+        },
+        {
+          "id": "rejected-date",
+          "kind": "activity_final",
+          "label": "Rejected: missing best_before",
+          "evidence": [
+            "py-raise-92f9e64dd7b7"
+          ]
+        },
+        {
+          "id": "accepted",
+          "kind": "activity_final",
+          "label": "Item accepted",
+          "evidence": [
+            "py-function-104c6d6b6e94"
+          ],
+          "inferred": true,
+          "reason": "__post_init__ has no return or raise after the two checks, so control leaves it normally.",
+          "confidence": "high"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "kind": "control_flow",
+          "from": "start",
+          "to": "construct",
+          "evidence": [
+            "py-class-bd8df82d1274"
+          ]
+        },
+        {
+          "id": "e2",
+          "kind": "control_flow",
+          "from": "construct",
+          "to": "blank",
+          "evidence": [
+            "py-function-104c6d6b6e94"
+          ],
+          "inferred": true,
+          "reason": "The dataclass-generated __init__ calls __post_init__; the generated code is not visible in the source.",
+          "confidence": "high"
+        },
+        {
+          "id": "e3",
+          "kind": "control_flow",
+          "from": "blank",
+          "to": "raise-name",
+          "guard": "name is blank",
+          "evidence": [
+            "py-condition-71ff164eac50"
+          ]
+        },
+        {
+          "id": "e4",
+          "kind": "control_flow",
+          "from": "raise-name",
+          "to": "rejected-name",
+          "evidence": [
+            "py-raise-5161dd465400"
+          ]
+        },
+        {
+          "id": "e5",
+          "kind": "control_flow",
+          "from": "blank",
+          "to": "missing",
+          "guard": "else",
+          "evidence": [
+            "py-condition-71ff164eac50",
+            "py-condition-142c2e11cabf"
+          ]
+        },
+        {
+          "id": "e6",
+          "kind": "control_flow",
+          "from": "missing",
+          "to": "raise-date",
+          "guard": "best_before is None",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ]
+        },
+        {
+          "id": "e7",
+          "kind": "control_flow",
+          "from": "raise-date",
+          "to": "rejected-date",
+          "evidence": [
+            "py-raise-92f9e64dd7b7"
+          ]
+        },
+        {
+          "id": "e8",
+          "kind": "control_flow",
+          "from": "missing",
+          "to": "accepted",
+          "guard": "else",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ],
+          "inferred": true,
+          "reason": "No code follows the second check, so the else branch ends the function normally.",
+          "confidence": "high"
+        }
+      ],
+      "highlight": [
+        {
+          "ref": "raise-date",
+          "reason": "A missing best-before date is rejected here with ValueError.",
+          "evidence": [
+            "py-condition-142c2e11cabf",
+            "py-raise-92f9e64dd7b7"
+          ]
+        }
+      ],
+      "excluded": [
+        {
+          "what": "Persistence and the expiry filter",
+          "why": "They happen after construction succeeds."
+        }
+      ],
+      "uncertainties": [
+        {
+          "what": "Quantity and runtime type checks",
+          "why": "__post_init__ checks only the name and None; nothing stronger is inferred."
+        }
+      ]
+    }
+  ],
+  "brief_basket": [
+    "file:src/pantry/models.py"
+  ],
+  "likely_missing": []
+}
