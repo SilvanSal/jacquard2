@@ -31,7 +31,8 @@ Two ideas carry it:
   only when the person reaches for it — a click on an element, an action on a selection — never as permanent
   chrome. Every new control must justify its place on the default screen or live one level deeper. No clutter.
 - **Measured legibility.** Layout rules are checked by code (overlaps, clearances, crossings), not by eye alone.
-- **Standards where standards exist.** UML diagrams follow **UML 2.5.1 (OMG)** notation exactly; architecture
+- **Standards where standards exist.** UML diagrams follow **UML 2.5.1 (OMG)** notation exactly; business processes
+  across people/roles/organisations follow **BPMN 2.0 (OMG)**; database schemas use **ER crow's-foot**; architecture
   overviews follow the **C4 model** conventions. Our own visual language (organic map, halos) is used only for
   lifecycle and provenance views and never imitates UML.
 - **Local and safe.** Localhost only, token-protected actions, project-confined paths, no shell interpolation,
@@ -112,7 +113,9 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
   exactly that delta; the same view shows what actually changed *after*.
 - **C. Software views of the product being built** (not only the pipeline): structure (C4: context, containers,
   components), behaviour per use case (UML sequence or activity diagrams, one use case at a time), and state
-  (UML state machines for specific entities/screens) — from code facts plus LLM labels; strictly UML 2.5.1 / C4.
+  (UML state machines for specific entities/screens), business processes (BPMN 2.0), data (UML class / ER crow's-foot),
+  deployment (C4 deployment) — from code facts plus LLM labels; strictly to those standards. Change/impact (layer B)
+  is not a diagram type but an overlay on these views (before/after, halos).
   - **Problem-scoped views** are the main use: start from a problem (bug report, failing test, log line), find
     the entry points from code facts, and compose only the views that answer the questions about *that* problem.
     Example — a banking app double-charges / mis-rounds invoices: a UML sequence diagram of "create invoice"
