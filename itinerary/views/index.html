@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>Problem views · Itinerary</title><link rel="stylesheet" href="style.css">
+  <script defer src="bpmn.js"></script><script defer src="render.js"></script><script defer src="page.js"></script>
+</head>
+<body>
+  <main>
+    <header><a href="../">Itinerary</a><span>Problem views · standalone preview</span></header>
+    <div class="choose"><label for="example">Explore</label><select id="example">
+      <option value="add-item.json">Adding a pantry item</option><option value="construct-item.json">Constructing a valid pantry item</option>
+    </select><label id="view-label" for="view" hidden>View</label><select id="view" hidden></select></div>
+    <h1 id="question">Loading view…</h1><p id="explanation"></p>
+    <p id="error" role="alert" hidden></p>
+    <div id="sheet" aria-label="Diagram" tabindex="0"></div>
+    <p class="key">Solid ink: cited facts · Blue dotted outline: interpretation · Amber: highlighted evidence</p>
+    <details id="evidence"><summary>Evidence <span id="evidence-name"></span></summary><pre id="evidence-body">Select a diagram item to inspect its source.</pre></details>
+    <details><summary>Scope and open questions</summary><div id="scope"></div></details>
+    <details><summary>Open a local view specification</summary>
+      <p>Validated view specs only. Nothing is sent or applied to your project. The renderer supports sequence, state machine, BPMN and C4.</p>
+      <label for="spec-file">View JSON</label><input id="spec-file" type="file" accept=".json,application/json">
+      <label for="facts-file">Fact JSON (optional for fact references)</label><input id="facts-file" type="file" accept=".json,application/json">
+      <p class="small">Use viewspec.py for the complete semantic check. This page checks the supported drawing shape and evidence references.</p>
+    </details>
+    <footer><span id="geometry"></span><span>Positions are schematic; no timing measurements.</span></footer>
+  </main>
+</body></html>

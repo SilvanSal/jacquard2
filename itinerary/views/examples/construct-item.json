@@ -1,0 +1,207 @@
+{
+  "problem": "Understand which constructor checks accept or reject a PantryItem.",
+  "hypotheses": [
+    "Missing best_before is rejected after the empty-name check."
+  ],
+  "views": [
+    {
+      "view_id": "construct-item",
+      "question": "Which validation states does PantryItem construction pass through?",
+      "notation": "uml.state_machine",
+      "why_this_notation": "This is an interpreted construction-state machine for __post_init__, grounded in its two explicit checks. It describes construction only; PantryItem has no persisted status field or lifecycle transitions.",
+      "elements": [
+        {
+          "id": "initial",
+          "kind": "initial",
+          "label": "Construction starts",
+          "evidence": [
+            "py-function-104c6d6b6e94"
+          ],
+          "inferred": true,
+          "reason": "The initial pseudostate marks entry to the construction-validation region, not a stored field.",
+          "confidence": "high"
+        },
+        {
+          "id": "name",
+          "kind": "state",
+          "label": "Checking the name",
+          "model_ref": "file:src/pantry/models.py",
+          "evidence": [
+            "py-condition-71ff164eac50"
+          ],
+          "inferred": true,
+          "reason": "The first conditional is represented as a transient construction state.",
+          "confidence": "high"
+        },
+        {
+          "id": "date",
+          "kind": "state",
+          "label": "Checking best_before",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ],
+          "inferred": true,
+          "reason": "The second conditional is represented as a transient construction state.",
+          "confidence": "high"
+        },
+        {
+          "id": "reject",
+          "kind": "state",
+          "label": "Construction rejected",
+          "evidence": [
+            "py-raise-5161dd465400",
+            "py-raise-92f9e64dd7b7"
+          ],
+          "inferred": true,
+          "reason": "Both explicit ValueError exits are summarized as one rejected construction outcome.",
+          "confidence": "high"
+        },
+        {
+          "id": "accept",
+          "kind": "state",
+          "label": "Checks passed",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ],
+          "inferred": true,
+          "reason": "If neither if-condition holds, the method reaches its end without raising; this is a construction outcome, not runtime status.",
+          "confidence": "high"
+        },
+        {
+          "id": "final",
+          "kind": "final",
+          "label": "Validation region complete",
+          "evidence": [
+            "py-function-104c6d6b6e94"
+          ],
+          "inferred": true,
+          "reason": "The final symbol terminates validation only; it does not mean the constructed item ceases to exist.",
+          "confidence": "high"
+        }
+      ],
+      "edges": [
+        {
+          "id": "begin",
+          "kind": "transition",
+          "from": "initial",
+          "to": "name",
+          "trigger": "",
+          "evidence": [
+            "py-function-104c6d6b6e94"
+          ],
+          "inferred": true,
+          "reason": "Validation starts at the first check in __post_init__.",
+          "confidence": "high"
+        },
+        {
+          "id": "name-ok",
+          "kind": "transition",
+          "from": "name",
+          "to": "date",
+          "guard": "self.name.strip()",
+          "evidence": [
+            "py-condition-71ff164eac50",
+            "py-condition-142c2e11cabf"
+          ],
+          "inferred": true,
+          "reason": "The second if is reached when the first condition is false.",
+          "confidence": "high"
+        },
+        {
+          "id": "name-bad",
+          "kind": "transition",
+          "from": "name",
+          "to": "reject",
+          "guard": "not self.name.strip()",
+          "effect": "raise ValueError",
+          "evidence": [
+            "py-condition-71ff164eac50",
+            "py-raise-5161dd465400"
+          ],
+          "inferred": true,
+          "reason": "The explicit empty-name ValueError is mapped to the rejected outcome.",
+          "confidence": "high"
+        },
+        {
+          "id": "date-bad",
+          "kind": "transition",
+          "from": "date",
+          "to": "reject",
+          "guard": "self.best_before is None",
+          "effect": "raise ValueError",
+          "evidence": [
+            "py-condition-142c2e11cabf",
+            "py-raise-92f9e64dd7b7"
+          ],
+          "inferred": true,
+          "reason": "The explicit missing-date ValueError is mapped to the rejected outcome.",
+          "confidence": "high"
+        },
+        {
+          "id": "date-ok",
+          "kind": "transition",
+          "from": "date",
+          "to": "accept",
+          "guard": "self.best_before is not None",
+          "evidence": [
+            "py-condition-142c2e11cabf"
+          ],
+          "inferred": true,
+          "reason": "False branch of the final if reaches the end of validation.",
+          "confidence": "high"
+        },
+        {
+          "id": "complete",
+          "kind": "transition",
+          "from": "accept",
+          "to": "final",
+          "trigger": "",
+          "evidence": [
+            "py-function-104c6d6b6e94"
+          ],
+          "inferred": true,
+          "reason": "A completion transition ends this conceptual construction-validation region.",
+          "confidence": "high"
+        }
+      ],
+      "highlight": [
+        {
+          "ref": "date-bad",
+          "reason": "An explicit None check rejects a missing best_before; it does not establish validation of every possible date value.",
+          "evidence": [
+            "py-condition-142c2e11cabf",
+            "py-raise-92f9e64dd7b7"
+          ]
+        }
+      ],
+      "excluded": [
+        {
+          "what": "Persistence and expiry filtering",
+          "why": "They occur outside PantryItem constructor validation."
+        }
+      ],
+      "uncertainties": [
+        {
+          "what": "Pantry-item lifecycle states",
+          "why": "No status field or Enum is present in this demo. This machine models constructor validation, not a persisted entity lifecycle."
+        },
+        {
+          "what": "Quantity and runtime date-type validation",
+          "why": "Annotations exist but __post_init__ only checks name.strip() and best_before is None. No stronger validation is inferred."
+        }
+      ]
+    }
+  ],
+  "brief_basket": [
+    "file:src/pantry/models.py"
+  ],
+  "likely_missing": [
+    {
+      "what": "Missing-date test",
+      "why": "The rejection test supplies None and expects ValueError; inspect it alongside the constructor check.",
+      "evidence": [
+        "py-function-ef53ad12fa88"
+      ]
+    }
+  ]
+}

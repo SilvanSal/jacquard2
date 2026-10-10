@@ -1,0 +1,219 @@
+{
+  "problem": "Test BPMN 2.0 rendering using synthetic notation data.",
+  "hypotheses": [
+    "Standard symbols should preserve their BPMN meaning."
+  ],
+  "views": [
+    {
+      "view_id": "bpmn-notation-fixture",
+      "question": "Synthetic fixture: how do BPMN task and branch symbols render?",
+      "notation": "bpmn.process",
+      "why_this_notation": "Notation test only. These participants, roles and steps are synthetic; this is not a diagram of pantry application behavior.",
+      "elements": [
+        {
+          "id": "p",
+          "kind": "pool",
+          "label": "Synthetic participant",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "model_ref": "file:itinerary/views/test_bpmn.cjs"
+        },
+        {
+          "id": "l",
+          "kind": "lane",
+          "label": "Synthetic role",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "p"
+        },
+        {
+          "id": "start",
+          "kind": "start_event",
+          "label": "Start",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "l",
+          "trigger": "none"
+        },
+        {
+          "id": "input",
+          "kind": "task",
+          "label": "Complete request",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "l",
+          "type": "user"
+        },
+        {
+          "id": "check",
+          "kind": "exclusive_gateway",
+          "label": "Valid?",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "l"
+        },
+        {
+          "id": "yes",
+          "kind": "task",
+          "label": "Record result",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "l",
+          "type": "service"
+        },
+        {
+          "id": "no",
+          "kind": "task",
+          "label": "Correct request",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "l",
+          "type": "manual"
+        },
+        {
+          "id": "end",
+          "kind": "end_event",
+          "label": "End",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "parent": "l",
+          "trigger": "none"
+        }
+      ],
+      "edges": [
+        {
+          "id": "a",
+          "kind": "sequence_flow",
+          "from": "start",
+          "to": "input",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "b",
+          "kind": "sequence_flow",
+          "from": "input",
+          "to": "check",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "c",
+          "kind": "sequence_flow",
+          "from": "check",
+          "to": "yes",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "guard": "valid"
+        },
+        {
+          "id": "d",
+          "kind": "sequence_flow",
+          "from": "check",
+          "to": "no",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ],
+          "default": true
+        },
+        {
+          "id": "e",
+          "kind": "sequence_flow",
+          "from": "yes",
+          "to": "end",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ]
+        },
+        {
+          "id": "f",
+          "kind": "sequence_flow",
+          "from": "no",
+          "to": "end",
+          "evidence": [
+            {
+              "path": "itinerary/views/test_bpmn.cjs",
+              "line": 1,
+              "snippet": "/* Synthetic notation fixtures: these test BPMN symbols and semantics, not project behavior. */"
+            }
+          ]
+        }
+      ],
+      "highlight": [],
+      "excluded": [],
+      "uncertainties": [
+        {
+          "what": "Real application business processes",
+          "why": "This fixture supplies no evidence about real participants or process behavior."
+        }
+      ]
+    }
+  ],
+  "brief_basket": [
+    "file:itinerary/views/test_bpmn.cjs"
+  ],
+  "likely_missing": []
+}
