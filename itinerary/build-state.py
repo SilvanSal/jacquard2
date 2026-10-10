@@ -37,6 +37,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CATALOGUE = HERE / "stages.json"
 NON_FEATURE_DIRS = {"architecture", "research", "product-map", "drafts"}
+# UI-owned project records (notes, problems and their saved views): a separate layer, never pipeline files
+UI_RECORDS = ("specs/itinerary-comments.jsonl", "specs/problems/")
 STALE_RUN_HOURS = 12          # a start with no stop older than this is shown as "no finish recorded"
 SUMMARY_CHARS = 600
 
@@ -201,7 +203,7 @@ class Project:
             pattern = pattern.replace("{slice}", slice_id)
         try:
             return sorted(p for p in self.root.glob(pattern) if p.is_file()
-                          and not p.relative_to(self.root).as_posix().startswith("specs/itinerary-comments.jsonl"))
+                          and not p.relative_to(self.root).as_posix().startswith(UI_RECORDS))
         except (OSError, ValueError):
             return []
 
@@ -623,7 +625,7 @@ class RefIndex:
 
     def rel_ok(self, rel: str) -> bool:
         # User annotations are a separate layer; their anchors do not become inferred dependencies.
-        return (bool(rel) and not rel.startswith("specs/itinerary-comments.jsonl")
+        return (bool(rel) and not rel.startswith(UI_RECORDS)
                 and not any(part.startswith(".") or part == ".." for part in rel.split("/")))
 
     def scan_set(self) -> list[str]:
@@ -1202,7 +1204,7 @@ class Builder:
         cand_times = []
         for f in cand_files:
             r = p.rel(f)
-            if r.startswith(("specs/.pipeline-state/", "specs/itinerary-comments.jsonl")):
+            if r.startswith(("specs/.pipeline-state/",) + UI_RECORDS):
                 continue
             mt = p.mtime(f)
             if mt is not None:
@@ -1327,6 +1329,7 @@ class Builder:
             stages_out[sid] = entry
 
         other_files = self.place_unlisted(stages_out, feature, slices)
+        self.problems_state = problems_section(p.root)
 
         # since when Claude has been waiting for the person: the last sign of work before it (the resume note,
         # a helper's end) — the map lets a long wait tremble harder
@@ -1378,6 +1381,8 @@ class Builder:
             "references": conn["references"],
             # the element/relation graph every view and the action primitive builds on (itinerary/MODEL.md)
             "model": model,
+            # problem records and their validated views (itinerary/problems.py; DESIGN.md §4 layer C)
+            "problems": self.problems_state,
         }
 
     # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
@@ -1393,7 +1398,8 @@ class Builder:
                 continue
             out.append(top + "/")
             for dirpath, dirnames, _ in os.walk(base):
-                dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "__pycache__"))
+                dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in ("node_modules", "__pycache__")
+                                     and not (Path(dirpath, d).relative_to(root).as_posix() + "/").startswith(UI_RECORDS))
                 depth = Path(dirpath).relative_to(root).as_posix().count("/")
                 if depth >= 4:
                     dirnames[:] = []
@@ -1422,7 +1428,7 @@ class Builder:
                     if fn.startswith(".") or fn.endswith((".tmp", "~")):
                         continue
                     h = Path(dirpath) / fn
-                    if p.rel(h).startswith("specs/itinerary-comments.jsonl"):
+                    if p.rel(h).startswith(UI_RECORDS):
                         continue
                     if p.rel(h) not in claimed:
                         found.append(h)
@@ -1754,6 +1760,7 @@ class ModelBuilder:
         self.make_files()
         self.make_relations()
         self.finish_phases()
+        self.make_problems()
         for eid, (_, level, reason) in self.alert.items():
             if eid in self.els:
                 self.els[eid]["attention"] = {"level": level, "reason": reason}
@@ -2102,6 +2109,25 @@ class ModelBuilder:
             host = srcs[url][0].get("via") or url
             self.el("source:" + url, "source", texts[0] if texts else host, facts=[{"label": "Host", "value": host}])
 
+    def make_problems(self):
+        """Problem records and their saved views as `problem` / `view` elements; problem -contains-> view."""
+        for pr in getattr(self.b, "problems_state", None) or []:
+            if pr.get("error"):
+                continue
+            pid = "problem:" + pr["id"]
+            views = pr.get("views") or []
+            ok = sum(1 for v in views if v.get("valid"))
+            facts = [{"label": "Status", "value": "Resolved" if pr["status"] == "resolved" else "Open"},
+                     {"label": "Views", "value": f"{ok} of {len(views)} valid" if len(views) != ok else str(ok)}]
+            self.el(pid, "problem", pr["title"], path=pr["file"], facts=facts)
+            for v in views:
+                facts = [{"label": "Notation", "value": v.get("notation_name") or "unknown"},
+                         {"label": "Valid", "value": "yes" if v.get("valid") else f"no ({v.get('error_count', len(v.get('errors') or []))} errors)"}]
+                self.el(v["id"], "view", v.get("title") or v.get("question") or v["id"], parent=pid,
+                        path=v["file"], defined_at={"path": v["file"], "line": int(v.get("line") or 1)}, facts=facts)
+                self.rel(pid, v["id"], "contains", {"path": v["file"], "line": int(v.get("line") or 1),
+                                                     "snippet": str(v.get("view_id") or "")[:110], "via": "specs/problems"})
+
     def finish_phases(self):
         b = self.b
         for ph in self.cat["phases"]:
@@ -2231,8 +2257,10 @@ def validate_model(model: dict, relation_types=()) -> list[str]:
                 break
         if r.get("weight") != len(ev):
             errs.append(f"{where}: weight {r.get('weight')} != number of evidence items {len(ev)}")
-        if r.get("type") == "contains" and not (str(r.get("from")).startswith("phase:") and str(r.get("to")).startswith(("stage:", "piece:"))):
-            errs.append(f"{where}: contains must run phase -> stage/piece")
+        if r.get("type") == "contains" and not (
+                (str(r.get("from")).startswith("phase:") and str(r.get("to")).startswith(("stage:", "piece:")))
+                or (str(r.get("from")).startswith("problem:") and str(r.get("to")).startswith("view:"))):
+            errs.append(f"{where}: contains must run phase -> stage/piece or problem -> view")
     idx = model.get("index") or {}
     for path, eid in (idx.get("by_path") or {}).items():
         if eid not in ids or ids[eid].get("path") != path:
@@ -2271,6 +2299,17 @@ def check_model(root: Path, label: str, now: float) -> tuple[list[str], str]:
 
 
 # ───────────────────────────── write / check ─────────────────────────────
+
+def problems_section(root: Path) -> list[dict]:
+    """state.json `problems`: records + validated views (problems.py). Never stops the page from updating."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import problems as problems_mod
+        return problems_mod.state_problems(root)
+    except Exception as e:  # noqa: BLE001 — a broken problem folder must not break the itinerary
+        return [{"id": "problems", "error": f"{type(e).__name__}: {e}", "views": []}]
+
 
 def write_atomic(path: Path, data: dict):
     path.parent.mkdir(parents=True, exist_ok=True)

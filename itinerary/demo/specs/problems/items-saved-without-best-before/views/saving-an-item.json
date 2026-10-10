@@ -1,0 +1,154 @@
+{
+  "problem": "Pantry items appear without a best-before date; understand the already-constructed item persistence path used by the add-and-list test.",
+  "hypotheses": [
+    "The store commits an INSERT after serializing the best-before date."
+  ],
+  "views": [
+    {
+      "view_id": "saving-an-item",
+      "question": "What happens when an already-constructed pantry item is added?",
+      "notation": "uml.sequence",
+      "why_this_notation": "The test calls add_item; the function serializes a date, inserts a row and commits in that order. Receiver types are inferred from annotations; this is a static path, not a recorded runtime trace.",
+      "elements": [
+        {
+          "id": "test",
+          "kind": "lifeline",
+          "label": "test : test_items",
+          "model_ref": "file:tests/test_items.py",
+          "evidence": [
+            "py-function-e73834d527cc"
+          ]
+        },
+        {
+          "id": "store",
+          "kind": "lifeline",
+          "label": "store : pantry.store",
+          "model_ref": "file:src/pantry/store.py",
+          "evidence": [
+            "py-function-9c95bc7308d3"
+          ]
+        },
+        {
+          "id": "date",
+          "kind": "lifeline",
+          "label": "best_before : date",
+          "evidence": [
+            "py-class-bd8df82d1274"
+          ],
+          "inferred": true,
+          "reason": "PantryItem.best_before is annotated as date; Python annotations do not enforce the runtime type.",
+          "confidence": "high"
+        },
+        {
+          "id": "db",
+          "kind": "lifeline",
+          "label": "db : Connection",
+          "evidence": [
+            "py-function-9c95bc7308d3"
+          ],
+          "inferred": true,
+          "reason": "add_item annotates db as sqlite3.Connection; dynamic receiver dispatch is not resolved by the extractor.",
+          "confidence": "high"
+        }
+      ],
+      "edges": [
+        {
+          "id": "add",
+          "kind": "message",
+          "sort": "synch",
+          "order": 1,
+          "from": "test",
+          "to": "store",
+          "label": "add_item(db, item)",
+          "evidence": [
+            "py-call-94c08b2b32db"
+          ]
+        },
+        {
+          "id": "iso",
+          "kind": "message",
+          "sort": "synch",
+          "order": 2,
+          "from": "store",
+          "to": "date",
+          "label": "isoformat()",
+          "evidence": [
+            "py-call-b598d2bba1be"
+          ],
+          "inferred": true,
+          "reason": "Argument expressions are evaluated before db.execute; the receiver is the annotated best_before date.",
+          "confidence": "high"
+        },
+        {
+          "id": "insert",
+          "kind": "message",
+          "sort": "synch",
+          "order": 3,
+          "from": "store",
+          "to": "db",
+          "label": "execute(INSERT, values)",
+          "evidence": [
+            "py-call-0c83ab478c14"
+          ],
+          "inferred": true,
+          "reason": "The dynamic db receiver is interpreted using the sqlite3.Connection annotation; the INSERT text is explicitly present in the call.",
+          "confidence": "high"
+        },
+        {
+          "id": "commit",
+          "kind": "message",
+          "sort": "synch",
+          "order": 4,
+          "from": "store",
+          "to": "db",
+          "label": "commit()",
+          "evidence": [
+            "py-call-51cd38beccaa"
+          ],
+          "inferred": true,
+          "reason": "The dynamic db receiver is interpreted using its annotation; the commit call follows the execute statement.",
+          "confidence": "high"
+        }
+      ],
+      "highlight": [
+        {
+          "ref": "commit",
+          "reason": "The persistence function explicitly commits after the INSERT.",
+          "evidence": [
+            "py-call-51cd38beccaa"
+          ]
+        }
+      ],
+      "excluded": [
+        {
+          "what": "Connection setup, object construction, list_items and assertions",
+          "why": "The question starts with an existing Connection and constructed item and stops at add_item returning."
+        }
+      ],
+      "uncertainties": [
+        {
+          "what": "Runtime object types, sqlite execution results and timings",
+          "why": "No runtime trace is available. Static calls and annotations do not prove successful execution."
+        },
+        {
+          "what": "Return messages",
+          "why": "No explicit returns appear in add_item or the called external methods in these source files; returns are not invented. Activation spans are schematic."
+        }
+      ],
+      "title": "Saving an item"
+    }
+  ],
+  "brief_basket": [
+    "file:tests/test_items.py",
+    "file:src/pantry/store.py"
+  ],
+  "likely_missing": [
+    {
+      "what": "Read-back behavior",
+      "why": "The same test reads with list_items after add_item; inspect it if persistence visibility is the question.",
+      "evidence": [
+        "py-call-9a5415f6d32a"
+      ]
+    }
+  ]
+}

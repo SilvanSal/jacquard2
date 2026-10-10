@@ -1,0 +1,556 @@
+/* problems-ui.js — problems and their problem-scoped views (DESIGN.md §4 layer C, prompts/view-composer.md).
+ *
+ *   header: one calm control, "Problems ▾" (or "Problem: <title> ▾" while one is active) — open problems, New
+ *   problem…, Show resolved. Choosing one makes it the ACTIVE problem (sessionStorage + &problem=<id>).
+ *   view row: only while a problem is active, directly under the header — Map · <view · notation> · …
+ *   sheet: a chosen view replaces the canvas (a white sheet over the map, which keeps its zoom and pan underneath;
+ *   in the list view it takes the list's place). Items show their evidence; items with a `model_ref` open the
+ *   corresponding cell or lens.
+ *
+ * Problem records are saved through POST /__problems (problems.py); views are written by Claude after an
+ * "Investigate" request (verb `investigate` through the reviewed /__action bridge) and arrive with state.json
+ * (`problems`, validated by build-state.py). Invalid specs are listed with their errors and never drawn.
+ * Drawing is views/render.js (ItineraryViews.render) as-is. No framework. */
+(() => {
+  'use strict';
+
+  const KEY = 'itinerary.problem.v1';
+  const MAX_TITLE = 160, MAX_TEXT = 4000;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const CHEV = '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
+  let api = null;
+  let active = null;          // active problem id
+  let viewId = null;          // the view shown on the sheet (null = Map)
+  let showResolved = false;
+  let menuOpen = false;
+  let pending = {};           // problem id -> true: an investigate request was queued from this page
+  let sheetKey = null;        // what the sheet was last drawn from
+  let zoom = {};              // view id -> zoom factor (null = fit)
+  let picked = null;          // the inspected diagram item
+  let returnFocus = null;
+  const el = {};
+
+  // ───────── data ─────────
+  const list = () => { const st = api && api.state(); return st && Array.isArray(st.problems) ? st.problems.filter((p) => p && p.id && !p.error) : []; };
+  const byId = (id) => list().find((p) => p.id === id) || null;
+  const current = () => (active ? byId(active) : null);
+  const views = (p) => (p && Array.isArray(p.views) ? p.views : []);
+  const modelIds = () => {
+    const st = api && api.state();
+    return new Set(st && st.model && Array.isArray(st.model.elements) ? st.model.elements.map((e) => e.id) : []);
+  };
+  const viewLabel = (v) => `${v.title || v.question || v.view_id || 'View'}${v.notation_name ? ' · ' + v.notation_name : ''}`;
+
+  // ───────── remembering: sessionStorage per state file + the ?problem= deep link ─────────
+  function save() {
+    try { sessionStorage.setItem(KEY, JSON.stringify({ state: api.stateParam(), problem: active, view: viewId })); } catch (e) { /* fine */ }
+    const p = new URLSearchParams(location.search);
+    if (active) p.set('problem', active); else p.delete('problem');
+    if (active && viewId) p.set('pview', viewId.slice(viewId.indexOf('/') + 1)); else p.delete('pview');
+    const q = p.toString().replace(/%2F/gi, '/');
+    history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
+  }
+  function load() {
+    const q = new URLSearchParams(location.search);
+    const okId = (s) => typeof s === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(s);
+    if (okId(q.get('problem'))) {
+      active = q.get('problem');
+      const pv = q.get('pview');
+      viewId = pv && /^[\w.-]{1,80}$/.test(pv) ? `view:${active}/${pv}` : null;
+      return;
+    }
+    let o = null;
+    try { o = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { o = null; }
+    if (o && o.state === api.stateParam() && okId(o.problem)) {
+      active = o.problem;
+      viewId = typeof o.view === 'string' && o.view.startsWith(`view:${active}/`) ? o.view : null;
+    }
+  }
+
+  // ───────── the server ─────────
+  async function postTo(route, body) {
+    const cfg = api.config();
+    if (!cfg) return { status: 0, j: { ok: false, error: 'This needs the page server: start the page with python itinerary/serve.py.' } };
+    try {
+      const r = await fetch(route, {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-Itinerary-Token': cfg.token },
+        body: JSON.stringify(Object.assign({ state: api.stateParam() }, body)),
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+      if (r.status === 403 && /token/.test(j.error || '')) {
+        await api.reloadConfig();
+        j.error = 'The page server was restarted — the page has reconnected. Please try again.';
+      }
+      return { status: r.status, j };
+    } catch (e) { return { status: 0, j: { ok: false, error: 'Could not reach the page server (is serve.py still running?)' } }; }
+  }
+
+  // ───────── the header control ─────────
+  function renderControl() {
+    const p = current();
+    const open = list().filter((x) => x.status !== 'resolved');
+    const resolved = list().filter((x) => x.status === 'resolved');
+    const show = !!(p || list().length || (api && api.config()));
+    el.ctl.hidden = !show;
+    el.btn.innerHTML = p
+      ? `<span class="pb-k">Problem:</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
+      : `<span class="pb-t">Problems</span>${open.length ? `<span class="pb-n" aria-hidden="true">${open.length}</span>` : ''}${CHEV}`;
+    el.btn.setAttribute('aria-label', p ? `Problem: ${p.title}. Choose a problem` : `Problems${open.length ? ` (${open.length} open)` : ''}`);
+    el.btn.title = p ? `Problem: ${p.title}` : 'Problems and their views';
+    el.btn.setAttribute('aria-expanded', String(menuOpen));
+    const item = (x) => {
+      const vs = views(x), ok = vs.filter((v) => v.valid).length;
+      const meta = vs.length ? `${ok} view${ok === 1 ? '' : 's'}${vs.length > ok ? ` · ${vs.length - ok} invalid` : ''}` : (x.investigation || pending[x.id] ? 'views being prepared' : 'no views yet');
+      return `<button type="button" class="pb-item${x.id === active ? ' is-on' : ''}" role="menuitemradio" aria-checked="${x.id === active}" data-pb-pick="${esc(x.id)}"><span class="pb-item-t">${esc(x.title)}</span><span class="pb-item-m">${esc(meta)}</span></button>`;
+    };
+    let h = '';
+    h += open.length ? `<div class="pb-sec" role="group" aria-label="Open problems">${open.map(item).join('')}</div>`
+      : '<p class="pb-empty">No open problems. Describe one, and Claude can compose the views that explain it.</p>';
+    if (p) {
+      h += `<div class="pb-sec pb-acts">`;
+      h += `<button type="button" class="pb-act" role="menuitem" data-pb-details>About this problem…</button>`;
+      h += `<button type="button" class="pb-act" role="menuitem" data-pb-investigate>${views(p).length ? 'Investigate again…' : 'Investigate with Claude…'}</button>`;
+      h += p.status === 'resolved'
+        ? `<button type="button" class="pb-act" role="menuitem" data-pb-status="reopen">Reopen this problem</button>`
+        : `<button type="button" class="pb-act" role="menuitem" data-pb-status="resolve">Mark as resolved</button>`;
+      h += `<button type="button" class="pb-act" role="menuitem" data-pb-close>Stop showing this problem</button></div>`;
+    }
+    h += `<div class="pb-sec pb-acts"><button type="button" class="pb-act" role="menuitem" data-pb-new>New problem…</button>`;
+    if (resolved.length) h += `<button type="button" class="pb-act" role="menuitemcheckbox" aria-checked="${showResolved}" data-pb-resolved>${showResolved ? 'Hide' : 'Show'} resolved (${resolved.length})</button>`;
+    h += '</div>';
+    if (showResolved && resolved.length) h += `<div class="pb-sec pb-res" role="group" aria-label="Resolved problems">${resolved.map(item).join('')}</div>`;
+    const focusKey = el.menu.contains(document.activeElement) ? keyOf(document.activeElement) : null;
+    el.menu.innerHTML = h;
+    el.menu.hidden = !menuOpen;
+    if (focusKey) { const b = [...el.menu.querySelectorAll('button')].find((x) => keyOf(x) === focusKey); if (b) b.focus({ preventScroll: true }); }
+  }
+  const keyOf = (b) => (b && b.attributes ? [...b.attributes].filter((a) => a.name.startsWith('data-pb')).map((a) => a.name + '=' + a.value).join('&') : null);
+  function setMenu(openIt, focusFirst) {
+    menuOpen = openIt;
+    renderControl();
+    if (openIt && focusFirst) { const b = el.menu.querySelector('.is-on') || el.menu.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  }
+  function onMenuClick(e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.pbPick) { setMenu(false); activate(b.dataset.pbPick); el.btn.focus({ preventScroll: true }); return; }
+    if (b.hasAttribute('data-pb-new')) { setMenu(false); openNew({ from: el.btn }); return; }
+    if (b.hasAttribute('data-pb-resolved')) { showResolved = !showResolved; renderControl(); return; }
+    if (b.hasAttribute('data-pb-close')) { setMenu(false); activate(null); el.btn.focus({ preventScroll: true }); return; }
+    if (b.hasAttribute('data-pb-details')) { setMenu(false); openDetails(el.btn); return; }
+    if (b.hasAttribute('data-pb-investigate')) { setMenu(false); openInvestigate(current(), el.btn); return; }
+    if (b.dataset.pbStatus) { setMenu(false); setStatus(b.dataset.pbStatus); }
+  }
+  function onMenuKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenu(false); el.btn.focus({ preventScroll: true }); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const bs = [...el.menu.querySelectorAll('button')];
+    const i = bs.indexOf(document.activeElement);
+    e.preventDefault();
+    const j = e.key === 'ArrowDown' ? Math.min(bs.length - 1, i + 1) : Math.max(0, i - 1);
+    if (bs[j]) bs[j].focus();
+  }
+
+  // ───────── the active problem ─────────
+  function activate(id, opts = {}) {
+    const was = active;
+    active = id || null;
+    if (active !== was || !active) viewId = null;
+    if (opts.view) viewId = opts.view;
+    picked = null;
+    save();
+    renderControl();
+    renderRow();
+    renderSheet();
+  }
+  function showView(id) {
+    viewId = id;
+    picked = null;
+    save();
+    renderRow();
+    renderSheet({ focus: true });
+  }
+  async function setStatus(op) {
+    const p = current();
+    if (!p) return;
+    const { status, j } = await postTo('/__problems', { operation: op, id: p.id, revision: p.revision });
+    if (status === 200 && j.ok) {
+      api.toast(op === 'resolve' ? `Marked “${p.title}” as resolved` : `Reopened “${p.title}”`);
+      patchLocal(j.problem);
+    } else api.toast(`Could not update the problem: ${j.error || 'HTTP ' + status}`);
+  }
+  // until the next poll brings the rebuilt state, show what the server confirmed
+  function patchLocal(rec) {
+    const st = api.state();
+    if (!st || !rec) return;
+    if (!Array.isArray(st.problems)) st.problems = [];
+    const i = st.problems.findIndex((x) => x.id === rec.id);
+    const base = i >= 0 ? st.problems[i] : { views: [], facts: {} };
+    const next = Object.assign({}, base, rec);
+    if (i >= 0) st.problems[i] = next; else st.problems.push(next);
+    renderControl();
+    renderRow();
+  }
+
+  // ───────── the view row ─────────
+  function renderRow() {
+    const p = current();
+    const app = document.getElementById('app');
+    if (!p) {
+      el.row.hidden = true;
+      el.row.innerHTML = '';
+      el.sheet.hidden = true;
+      if (app) app.removeAttribute('data-pview');
+      return;
+    }
+    const vs = views(p);
+    if (viewId && !vs.some((v) => v.id === viewId)) viewId = null;
+    const seg = (id, label, extra = '') => `<button type="button" class="pv-seg${extra}" data-pv="${esc(id)}" aria-pressed="${(viewId || '') === id}">${label}</button>`;
+    let h = `<span class="pv-pin" aria-hidden="true">Views</span><div class="pv-segs" role="group" aria-label="Show">`;
+    h += seg('', 'Map');
+    for (const v of vs) {
+      const label = `<span class="pv-seg-t">${esc(v.title || v.question || v.view_id)}</span>${v.notation_name ? `<span class="pv-seg-n"> · ${esc(v.notation_name)}</span>` : ''}${v.valid ? '' : '<span class="pv-seg-bad"> · invalid</span>'}`;
+      h += seg(v.id, label, v.valid ? '' : ' is-invalid');
+    }
+    h += '</div>';
+    if (!vs.length) {
+      h += (p.investigation || pending[p.id])
+        ? '<span class="pv-wait"><span class="pv-dot" aria-hidden="true"></span>Views being prepared…</span>'
+        : `<span class="pv-none">No views yet —</span><button type="button" class="pv-link" data-pv-investigate>Investigate ›</button>`;
+    }
+    const fk = document.activeElement && el.row.contains(document.activeElement) ? document.activeElement.getAttribute('data-pv') : null;
+    el.row.innerHTML = h;
+    el.row.hidden = false;
+    if (fk !== null) { const b = el.row.querySelector(`[data-pv="${CSS.escape(fk)}"]`); if (b) b.focus({ preventScroll: true }); }
+    const on = el.row.querySelector('.pv-seg[aria-pressed="true"]');
+    if (on && el.row.scrollWidth > el.row.clientWidth) {
+      const r = on.getBoundingClientRect(), box = el.row.getBoundingClientRect();
+      if (r.right > box.right || r.left < box.left) el.row.scrollLeft += r.left - box.left - 40;
+    }
+    if (app) { if (viewId) app.setAttribute('data-pview', ''); else app.removeAttribute('data-pview'); }
+  }
+  function onRowClick(e) {
+    const b = e.target.closest('[data-pv]');
+    if (b) { const id = b.getAttribute('data-pv') || null; if (id !== viewId) showView(id); return; }
+    if (e.target.closest('[data-pv-investigate]')) openInvestigate(current(), e.target.closest('[data-pv-investigate]'));
+  }
+
+  // ───────── the sheet: one rendered view ─────────
+  function renderSheet(opts = {}) {
+    const p = current();
+    const v = p && viewId ? views(p).find((x) => x.id === viewId) : null;
+    const app = document.getElementById('app');
+    if (!v) {
+      el.sheet.hidden = true;
+      if (app) app.removeAttribute('data-pview');
+      sheetKey = null;
+      return;
+    }
+    if (app) app.setAttribute('data-pview', '');
+    const key = JSON.stringify([v.id, v.spec || v.errors, p.facts && Object.keys(p.facts).length]);
+    el.sheet.hidden = false;
+    if (key === sheetKey && !opts.force) return;
+    sheetKey = key;
+    picked = null;
+    const head = `<header class="pv-head"><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question)}</h2>
+        <p class="pv-why">${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${v.spec && v.spec.why_this_notation ? esc(v.spec.why_this_notation) : ''}</p></div>
+        ${v.valid ? `<div class="pv-zoom" role="group" aria-label="Zoom"><button type="button" class="pv-z" data-pz="-" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="pv-z pv-zfit" data-pz="fit" title="Fit the view to the sheet">Fit</button><button type="button" class="pv-z" data-pz="+" aria-label="Zoom in" title="Zoom in">+</button></div>` : ''}</header>`;
+    if (!v.valid) {
+      el.sheet.innerHTML = `${head}<div class="pv-body pv-invalid"><p class="pv-err-h">This view spec is not valid, so it is not drawn.</p>
+        <p class="pv-err-sub">${esc(v.file)} · checked with <code>views/viewspec.py</code>${v.error_count > (v.errors || []).length ? ` · first ${(v.errors || []).length} of ${v.error_count} problems` : ''}</p>
+        <ul class="pv-errs">${(v.errors || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+        <p class="pv-err-sub">Ask Claude to fix it (Investigate again…), or open the file: <button type="button" class="pv-link" data-pv-read="${esc(v.file)}">Read ${esc(v.file.split('/').pop())} ›</button></p></div>`;
+      if (opts.focus) focusTitle();
+      return;
+    }
+    el.sheet.innerHTML = `${head}<div class="pv-body"><div class="pv-scroll" tabindex="0" aria-label="Diagram"><div class="pv-draw"></div></div>
+      <div class="pv-ev" hidden><div class="pv-ev-h"><strong class="pv-ev-n"></strong><span class="pv-ev-acts"></span><button type="button" class="pv-ev-x" data-pv-evclose aria-label="Close evidence">×</button></div><pre class="pv-ev-b"></pre></div></div>
+      <footer class="pv-foot"><span class="pv-key">Ink: cited facts · <span class="pv-blue">blue, “inferred”</span>: interpretation · <span class="pv-amber">amber</span>: highlighted · click an item for its evidence</span>
+      <details class="pv-scope"><summary>Scope and open questions</summary><div class="pv-scope-b"></div></details></footer>`;
+    const draw = el.sheet.querySelector('.pv-draw');
+    let result = null;
+    try {
+      if (!window.ItineraryViews) throw Error('The view renderer (views/render.js) is not loaded.');
+      const facts = Object.values(p.facts || {});
+      result = window.ItineraryViews.render(v.spec, {
+        facts,
+        onInspect: (item, text) => { if (!picked) showEvidence(item, text, false); },
+        onSelect: (item) => { pick(item); },
+      });
+      draw.append(result.svg);
+      draw.dataset.w = result.width; draw.dataset.h = result.height;
+      if (typeof result.verify === 'function') { const m = result.verify(); if (m && m.length) result.diagnostics = (result.diagnostics || []).concat(m); }
+      if (result.inferredNote) { const n = document.createElement('p'); n.className = 'pv-note'; n.textContent = result.inferredNote; el.sheet.querySelector('.pv-foot').prepend(n); }
+      // remember which renderer item a click came from (the renderer reports items, we mark the picked one)
+      result.svg.addEventListener('click', (ev) => { const g = ev.target.closest('[data-view-item]'); markPicked(g); });
+      result.svg.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') markPicked(ev.target.closest('[data-view-item]')); });
+      applyZoom(v.id, zoom[v.id] === undefined ? 'auto' : zoom[v.id]);
+    } catch (err) {
+      draw.innerHTML = `<div class="pv-cant"><p><strong>This view is valid but cannot be drawn here yet.</strong></p><p>${esc(err && err.message ? err.message : String(err))}</p>
+        <p class="pv-err-sub">The renderer draws sequence, state machine, BPMN and C4 container/component views. The elements are listed below.</p>
+        <ul class="pv-list">${(v.spec.elements || []).map((x) => `<li><button type="button" class="pv-link" data-pv-item="${esc(x.id)}">${esc(x.label || x.id)}</button> <span class="pv-err-sub">${esc(x.kind)}</span></li>`).join('')}</ul></div>`;
+      el.sheet.querySelector('.pv-zoom') && (el.sheet.querySelector('.pv-zoom').hidden = true);
+    }
+    renderScope(p, v, result);
+    if (opts.focus) focusTitle();
+  }
+  function focusTitle() { const h = el.sheet.querySelector('.pv-q'); if (h) h.focus({ preventScroll: true }); }
+  function markPicked(g) {
+    el.sheet.querySelectorAll('.view-item.is-picked').forEach((x) => x.classList.remove('is-picked'));
+    if (g) g.classList.add('is-picked');
+  }
+  function renderScope(p, v, result) {
+    const box = el.sheet.querySelector('.pv-scope-b');
+    if (!box) return;
+    const spec = v.spec || {};
+    const comp = (p.composer || []).find((c) => c.file === v.file) || null;
+    const groups = [
+      ['Interpretations', [...(spec.elements || []), ...(spec.edges || [])].filter((i) => i.inferred).map((i) => ({ what: i.label || i.id, why: `${i.reason} (${i.confidence})` }))],
+      ['Highlighted', (spec.highlight || []).map((h) => ({ what: h.ref, why: h.reason }))],
+      ['Left out', spec.excluded || []],
+      ['Open questions', spec.uncertainties || []],
+      ['Worth checking next', (comp && comp.likely_missing) || []],
+    ];
+    let h = '';
+    if (comp && Array.isArray(comp.hypotheses) && comp.hypotheses.length) h += `<strong>Hypotheses</strong><ul>${comp.hypotheses.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    for (const [title, rows] of groups) {
+      if (!rows.length) continue;
+      h += `<strong>${esc(title)}</strong><ul>${rows.map((r) => `<li>${esc(r.what)}${r.why ? ' — ' + esc(r.why) : ''}</li>`).join('')}</ul>`;
+    }
+    h += `<p class="pv-err-sub">Spec: ${esc(v.file)}${p.facts_file ? ` · facts: ${esc(p.facts_file)}` : ''}${result && result.diagnostics && result.diagnostics.length ? ` · layout check: ${esc(result.diagnostics.join('; '))}` : ''}</p>`;
+    box.innerHTML = h;
+  }
+
+  // evidence of one diagram item: path:line + snippet (the renderer formats it); a model_ref opens its cell / lens
+  function pick(item) { picked = item; showEvidence(item, null, true); }
+  function evidenceOf(item) {
+    const p = current();
+    const facts = (p && p.facts) || {};
+    const out = [];
+    for (const e of item.evidence || []) {
+      const id = typeof e === 'string' ? e : e && (e.fact_id || e.fact);
+      const f = id ? facts[id] : e;
+      if (f && f.path) out.push({ path: f.path, line: f.line, snippet: f.snippet || '' });
+      else if (id) out.push({ unresolved: id });
+    }
+    return out;
+  }
+  function showEvidence(item, text, sticky) {
+    const box = el.sheet.querySelector('.pv-ev');
+    if (!box || !item) return;
+    const ev = evidenceOf(item);
+    const body = text || ev.map((x) => (x.unresolved ? `Unresolved fact reference: ${x.unresolved}` : `${x.path}:${x.line}${x.snippet ? '\n' + x.snippet : ''}`)).join('\n\n')
+      + (item.inferred ? `\n\nInterpretation (${item.confidence}): ${item.reason}` : '');
+    box.hidden = false;
+    box.querySelector('.pv-ev-n').textContent = item.label || item.id;
+    box.querySelector('.pv-ev-b').textContent = body || 'No evidence recorded.';
+    const acts = [];
+    const ref = typeof item.model_ref === 'string' ? item.model_ref : null;
+    if (ref && modelIds().has(ref)) acts.push(`<button type="button" class="pv-link" data-pv-open="${esc(ref)}" title="${esc(ref)}">${api.graphMode() ? 'Open on the map' : 'Open'} ›</button>`);
+    const first = ev.find((x) => x.path);
+    if (first) acts.push(`<button type="button" class="pv-link" data-pv-read="${esc(first.path)}">Read ${esc(first.path.split('/').pop())} ›</button>`);
+    box.querySelector('.pv-ev-acts').innerHTML = acts.join('');
+    box.classList.toggle('is-sticky', !!sticky);
+  }
+  function onSheetClick(e) {
+    const z = e.target.closest('[data-pz]');
+    if (z) { const v = viewId; const cur = currentZoom(); const s = z.dataset.pz; applyZoom(v, s === 'fit' ? null : Math.max(0.3, Math.min(3, cur * (s === '+' ? 1.25 : 0.8)))); return; }
+    const open = e.target.closest('[data-pv-open]');
+    if (open) {
+      const ref = open.dataset.pvOpen;
+      if (api.graphMode()) showView(null);           // the cell / lens lives on the map
+      if (!api.openElement(ref)) api.toast('That element is not in the current model.');
+      return;
+    }
+    const read = e.target.closest('[data-pv-read]');
+    if (read) { api.readFile(read.dataset.pvRead); return; }
+    if (e.target.closest('[data-pv-evclose]')) { picked = null; markPicked(null); const b = el.sheet.querySelector('.pv-ev'); if (b) b.hidden = true; return; }
+    const it = e.target.closest('[data-pv-item]');
+    if (it) { const p = current(); const v = p && views(p).find((x) => x.id === viewId); const item = v && v.spec && v.spec.elements.find((x) => x.id === it.dataset.pvItem); if (item) pick(item); }
+  }
+  function currentZoom() {
+    const draw = el.sheet.querySelector('.pv-draw svg');
+    const w = Number(el.sheet.querySelector('.pv-draw').dataset.w) || 1;
+    return draw ? (parseFloat(draw.style.width) || w) / w : 1;
+  }
+  function applyZoom(id, z) {
+    const draw = el.sheet.querySelector('.pv-draw');
+    const svg = draw && draw.querySelector('svg');
+    if (!svg) return;
+    const w = Number(draw.dataset.w) || svg.viewBox.baseVal.width, h = Number(draw.dataset.h) || svg.viewBox.baseVal.height;
+    let k = z;
+    if (z === null || z === 'auto') {
+      const box = el.sheet.querySelector('.pv-scroll');
+      const fit = Math.min((box.clientWidth - 24) / w, (box.clientHeight - 24) / h);
+      k = z === 'auto' ? Math.min(1, Math.max(0.7, fit)) : Math.max(0.3, Math.min(3, fit));
+      if (!isFinite(k) || k <= 0) k = 1;
+    }
+    zoom[id] = z === 'auto' ? undefined : z;
+    svg.style.width = Math.round(w * k) + 'px';
+    svg.style.height = Math.round(h * k) + 'px';
+    const fitBtn = el.sheet.querySelector('.pv-zfit');
+    if (fitBtn) fitBtn.textContent = z === null ? 'Fit' : Math.round(k * 100) + '%';
+  }
+
+  // ───────── dialogs: new problem, about, investigate ─────────
+  function dialog(cls, label) {
+    const d = document.createElement('dialog');
+    d.className = 'ab-history pb-dialog ' + cls;
+    d.setAttribute('aria-label', label);
+    document.body.append(d);
+    d.addEventListener('close', () => { if (returnFocus && returnFocus.isConnected) returnFocus.focus({ preventScroll: true }); returnFocus = null; });
+    return d;
+  }
+  function openNew({ from, elements } = {}) {
+    returnFocus = from || document.activeElement;
+    const basket = (elements || api.basket() || []).filter((id) => modelIds().has(id));
+    const d = el.newDlg;
+    d.innerHTML = `<header class="ab-history-head"><h2>New problem</h2><span><button type="button" class="ab-c-x" data-pb-x aria-label="Close">×</button></span></header>
+      <p class="ab-history-note">Describe what goes wrong in your own words — a bug report, a symptom, a failing test or a log line. Claude then composes up to three views that explain it, each from cited code facts.</p>
+      <form class="pb-form" method="dialog">
+        <label for="pb-title">Title</label><input id="pb-title" class="pb-in" maxlength="${MAX_TITLE}" required placeholder="e.g. Invoices are sometimes one cent off">
+        <label for="pb-desc">What happens <span class="pb-opt">(optional)</span></label><textarea id="pb-desc" class="ab-ta" rows="4" maxlength="${MAX_TEXT}" placeholder="When…, I expected…, instead…"></textarea>
+        ${basket.length ? `<label class="ab-keep"><input type="checkbox" id="pb-basket" checked> Include the ${basket.length === 1 ? 'item' : basket.length + ' items'} in the basket as a starting point</label>` : ''}
+        <p class="pb-msg" role="status"></p>
+        <div class="pb-btns"><button type="submit" class="ab-btn" value="save">Save</button><button type="submit" class="ab-btn ab-primary" value="investigate">Save and investigate…</button></div>
+      </form>`;
+    const form = d.querySelector('form');
+    d.querySelector('[data-pb-x]').addEventListener('click', () => d.close());
+    form.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const how = ev.submitter && ev.submitter.value;
+      const title = d.querySelector('#pb-title').value.trim();
+      if (!title) { d.querySelector('#pb-title').focus(); return; }
+      const cb = d.querySelector('#pb-basket');
+      form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      d.querySelector('.pb-msg').textContent = 'Saving…';
+      const { status, j } = await postTo('/__problems', { operation: 'create', title, description: d.querySelector('#pb-desc').value, elements: cb && cb.checked ? basket : [] });
+      form.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+      if (status !== 200 || !j.ok) { d.querySelector('.pb-msg').textContent = `Could not save: ${j.error || 'HTTP ' + status}`; return; }
+      returnFocus = el.btn;
+      d.close();
+      patchLocal(Object.assign({ views: [], facts: {} }, j.problem));
+      activate(j.problem.id);
+      api.toast(`Saved the problem “${j.problem.title}”`);
+      if (how === 'investigate') openInvestigate(current() || j.problem, el.btn);
+    });
+    if (!d.open) d.showModal();
+    d.querySelector('#pb-title').focus();
+  }
+  function openDetails(from) {
+    const p = current();
+    if (!p) return;
+    returnFocus = from;
+    const d = el.aboutDlg;
+    const ids = modelIds();
+    const label = (id) => { const st = api.state(); const e = st && st.model && st.model.elements.find((x) => x.id === id); return e ? e.label : id; };
+    d.innerHTML = `<header class="ab-history-head"><h2>${esc(p.title)}</h2><span><button type="button" class="ab-c-x" data-pb-x aria-label="Close">×</button></span></header>
+      <p class="ab-history-note">${p.status === 'resolved' ? 'Resolved' : 'Open'} · created ${esc(new Date(p.created).toLocaleDateString())} · ${esc(p.file || '')}</p>
+      ${p.description ? `<p class="pb-desc">${esc(p.description)}</p>` : '<p class="pb-desc pb-opt">No description.</p>'}
+      ${(p.elements || []).length ? `<h3 class="pb-h3">Starting points</h3><ul class="pb-els">${p.elements.map((id) => `<li>${ids.has(id) ? `<button type="button" class="pv-link" data-pb-el="${esc(id)}">${esc(label(id))} ›</button>` : `<span class="pb-opt">${esc(id)} (no longer in the model)</span>`}</li>`).join('')}</ul>` : ''}
+      ${views(p).length ? `<h3 class="pb-h3">Views</h3><ul class="pb-els">${views(p).map((v) => `<li>${esc(viewLabel(v))}${v.valid ? '' : ' — <span class="pv-seg-bad">invalid</span>'}<br><span class="pb-opt">${esc(v.question)}</span></li>`).join('')}</ul>` : ''}
+      ${(p.errors || []).length ? `<p class="pb-msg">${p.errors.map(esc).join('<br>')}</p>` : ''}`;
+    d.querySelector('[data-pb-x]').addEventListener('click', () => d.close());
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pb-el]');
+      if (!b) return;
+      returnFocus = null;
+      d.close();
+      if (api.graphMode()) showView(null);
+      api.openElement(b.dataset.pbEl);
+    });
+    if (!d.open) d.showModal();
+    d.querySelector('[data-pb-x]').focus();
+  }
+  async function openInvestigate(p, from) {
+    if (!p) return;
+    returnFocus = from || document.activeElement;
+    const d = el.invDlg;
+    d.innerHTML = `<header class="ab-history-head"><h2>Investigate with Claude</h2><span><button type="button" class="ab-c-x" data-pb-x aria-label="Close">×</button></span></header>
+      <p class="ab-history-note">Claude follows the view-composer procedure for “${esc(p.title)}”: it extracts code facts, writes up to three evidenced view specs into the problem's folder and validates them. It does not change code. The views appear in the row under the header when the files exist.</p>
+      <p class="pb-msg" role="status">Preparing what Claude will see…</p>
+      <details class="ab-see pb-see" hidden><summary>What Claude will see</summary><pre class="pb-pre"></pre></details>
+      <div class="pb-btns"><button type="button" class="ab-btn" data-pb-x>Cancel</button><button type="button" class="ab-btn ab-primary" data-pb-send disabled>Send to Claude</button></div>`;
+    d.querySelectorAll('[data-pb-x]').forEach((b) => b.addEventListener('click', () => d.close()));
+    if (!d.open) d.showModal();
+    const msg = d.querySelector('.pb-msg'), send = d.querySelector('[data-pb-send]');
+    const body = { verb: 'investigate', problem: p.id };
+    const pv = await postTo('/__action', Object.assign({ preview: true }, body));
+    if (!d.open) return;
+    if (pv.status !== 200 || !pv.j.ok) { msg.textContent = `Could not prepare it: ${pv.j.error || 'HTTP ' + pv.status}`; return; }
+    msg.textContent = `${pv.j.summary || 'Investigate'} · ${pv.j.chars.toLocaleString()} characters${pv.j.delivery_mode === 'artifact' ? ' · handed over as a complete local attachment' : ''}. It reaches Claude with your next chat message.`;
+    d.querySelector('.pb-see').hidden = false;
+    d.querySelector('.pb-pre').textContent = pv.j.context_md;
+    send.disabled = false;
+    send.focus();
+    send.addEventListener('click', async () => {
+      send.disabled = true;
+      msg.textContent = 'Sending…';
+      const r = await postTo('/__action', Object.assign({ preview_hash: pv.j.delivery_hash, source_fingerprint: pv.j.source_fingerprint }, body));
+      if (r.status === 200 && r.j.ok) {
+        pending[p.id] = true;
+        d.close();
+        api.toast(`${r.j.summary} — it reaches Claude with your next chat message`);
+        renderControl();
+        renderRow();
+      } else { msg.textContent = `Not sent: ${r.j.error || 'HTTP ' + r.status}`; send.disabled = r.status !== 409; if (r.status === 409 && r.j.context_md) { d.querySelector('.pb-pre').textContent = r.j.context_md; pv.j = r.j; send.disabled = false; } }
+    }, { once: false });
+  }
+
+  // ───────── build ─────────
+  function build() {
+    const ctl = document.createElement('div');
+    ctl.className = 'pb-ctl';
+    ctl.hidden = true;
+    ctl.innerHTML = `<button type="button" class="pb-btn" aria-haspopup="true" aria-expanded="false" aria-controls="pb-menu"></button><div class="pb-menu" id="pb-menu" role="menu" aria-label="Problems" hidden></div>`;
+    el.ctl = ctl;
+    el.btn = ctl.querySelector('.pb-btn');
+    el.menu = ctl.querySelector('.pb-menu');
+    el.btn.addEventListener('click', () => setMenu(!menuOpen, true));
+    el.btn.addEventListener('keydown', (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setMenu(true, true); } });
+    el.menu.addEventListener('click', onMenuClick);
+    el.menu.addEventListener('keydown', onMenuKey);
+    document.addEventListener('pointerdown', (e) => { if (menuOpen && !ctl.contains(e.target)) setMenu(false); }, true);
+    el.row = document.getElementById('problem-row');
+    el.sheet = document.getElementById('pv-sheet');
+    el.row.addEventListener('click', onRowClick);
+    el.sheet.addEventListener('click', onSheetClick);
+    el.newDlg = dialog('pb-new', 'New problem');
+    el.aboutDlg = dialog('pb-about', 'About this problem');
+    el.invDlg = dialog('pb-inv', 'Investigate with Claude');
+    window.addEventListener('resize', () => { if (viewId && zoom[viewId] === null) applyZoom(viewId, null); });
+  }
+
+  window.ItineraryProblems = {
+    /* api: { state(), stateParam(), config(), reloadConfig(), toast(text), graphMode(), openElement(id) → bool,
+              readFile(path), basket() → [ids] } */
+    init(a) {
+      if (api || !document.getElementById('problem-row')) return;
+      api = a;
+      build();
+      load();
+      renderRow();
+    },
+    // the header is redrawn from scratch; the control is one persistent node moved into its slot
+    mount(slot) {
+      if (!api || !slot) return;
+      const had = el.ctl.contains(document.activeElement) ? document.activeElement : null;
+      slot.replaceWith(el.ctl);
+      renderControl();
+      if (had && had.isConnected) had.focus({ preventScroll: true });
+    },
+    update() {
+      if (!api) return;
+      const st = api.state();
+      if (st && active && Array.isArray(st.problems) && !byId(active)) { active = null; viewId = null; save(); }
+      for (const p of list()) if (views(p).length) delete pending[p.id];
+      renderControl();
+      renderRow();
+      renderSheet();
+    },
+    // "Investigate…" in the basket tray: a new problem that starts from the basket
+    newFromBasket(from) { if (api) openNew({ from, elements: api.basket() }); },
+    get active() { return active; },
+  };
+})();

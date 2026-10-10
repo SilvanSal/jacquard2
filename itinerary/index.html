@@ -14,6 +14,10 @@
   <script defer src="lens.js"></script>
   <script defer src="graph.js"></script>
   <script defer src="actions-ui.js"></script>
+  <!-- problem-scoped views: the standards renderer (views/) and the problem switcher / view row -->
+  <script defer src="views/bpmn.js"></script>
+  <script defer src="views/render.js"></script>
+  <script defer src="problems-ui.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -26,9 +30,13 @@
           <span id="live" class="live">Connecting…</span>
         </div>
       </header>
+      <nav id="problem-row" class="pv-row" aria-label="Problem views" hidden></nav>
       <div id="banner" class="banner" role="note" hidden></div>
       <nav id="steps" class="steps-nav" aria-label="Phases" tabindex="-1"></nav>
-      <section id="graph" class="graph" aria-label="Map of the pipeline" hidden></section>
+      <div class="canvas">
+        <section id="graph" class="graph" aria-label="Map of the pipeline" hidden></section>
+        <section id="pv-sheet" class="pv-sheet" aria-label="Problem view" hidden></section>
+      </div>
       <footer id="master-foot" class="master-foot"></footer>
     </div>
     <main id="detail" class="detail" aria-label="Details" tabindex="-1"></main>

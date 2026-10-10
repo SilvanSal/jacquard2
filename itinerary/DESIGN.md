@@ -181,8 +181,12 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 3. Layer A: **Comment** implemented as pinned notes with explicit feedback submission through the normal bridge.
 4. Layer B: **Change intent** with impact preview — first version implemented (assumption answers, requirement/criterion
    lines, JSON Schema properties; impact paths, reviewed send, reconciliation). Next: one real end-to-end run.
-5. Layer C: software views of the product (C4, UML 2.5.1, BPMN 2.0, ER), one view type at a time — groundwork in
-   progress on branch `views-layer` (fact extractor, view-spec validator, renderer).
+5. Layer C: software views of the product (C4, UML 2.5.1, BPMN 2.0, ER), one view type at a time. Groundwork (fact
+   extractor, view-spec validator, renderer) is merged. **Problem-scoped views are wired into the page (2026-10-10):**
+   problem records (`problems.py`, `specs/problems/<id>/`), one header control "Problems ▾", a view row under the header
+   only while a problem is active, the white view sheet with evidence and `model_ref` → cell/lens, and the reviewed
+   verb `investigate` that has Claude compose and validate the specs (README "Problems and their views"). Next: one
+   real investigation end to end; renderers for activity/class/ER/deployment/lineage; regenerate views after a fix.
 6. Layer D is demand-driven: a concrete underlying domain-claim problem can pull Caramel forward. There is no
    unconditional Caramel implementation milestone.
 

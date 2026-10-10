@@ -452,16 +452,20 @@ def _rel_lines(model: Model, eid: str, basket: set[str]) -> list[str]:
 
 
 def compose(state: dict, project_root: Path, verb: str, element_ids: list[str], text: str = "",
-            proposal: str = "") -> dict:
-    """-> {context_md, likely_missing, elements, excerpt_chars}. Deterministic."""
+            proposal: str = "", preamble: str = "") -> dict:
+    """-> {context_md, likely_missing, elements, excerpt_chars}. Deterministic.
+
+    `preamble` (verb "investigate"): the fixed task instructions, placed before the person's text."""
     model = Model(state)
     ids: list[str] = []
     for i in element_ids:
         if i not in ids:
             ids.append(i)
     basket = set(ids)
-    title = {"ask": "Ask", "brief": "Brief"}.get(verb, verb)
+    title = {"ask": "Ask", "brief": "Brief", "investigate": "Investigate"}.get(verb, verb)
     md = [f"## From the itinerary map — {title}", ""]
+    if preamble.strip():
+        md += [preamble.strip(), ""]
     if text.strip():
         md += ["**The person’s request:**", "", text.strip(), ""]
     if proposal.strip():
@@ -512,7 +516,7 @@ def compose(state: dict, project_root: Path, verb: str, element_ids: list[str], 
 
 
 def summary_line(verb: str, n_elements: int, missing: int) -> str:
-    name = {"brief": "Brief", "ask": "Ask", "change": "Change"}.get(verb, str(verb).capitalize())
+    name = {"brief": "Brief", "ask": "Ask", "change": "Change", "investigate": "Investigate"}.get(verb, str(verb).capitalize())
     s = f"{name} queued · {n_elements} element{'s' if n_elements != 1 else ''}"
     if verb == "brief":
         s += f" · {missing} likely missing"

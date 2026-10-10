@@ -54,6 +54,22 @@ The surrounding chrome has a separate source-based [clutter review](CLUTTER-REVI
 not a mandate to move every control. Preserve visible project identity, current/waiting status and accessible
 navigation; consider layout, legend and appearance changes only with a focused design decision.
 
+## Completed 2026-10-10: problem-scoped views in the page (layer C)
+
+`problems.py` (records in `specs/problems/<id>/`, read-only view loading validated with `views/viewspec.py`,
+investigate instructions), `POST /__problems` and verb `investigate` in `serve.py`, `problems` in `state.json` and
+`problem` / `view` model elements with `contains` relations (`build-state.py`; problem folders are excluded from the
+pipeline's files and folders), and `problems-ui.js`: the header control **Problems ▾**, the view row under the header
+while a problem is active, the white view sheet (zoom/Fit, evidence, `model_ref` → cell/lens, Read file, scope), the
+New problem / About / Investigate dialogs, and **Investigate…** in the basket tray. The renderer `views/` is used as-is.
+Demo: `demo/specs/problems/items-saved-without-best-before/` with the two example views (both validate) — see README
+"Problems and their views" for the URL. Tests: `test_problems.py` (records, guards, confinement, atomic and
+concurrent writes, valid/invalid/single-view specs, build-state listing and model, investigate through the bridge).
+
+Next: run one real **Investigate** through Claude end to end and see whether the instructions produce valid views on
+the first try; draw the validated-but-undrawn notations (activity, class, ER, deployment, lineage); offer "regenerate
+after the fix" for a resolved problem.
+
 ## Next build, in order
 
 1. **Prove Change in real use, then widen it.** Run one actual change through Claude end to end (hook delivery,
@@ -61,8 +77,8 @@ navigation; consider layout, legend and appearance changes only with a focused d
    a time: a "Change…" entry in the lens/cell (smallest hook into lens.js, owned by the map chrome), showing
    Claude's **proposed** effects beside recorded impact, a superseding-ADR request flow (Stage 02.5 amend), and
    further intent formats through explicit edit contracts. Keep the default surface unchanged.
-2. **Problem-scoped C4/UML product views**, as in DESIGN.md and prompts/view-composer.md, once Change has proved
-   itself in real use. Full scope retained; one view answers one question. Interpretations stay separate from file facts.
+2. **Problem-scoped C4/UML product views**: wired into the page (above). Next is a real investigation and more
+   renderers. Full scope retained; one view answers one question. Interpretations stay separate from file facts.
 3. Continue **human legibility evaluation (R4)** with actual reading, navigation and context-review tasks. The
    browser checks below establish functionality and fit, not first-time comprehension or exhaustive accessibility.
 

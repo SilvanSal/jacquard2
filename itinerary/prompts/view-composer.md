@@ -126,7 +126,13 @@ found that way must be cited with path + line like any other evidence.
 }
 ```
 Element `kind`s and edge `kind`s must come from §5 for the chosen `notation`. `model_ref` links an element to the
-itinerary model where one exists (so selection, lens and Brief work across views).
+itinerary model where one exists (so selection, lens and Brief work across views). Optional per view: `title`, a 2–5
+word label for the itinerary's view switcher (the question is used otherwise).
+
+**Where the output goes (itinerary "Investigate"):** write it to `specs/problems/<problem-id>/views/` (one file with
+this whole object, or one file per view object), save the fact catalog as `specs/problems/<problem-id>/facts.json`,
+and validate with `python -B itinerary/views/viewspec.py "<views>/*.json" --facts <facts.json>` until every file is
+`valid`. The page lists invalid specs with their errors and never draws them.
 
 ## 7. Self-check before output (fix, don't explain)
 - Every element and edge has evidence or is in `uncertainties`; inferred items are marked with reason + confidence.

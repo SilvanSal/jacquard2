@@ -306,6 +306,7 @@
       b.classList.toggle('is-active', open && verb === b.dataset.abVerb);
     });
     el.tray.querySelectorAll('button').forEach((b) => { b.disabled = sending; });
+    el.tray.querySelector('[data-ab-investigate]').hidden = !window.ItineraryProblems;
     const chBtn = el.tray.querySelector('[data-ab-change]');
     chBtn.hidden = !(n === 1 && changeable(ids[0]));
     chBtn.setAttribute('aria-expanded', String(ch.open));
@@ -341,6 +342,14 @@
     }
     if (e.target.closest('[data-ab-change]')) {
       if (ch.open) closeChange(); else openChange(e.target.closest('[data-ab-change]'));
+      return;
+    }
+    // "Investigate…": a new problem that starts from the basket (problems-ui.js)
+    const inv = e.target.closest('[data-ab-investigate]');
+    if (inv) {
+      if (open) closeComposer({ focus: false });
+      if (ch.open) closeChange({ focus: false });
+      if (window.ItineraryProblems) window.ItineraryProblems.newFromBasket(inv);
       return;
     }
     const v = e.target.closest('[data-ab-verb]');
@@ -1310,7 +1319,7 @@
     tray.innerHTML = `<div class="ab-tray-in">
         <button type="button" class="ab-tray-count" data-ab-count aria-controls="ab-chips" aria-expanded="false"><span class="ab-tray-n">0 selected</span></button>
         <ul class="ab-chips" id="ab-chips" aria-label="In the basket" hidden></ul>
-        <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-change hidden aria-controls="ab-change" aria-expanded="false" title="Change this intent field and preview what it affects">Change…</button><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
+        <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-change hidden aria-controls="ab-change" aria-expanded="false" title="Change this intent field and preview what it affects">Change…</button><button type="button" class="ab-btn" data-ab-investigate hidden title="Save these as a problem; Claude composes the views that explain it">Investigate…</button><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
         <button type="button" class="ab-clear" data-ab-clear aria-label="Empty the basket" title="Empty the basket">×</button>
       </div>`;
 

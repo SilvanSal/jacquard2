@@ -266,6 +266,8 @@
     if (document.fonts && document.fonts.load) document.fonts.load('500 12px "Geist"').then(() => { graphKey = null; renderGraph(); }, () => {});
     // Ask & Brief (actions-ui.js): the context basket, its tray and the composer
     if (window.ItineraryActions) window.ItineraryActions.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, copy });
+    // Problems & their views (problems-ui.js): one header control; a view row only while a problem is active
+    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []) });
     await Promise.all([poll(), loadConfig()]);
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens');
     if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
@@ -282,6 +284,7 @@
     renderAll({ restore: true });
     window.scrollTo(0, 0);
     booted = true;
+    if (window.ItineraryProblems) window.ItineraryProblems.update();
     setInterval(poll, POLL_MS);
     setInterval(tick, 10000);
   }
@@ -357,7 +360,7 @@
     fetchedAt = Date.now();
     const key = JSON.stringify(Object.assign({}, next, { generated_at: 0, now: 0 }));
     STATE = next;
-    if (key !== stateKey) { stateKey = key; if (booted) renderAll(); if (window.ItineraryActions) window.ItineraryActions.update(); }
+    if (key !== stateKey) { stateKey = key; if (booted) renderAll(); if (window.ItineraryActions) window.ItineraryActions.update(); if (window.ItineraryProblems && booted) window.ItineraryProblems.update(); }
     setLive();
     tick();
   }
@@ -541,6 +544,27 @@
       return;
     }
     push({ lens: { path } });
+  }
+  // a model element (problem views' `model_ref`) → its cell (phase / step / piece) or its lens (file, decision, criterion)
+  function openElement(id) {
+    if (!booted || !M) return false;
+    const els = STATE && STATE.model && Array.isArray(STATE.model.elements) ? STATE.model.elements : [];
+    const e = els.find((x) => x.id === id);
+    if (!e) return false;
+    const key = String(id).slice(String(id).indexOf(':') + 1);
+    if (e.kind === 'phase' || e.kind === 'stage') {
+      const sel = { type: e.kind, id: key };
+      if (graphMode() && GRAPH) openOnMap(sel); else openFromList(sel, null);
+      return true;
+    }
+    if (e.kind === 'piece') { openFromList({ type: 'piece', id: key }, null); return true; }
+    const path = e.kind === 'file' ? e.path : (e.defined_at && e.defined_at.path) || e.path;
+    if (!path) return false;
+    if (graphMode() && GRAPH) {
+      if (stack.length) { stack = []; history.replaceState({ d: 0, pushed: false }, ''); afterNav(false); }
+      GRAPH.openLens(path, { kind: 'map' });
+    } else push({ lens: { path } });
+    return true;
   }
   let LENS_PANE = null;
   function renderLensPane(t, opts) {
@@ -939,7 +963,7 @@
     const showFeature = feature && human(feature).toLowerCase() !== name.toLowerCase();
     let html = `<div class="hero-top">
         <div class="hero-name"><h1 id="project-name">${esc(name)}</h1>${showFeature ? `<p class="hero-feature">${esc(human(feature))}</p>` : ''}</div>
-        <div class="hero-side">${viewToggle()}${$('live').outerHTML}</div>
+        <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     if (STATE) html += progressBar('');
     const s = statusLine();
@@ -960,6 +984,7 @@
       html += `<details class="hero-notes"${was && was.open ? ' open' : ''}><summary>${notes.length === 1 ? 'Note' : `Notes (${notes.length})`}</summary>${notes.join('')}</details>`;
     } else html += notes.join('');
     $('hero').innerHTML = html;
+    if (window.ItineraryProblems) window.ItineraryProblems.mount($('hero').querySelector('.pb-slot'));
     drawSpans();
   }
 

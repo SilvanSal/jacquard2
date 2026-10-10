@@ -522,6 +522,52 @@ and notes out of the real project. From `itinerary/`, run `python -B -m unittest
 annotation and real hook checks; run `python build-state.py --check` for model checks. The real hook test needs
 the parent pipeline hooks and Bash and reports a skip when either is absent.
 
+## Problems and their views
+
+Start from a problem, not from "the whole software". The header has one calm control, **Problems ▾** (it
+reads **Problem: <title> ▾** while one is active). Its menu lists the open problems with their number of views,
+**New problem…** and **Show resolved**. Choosing a problem makes it the *active* problem: it is remembered for the
+browser tab and in the link (`&problem=<id>`, plus `&pview=<view_id>` for an open view).
+
+While a problem is active, a slim row sits directly under the header: **Map · <view title · notation> · …**.
+A view replaces the canvas with a white sheet (the map keeps its zoom and pan underneath; in the List view the sheet
+takes the list's place). **− Fit +** zooms; large views scroll. Click (or focus and press Enter) a diagram item to see its
+evidence (path:line and the source snippet; interpretations with reason and confidence). **Open on the map ›**
+opens the item's `model_ref` as its cell or lens, and **Read <file> ›** opens the cited file in the reader. Inferred items
+are blue and tagged; highlighted items are amber, as the renderer (`views/render.js`) draws them. Interpretations,
+left-out items, open questions and "worth checking next" are under **Scope and open questions**. A problem without
+views shows **No views yet — Investigate ›**, or **Views being prepared…** after an investigate request.
+
+**New problem…** (menu) or **Investigate…** (basket tray, starting from the basket) asks for a title, what happens,
+and whether to include the basket's items as starting points. **Save and investigate…** opens the frozen preview of
+the new verb `investigate` — the same reviewed bridge as Ask/Brief (preview hash, source fingerprint, inbox,
+receipts). Claude is told to follow `prompts/view-composer.md` exactly, extract facts with `facts/python_facts.py`
+into the problem's `facts.json`, write up to three view specs into the problem's `views/` folder, validate each with
+`views/viewspec.py` until valid, never change code, and report the views in the chat. The page picks the files up
+by itself on its next poll. **About this problem…**, **Mark as resolved** / **Reopen**, **Investigate again…** and
+**Stop showing this problem** are in the same menu.
+
+Records (UI-owned, like notes; never pipeline files or map folders):
+
+```
+specs/problems/<id>/problem.json   {id, title, description, elements, status: open|resolved, created, updated, investigation?}
+specs/problems/<id>/views/*.json   the composer's full output ({problem, hypotheses, views: [...], …}) or one view per file
+specs/problems/<id>/facts.json     the fact catalog the views' fact-id evidence refers to (optional)
+```
+
+`build-state.py` lists every problem and its views in `state.json` (`problems`), validated with `viewspec.py`:
+an invalid spec is listed with its errors (struck through in the row, errors on its sheet) and never drawn. It also
+adds `problem:<id>` and `view:<id>/<view_id>` elements with `contains` relations to the model, so problems and views
+can be selected and briefed like anything else. Only the facts a view cites are copied into `state.json`. The
+optional view field `title` (2–5 words) labels the view in the row; otherwise the question is used. Valid views in
+notations the renderer does not draw yet (activity, class, ER, deployment, lineage) show their elements as a list.
+`POST /__problems {operation: list | create | update | resolve | reopen}` has the same guards as `/__action`
+(token, Host/Origin, JSON, size cap); ids are confined to `specs/problems/`, writes are atomic and revision-checked.
+
+The demo has one problem with the two example views: open
+<http://localhost:8765/itinerary/?state=demo/state.json&view=graph&problem=items-saved-without-best-before>.
+Its `facts.json` is a copy of `facts/demo-facts.json`; refresh both when the demo sources change.
+
 ## Where the data comes from (nothing is narrated)
 
 | Source | Gives |
@@ -556,7 +602,7 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 ## Files
 
 `index.html` · `app.js` · `graph.js` · `lens.js` (the Document lens) · `actions-ui.js` (selection and composer) ·
-`actions.py` (context and inbox) · `style.css` · `theme.js` (the page) ·
+`actions.py` (context and inbox) · `problems.py` / `problems-ui.js` (problems and their views; drawing is `views/`) · `style.css` · `theme.js` (the page) ·
 `connections.json` (connection types) · `fonts/` (Geist + Geist Mono, OFL) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two

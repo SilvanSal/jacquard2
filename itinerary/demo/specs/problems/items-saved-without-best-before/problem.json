@@ -1,0 +1,13 @@
+{
+  "id": "items-saved-without-best-before",
+  "title": "Items saved without a best-before date",
+  "description": "A tester reports pantry items that show up in the list without a best-before date. How is an item checked when it is created, and what happens, step by step, when it is saved?",
+  "elements": [
+    "file:src/pantry/models.py",
+    "file:src/pantry/store.py",
+    "file:tests/test_items.py"
+  ],
+  "status": "open",
+  "created": "2026-10-08T09:30:00Z",
+  "updated": "2026-10-08T09:30:00Z"
+}

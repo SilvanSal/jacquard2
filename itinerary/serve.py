@@ -23,6 +23,10 @@ project's own files. Compared with plain `python -m http.server` it:
     body, complete context and hashes are returned. Reviewed sends revalidate full source fingerprints.
   * provides guarded message history/detail/retry through POST /__actions and persistent annotations through
     POST /__comments. Pinning a note never queues an action or alters the deterministic model.
+  * problems (problems.py): POST /__problems {operation: list | create | update | resolve | reopen} saves UI-owned
+    records under <project>/specs/problems/<id>/problem.json (same guards, atomic, revision-checked). POST /__action
+    {verb: "investigate", problem: <id>, preview?…} queues, through the same reviewed bridge, the task of composing and
+    validating that problem's views (prompts/view-composer.md); the selection comes from the problem record.
   * Change intent (CHANGE.md, intent.py): POST /__change {operation: "targets", elements: [one id]} lists the
     selected element's editable intent field(s) or explains why it has none (fallback: Brief); POST /__action
     {verb: "change", elements: [id], target_id, replacement, reason?, preview?} returns a complete patch preview
@@ -66,6 +70,7 @@ sys.dont_write_bytecode = True     # no __pycache__/ inside itinerary/
 
 import comments
 import intent
+import problems
 
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
@@ -279,15 +284,30 @@ class Handler(SimpleHTTPRequestHandler):
             return None
         return target
 
+    def _drain(self, cap: int = 256 * 1024):
+        """Read (and drop) an unread request body, so a rejected client sees the answer instead of a reset (Windows)."""
+        try:
+            left = min(int(self.headers.get("Content-Length") or 0), cap)
+        except ValueError:
+            return
+        while left > 0:
+            chunk = self.rfile.read(min(left, 65536))
+            if not chunk:
+                break
+            left -= len(chunk)
+
     def _guarded_json(self, limit: int):
         """Host/Origin, token, JSON content type, size cap, parse. Sends the error itself; returns the parsed body or None."""
         if not self._local_host():
+            self._drain()
             self._json(403, {"ok": False, "error": "local pages only"})
             return None
         if not hmac.compare_digest(self.headers.get("X-Itinerary-Token") or "", TOKEN):
+            self._drain()
             self._json(403, {"ok": False, "error": "bad or missing token (reload the page)"})
             return None
         if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+            self._drain()
             self._json(415, {"ok": False, "error": "JSON only"})
             return None
         try:
@@ -325,6 +345,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if route == "__change":
             self._change()
+            return
+        if route == "__problems":
+            self._problems()
             return
         if route != "__open":
             self.send_error(405)
@@ -386,9 +409,30 @@ class Handler(SimpleHTTPRequestHandler):
         if verb == "change":
             self._change_action(req)
             return
-        if verb not in ("ask", "brief"):
-            self._json(400, {"ok": False, "error": "unknown verb (ask | brief | change)"})
+        if verb not in ("ask", "brief", "investigate"):
+            self._json(400, {"ok": False, "error": "unknown verb (ask | brief | change | investigate)"})
             return
+        problem, preamble = None, ""
+        if verb == "investigate":
+            # The problem record supplies the selection and the fixed task; the page sends only its id.
+            key = self._state_key(req.get("state"))
+            if key is None:
+                self._json(400, {"ok": False, "error": "unknown state file"})
+                return
+            try:
+                problem = problems.read_problem(TARGETS[key], req.get("problem"))
+            except problems.ProblemError as e:
+                self._json(404 if "not found" in str(e) else 400, {"ok": False, "error": str(e)})
+                return
+            except OSError as e:
+                self._json(500, {"ok": False, "error": f"could not read the problem ({e.__class__.__name__})"})
+                return
+            if req.get("proposal") or req.get("elements") not in (None, []):
+                self._json(400, {"ok": False, "error": "an investigation takes its selection from the problem record"})
+                return
+            req = dict(req, elements=["problem:" + problem["id"]] + list(problem["elements"]),
+                       text=problem["description"] or problem["title"])
+            preamble = problems.investigate_preamble(problem, TARGETS[key], ROOT)
         els = req.get("elements")
         if (not isinstance(els, list) or not els or len(els) > actions.MAX_ELEMENTS
                 or not all(isinstance(i, str) and 0 < len(i) <= 300 for i in els)):
@@ -426,6 +470,12 @@ class Handler(SimpleHTTPRequestHandler):
         if not all(i in actions.Model(state).by_id for i in els):          # stale? rebuild once, then judge
             state = self._load_model_state(key, force=True) or state
         model = actions.Model(state)
+        if problem is not None:
+            # Elements that left the model since the problem was saved are named in the text, not sent as ids.
+            gone = [i for i in els[1:] if i not in model.by_id]
+            if gone:
+                els = [i for i in els if i not in gone]
+                text = text.rstrip() + "\n\n(Selected earlier but no longer in the model: " + ", ".join(gone) + ")"
         unknown = [i for i in els if i not in model.by_id]
         if unknown:
             self._json(400, {"ok": False, "error": "unknown element ids", "unknown": [u[:80] for u in unknown[:5]]})
@@ -434,7 +484,7 @@ class Handler(SimpleHTTPRequestHandler):
         inbox = INBOX_OVERRIDE or actions.inbox_path(project)
         # Detect changes during composition as well as changes since the person's preview.
         fingerprint = source_fingerprint(state, project, els)
-        composed = actions.compose(state, project, verb, els, text, proposal)
+        composed = actions.compose(state, project, verb, els, text, proposal, preamble)
         if fingerprint != source_fingerprint(state, project, els):
             self._json(409, {"ok": False, "error": "Project files changed while preparing the message. Review the preview and try again."})
             return
@@ -461,6 +511,12 @@ class Handler(SimpleHTTPRequestHandler):
         except (OSError, TimeoutError) as e:
             self._json(500, {"ok": False, "error": f"could not write the inbox ({e.__class__.__name__})"})
             return
+        if problem is not None:
+            try:            # the page then says "Views being prepared..."; the queued request stands either way
+                problems.mark_investigation(project, problem["id"], entry["id"])
+                _last.pop(key, None)
+            except (problems.ProblemError, OSError, TimeoutError) as e:
+                sys.stderr.write(f"itinerary: could not mark the investigation: {e!r}\n")
         self._json(200, {"ok": True, "id": entry["id"], "summary": summary,
                          "delivery_status": "queued", "delivery_hash": entry["delivery_hash"],
                          "likely_missing": len(composed["likely_missing"])})
@@ -706,6 +762,57 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(500, {"ok": False, "error": f"could not access notes ({e.__class__.__name__})"})
             return
         self._json(200, {"ok": True, "comment": note})
+
+    def _problems(self):
+        """Problem records (problems.py): create / update / resolve / reopen. Views are written by Claude, never here."""
+        req = self._guarded_json(MAX_ACTION_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict) or req.get("operation") not in ("list", "create", "update", "resolve", "reopen"):
+            self._json(400, {"ok": False, "error": "unknown problem operation"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        project = TARGETS[key]
+        operation = req["operation"]
+        try:
+            if operation == "list":
+                self._json(200, {"ok": True, "problems": problems.list_problems(project)})
+                return
+            elements = req.get("elements")
+            if elements is not None and operation in ("create", "update"):
+                elements = problems._validate_elements(elements)
+                if elements:
+                    state = self._load_model_state(key, force=True)
+                    if state is None:
+                        self._json(503, {"ok": False, "error": "the model is not available yet"})
+                        return
+                    model = actions.Model(state)
+                    unknown = [eid for eid in elements if eid not in model.by_id]
+                    if unknown:
+                        self._json(400, {"ok": False, "error": "unknown element ids", "unknown": unknown[:5]})
+                        return
+            if operation == "create":
+                item = problems.create_problem(project, req.get("title"), req.get("description") or "", elements)
+            elif operation == "update":
+                item = problems.update_problem(project, req.get("id"), req.get("revision"), title=req.get("title"),
+                                               description=req.get("description"), elements=elements)
+            else:
+                change = problems.resolve_problem if operation == "resolve" else problems.reopen_problem
+                item = change(project, req.get("id"), req.get("revision"))
+        except problems.ProblemConflict as e:
+            self._json(409, {"ok": False, "error": str(e)})
+            return
+        except problems.ProblemError as e:
+            self._json(404 if "not found" in str(e) else 400, {"ok": False, "error": str(e)})
+            return
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not save the problem ({e.__class__.__name__})"})
+            return
+        _last.pop(key, None)        # the next poll rebuilds state.json with the new record
+        self._json(200, {"ok": True, "problem": item})
 
     def do_HEAD(self):
         if self._hidden(self._rel()):
