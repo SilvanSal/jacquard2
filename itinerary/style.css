@@ -37,7 +37,7 @@ body:has(.app[data-mode="graph"]:not([data-pview]):not([data-view="gdetail"])) .
 @font-face { font-family: "Geist"; src: url("fonts/Geist-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-var.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter"; src: url("fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
-@font-face { font-family: "IM Fell English"; src: url("fonts/IMFellEnglish-Italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Pinyon Script"; src: url("fonts/PinyonScript.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 /* Itinerary — progress page. Tokens first; everything else uses them.
    Every colour is a light-dark() pair, so a theme is written once and follows the system's light / dark.
    <html data-theme> picks the material (theme.js); data-mode="light|dark" forces one mode (?mode=). */
@@ -770,12 +770,12 @@ body:has(.app[data-mode="graph"]) { overflow: hidden; }
 .app[data-view="gdetail"] .detail-inner { margin-inline: 0; }
 @media (max-width: 759px) { .app[data-view="gdetail"] .detail { width: 100%; border-left: 0; } }
 
-/* graph mode is one white sheet: the header (and the step panel) take the theme's light variant on white,
-   whatever the stored theme or the system's dark mode; the list view keeps its own look */
-html:has(.app[data-mode="graph"]), html[data-graph-boot]:has(.app:not([data-mode])) { color-scheme: light; }
-body:has(.app[data-mode="graph"]), html[data-graph-boot]:has(.app:not([data-mode])) body { background: #ffffff; }
-body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([data-mode])) body::before { display: none; }
-.app[data-mode="graph"] .hero { background: #ffffff; }
+/* both views are one white sheet: the header, list and step panel take the map's light tokens on white,
+   whatever the stored theme or the system's dark mode */
+html:has(.app) { color-scheme: light; }
+body:has(.app) { background: #ffffff; }
+body:has(.app)::before { display: none; }
+.app .hero { background: #ffffff; }
 
 /* the map: pure white, black circles, straight grey lines, one accent; colour tokens follow the theme's state
    colours. It is a white sheet in dark mode too (color-scheme: light resolves every light-dark() token inside it). */
@@ -1122,7 +1122,7 @@ body:has(.app[data-mode="graph"])::before, html[data-graph-boot]:has(.app:not([d
    system's dark mode: the header, the step panel ("All details"), the reader, decisions, cards and the toast take
    one neutral token set — white surfaces, the graph's ink and greys, done in ink (like the black circles), one
    accent blue (the living halo), one warm amber (the waiting halo) — and no theme ground, texture or voice. */
-html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
+html:has(.app) .toast, .app {
   --bg: #ffffff; --surface: #ffffff; --surface-2: #f4f5f7; --hover: rgba(20, 30, 50, .055);
   --text: #14161a; --text-2: #3d424b; --muted: #5f6570; --faint: #878d97;
   --border: #e6e8eb; --border-strong: #d3d6db;
@@ -1135,10 +1135,10 @@ html:has(.app[data-mode="graph"]) .toast, .app[data-mode="graph"] {
   --font-title: var(--font); --font-meta: var(--font); --stitch: transparent; --plate: transparent; --plate-2: transparent;
   --twill: transparent; --thread: transparent; --slot: #dcdfe4; --tex-page: none;
   --rib-ink: #14161a; --rib-off: #7c828c; --rib-line: #d6d9de; --rib-later: #8a8f97; --rib-next: #5f646c; }
-.app[data-mode="graph"] .detail { background: #ffffff; }
+.app .detail { background: #ffffff; }
 .app[data-view="gdetail"] .detail { border-left: 1px solid #e6e8eb; box-shadow: -24px 0 60px -36px rgba(16, 24, 40, .3); }
-.app[data-mode="graph"] .detail-bar { background: #ffffff; border-bottom-color: #eef0f2; }
-.app[data-mode="graph"] .detail-title, .app[data-mode="graph"] .hero h1 { font-weight: 700; letter-spacing: -.005em; text-shadow: none; }
+.app .detail-bar { background: #ffffff; border-bottom-color: #eef0f2; }
+.app .detail-title, .app .hero h1 { font-weight: 700; letter-spacing: -.005em; text-shadow: none; }
 .app[data-mode="graph"] :is(.prow-meta, .status, .eyebrow, .dnav-pos, .file-meta, .run-dur, .mini-st, .focus-kicker, .decision-kind) { letter-spacing: normal; }
 .app[data-mode="graph"] .focus { border: 1px solid var(--border); border-radius: 10px; box-shadow: none; background: var(--surface); }
 .app[data-mode="graph"] .focus::before { display: none; }
@@ -1683,14 +1683,14 @@ html[data-basket] body:not(:has(.app[data-mode="graph"])) { padding-bottom: var(
 .act.ab-toggle .ab-gl { width: 15px; height: 15px; color: currentColor; stroke-width: 1.6; }
 
 /* in graph mode the tray, the composer and the "+" are part of the white sheet (same tokens as the header) */
-html:has(.app[data-mode="graph"]) :is(.ab-tray, .ab-composer, .ab-plus, .ab-history, .ab-notes) {
+html:has(.app) :is(.ab-tray, .ab-composer, .ab-plus, .ab-history, .ab-notes) {
   color-scheme: light;
   --bg: #ffffff; --surface: #ffffff; --surface-2: #f4f5f7; --hover: rgba(20, 30, 50, .055);
   --text: #14161a; --text-2: #3d424b; --muted: #5f6570; --faint: #878d97; --border: #e6e8eb; --border-strong: #d3d6db;
   --accent: #2c55c9; --accent-strong: #1f43a8; --accent-soft: #e9eefb; --on-solid: #ffffff; --focus: #2c55c9;
   --wait: #9a5300; --wait-soft: #fff5e5; --warn: #b13f17; --warn-soft: #fcebe4;
 }
-html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
+html:has(.app) .ab-composer .ab-md { background: #fafbfc; }
 /* graph mode: the card keeps to the right edge and the open cell / lens lays out in the rest (graph.js, `itinerary:composer`);
    under 760 px it is a sheet over the map (the cell stays behind it; × / Esc return) */
 @media (min-width: 760px) { html:has(.app[data-mode="graph"]) .ab-composer { width: min(430px, 46vw); } }
@@ -1899,14 +1899,14 @@ html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
 }
 
 /* ── Grex: a dictionary entry, two voices ──
-   Clinical voice: Inter, lowercase only, for everything the page says. Contrast voice: IM Fell English italic
-   (Bishop Fell's 17th-century Oxford types) with its swashes, case as written, for the glosses — "Phase 5 of 6",
+   Clinical voice: Inter, lowercase only, for everything the page says. Contrast voice: Pinyon Script, the English
+   roundhand of 18th-century engraved copybooks, case as written, for the glosses — "Phase 5 of 6",
    "Demo · frozen at …", who is working. Text that is someone else's keeps its letters: file contents, code, paths,
    IDs, what you type, and the diagrams (views/ keep their own face, like figures in a book). */
 html:root, html:root[data-theme] {
   --font: "Inter", "Geist", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-title: var(--font); --font-meta: var(--font);
-  --font-gloss: "IM Fell English", "Iowan Old Style", Garamond, Georgia, serif;
+  --font-gloss: "Pinyon Script", "Snell Roundhand", "Apple Chancery", cursive;
 }
 body { text-transform: lowercase; font-feature-settings: "cv11", "tnum"; font-variant-numeric: tabular-nums; }
 button, summary, label, option { text-transform: inherit; }   /* browsers reset case on controls */
@@ -1914,20 +1914,24 @@ button, summary, label, option { text-transform: inherit; }   /* browsers reset 
     .tech-id, .lz-path, .lz-tip q, .gc-file-n, .ab-md-pre, .ab-note-id, .ab-ch-ev, .ab-ch-diffpre, .pv-ev-b, .pv-errs, .pb-pre) { text-transform: none; }
 /* capitals and letter-spaced labels give way to plain small letters */
 :is(.eyebrow, .decision-kind, .decision-chosen .label, .gc-phase, .gc-sec h3, .gc-list .gc-k, .run-sub, .mv-h, .g-key .lg-mo-k,
-    .lz-head, .ab-see-h, .pv-pin, .pb-group-label, .plabel) {
+    .lz-head, .ab-see-h, .pv-pin, .pb-group-label) {
   font-family: var(--font); text-transform: lowercase; letter-spacing: .01em; font-weight: 550; }
 .hero h1, .detail-title, .gc-title { font-weight: 600; letter-spacing: -.02em; }
+/* the map's phase names are the one place in capitals: they name the regions, not the steps */
+.plabel { text-transform: uppercase; letter-spacing: .14em; font-weight: 600; }
 /* the headword: grex /ɡrɛks/ n. */
-.hero h1.wordmark { display: flex; align-items: baseline; gap: .38em; font-family: var(--font); font-size: 30px; line-height: 1.1;
+.hero h1.wordmark { display: flex; align-items: baseline; gap: .3em; font-family: var(--font); font-size: 30px; line-height: 1.1;
   font-weight: 650; letter-spacing: -.035em; text-shadow: none; }
-.wordmark .ipa { font-size: .62em; font-weight: 350; letter-spacing: 0; color: var(--muted); }
-.wordmark .pos { font-family: var(--font-gloss); font-style: italic; font-size: .66em; font-weight: 400; letter-spacing: 0; color: var(--muted); text-transform: none; }
+.wordmark .ipa, .wordmark .pos { font: inherit; font-weight: 250; letter-spacing: -.01em; color: var(--faint); }   /* same face and size, thin, light grey */
 .hero-feature { margin-top: 5px; font-size: 13px; letter-spacing: 0; }
-/* the gloss voice */
-:is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos, .wordmark .pos) {
-  font-family: var(--font-gloss); font-style: italic; font-weight: 400; text-transform: none; letter-spacing: 0;
-  font-feature-settings: "swsh", "dlig"; }
-:is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) { font-size: 1.2em; line-height: 1.3; }
+/* the gloss voice (html:root body: above every theme's own metadata rules) */
+html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) {
+  font-family: var(--font-gloss); font-style: normal; font-weight: 400; text-transform: none; letter-spacing: .01em;
+  font-feature-settings: normal; }
+/* the roundhand runs small: one fixed size wherever it appears (its hosts carry different base sizes) */
+html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) { font-size: 19px; line-height: 1.25; }
+html:root body :is(.track-cap, .dnav-pos) { font-size: 17px; }
+html body .status-where { font-size: inherit; }
 .status-where { font-weight: inherit; }
 /* the trail is navigation, not a gloss: the clinical voice, lowercase */
-.status.trail { font-family: var(--font); font-style: normal; font-size: 13px; line-height: 1.5; text-transform: lowercase; font-feature-settings: "cv11", "tnum"; }
+html:root body .status.trail { font-family: var(--font); font-style: normal; font-size: 13px; line-height: 1.5; text-transform: lowercase; font-feature-settings: "cv11", "tnum"; }

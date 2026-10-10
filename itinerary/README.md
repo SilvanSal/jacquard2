@@ -11,8 +11,8 @@
 >   solo cells uniting into an emergent, animal-like body — as the pipeline's separate agents become one build.
 >
 > The page is set like a dictionary entry — `grex /ɡrɛks/ n.` — in two voices. The clinical voice is Inter, in
-> small letters only, for everything the page itself says. The contrast voice is IM Fell English italic (the
-> 17th-century types Bishop Fell gave Oxford's press), with its swashes and ligatures and the case as written, for
+> small letters only, for everything the page itself says. The contrast voice is Pinyon Script, the English
+> roundhand of 18th-century engraved copybooks, with the case as written, for
 > the glosses: "Phase 5 of 6 · Working", "Demo · frozen at …", "Piece 2 of 3". Text that belongs to someone else
 > keeps its letters: file contents, code, paths, IDs, what you type, and the diagrams. The folder, files and
 > protocol names keep the earlier working name `itinerary` so paths, hooks and links stay stable.
