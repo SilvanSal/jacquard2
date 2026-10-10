@@ -21,7 +21,7 @@ import problems
 from views import viewspec
 
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
-PERSPECTIVES = {"planned", "implemented"}
+PERSPECTIVES = {"planned", "implemented", "research"}
 COMPARISON_STATUSES = {"implemented", "stubbed", "changed", "missing", "not_checked"}
 
 
@@ -82,7 +82,7 @@ def audit(root: Path, view: dict, facts=None, cache=None) -> list[str]:
     """Source freshness is separate from notation validation and semantic judgment."""
     errors = []
     if not isinstance(view.get("perspective"), str) or view["perspective"] not in PERSPECTIVES:
-        return ["Stage views require perspective: planned or implemented"]
+        return ["Stage views require perspective: planned, implemented or research"]
     try:
         current = _sources(root.resolve(), view, facts, cache if cache is not None else {})
         basis = view.get("basis")
@@ -231,7 +231,7 @@ def stamp(root: Path, path: Path, facts_path: Path | None = None) -> None:
     cache = {}
     for view in views:
         if not isinstance(view, dict) or not isinstance(view.get("perspective"), str) or view["perspective"] not in PERSPECTIVES:
-            raise ValueError("stage views need an explicit planned or implemented perspective")
+            raise ValueError("stage views need an explicit planned, implemented or research perspective")
         snapshots = _sources(root, view, facts, cache)
         if any(isinstance(e, str) or isinstance(e, dict) and ("fact_id" in e or "fact" in e) for e in evidence_entries(view)):
             snapshots[facts_path.resolve().relative_to(root).as_posix()] = hashlib.sha256(facts_path.read_bytes()).hexdigest()

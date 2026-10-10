@@ -36,6 +36,7 @@ ELEMENT_KINDS = {
     "c4.container": {"person", "software_system", "container"},
     "c4.component": {"person", "software_system", "container", "component"},
     "lineage": {"source", "transform", "sink"},
+    "research.network": {"question", "option", "finding", "source", "decision"},
 }
 EDGE_KINDS = {
     "uml.sequence": {"message"},
@@ -49,6 +50,7 @@ EDGE_KINDS = {
     "c4.container": {"relationship"},
     "c4.component": {"relationship"},
     "lineage": {"flows_to"},
+    "research.network": {"investigates", "records", "cites", "informs", "selects"},
 }
 NOTATIONS = set(ELEMENT_KINDS)
 _CONFIDENCE = {"low", "med", "high"}
@@ -621,8 +623,10 @@ def _validate_deployment(elements: list[Any], edges: list[Any], element_map: dic
 
 def _validate_design_metadata(view, where, errors, fact_ids, facts_given, facts):
     perspective = view.get("perspective")
-    if "perspective" in view and (not isinstance(perspective, str) or perspective not in {"planned", "implemented"}):
-        errors.append(f"{where}.perspective: expected planned or implemented")
+    if "perspective" in view and (not isinstance(perspective, str) or perspective not in {"planned", "implemented", "research"}):
+        errors.append(f"{where}.perspective: expected planned, implemented or research")
+    if perspective == "research" and view.get("notation") != "research.network":
+        errors.append(f"{where}.perspective: research is reserved for research.network views")
     if "basis" in view or "perspective" in view:
         basis = view.get("basis")
         if not isinstance(basis, list) or not basis:
@@ -838,6 +842,36 @@ def _validate_view(view: Any, index: int, errors: list[str], fact_ids: set[str],
         errors.append(f"{where}.layout: expected down or right")
     if notation == "bpmn.process":
         _validate_bpmn(elements, edges, element_map, outgoing, where, errors)
+    elif notation == "research.network":
+        pairs = {"investigates": ({"question"}, {"option"}), "records": ({"option"}, {"finding"}),
+                 "cites": ({"finding", "option", "decision"}, {"source"}),
+                 "informs": ({"finding", "option"}, {"decision"}), "selects": ({"decision"}, {"option"})}
+        for i, element in enumerate(elements):
+            if not isinstance(element, dict):
+                continue
+            at = f"{where}.elements[{i}]"
+            if "summary" in element and not _text(element["summary"]):
+                errors.append(f"{at}.summary: expected non-empty plain text")
+            status = element.get("status")
+            if element.get("kind") == "finding" and status is None:
+                errors.append(f"{at}.status: findings need recorded, unverified or reasoning")
+            if status is not None and (not isinstance(status, str) or status not in {"recorded", "unverified", "reasoning", "selected"}):
+                errors.append(f"{at}.status: unsupported research status; a citation does not verify truth")
+            if status == "selected" and element.get("kind") not in {"option", "decision"}:
+                errors.append(f"{at}.status: only an option or decision can be selected")
+            if "url" in element and (element.get("kind") != "source" or not isinstance(element["url"], str) or not re.fullmatch(r"https?://[^\s<>]+", element["url"])):
+                errors.append(f"{at}.url: source URLs must use http or https")
+            if "accessed" in element and (element.get("kind") != "source" or not isinstance(element["accessed"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", element["accessed"])):
+                errors.append(f"{at}.accessed: expected source access date YYYY-MM-DD")
+        for i, edge in enumerate(edges):
+            if not isinstance(edge, dict) or not isinstance(edge.get("kind"), str) or edge["kind"] not in pairs:
+                continue
+            a = element_map.get(edge["from"]) if isinstance(edge.get("from"), str) else None
+            b = element_map.get(edge["to"]) if isinstance(edge.get("to"), str) else None
+            if a and b and (a.get("kind") not in pairs[edge["kind"]][0] or b.get("kind") not in pairs[edge["kind"]][1]):
+                errors.append(f"{where}.edges[{i}]: invalid research relation endpoints for {edge['kind']}")
+            if not _text(edge.get("label")):
+                errors.append(f"{where}.edges[{i}].label: explain the recorded research relationship")
     elif notation == "er.diagram":
         _validate_er(elements, edges, element_map, where, errors, fact_ids, facts_given, facts)
     elif notation == "uml.class":

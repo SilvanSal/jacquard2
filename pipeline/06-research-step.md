@@ -114,6 +114,10 @@ The Step-Researcher does NOT edit either file. They are read-and-reference only 
 >
 > You may use WebSearch and WebFetch. You may NOT write application code or modify anything outside these two slice files. When done, output both file paths, list of dedup reuses (if any), and a 5-bullet summary of key findings the Coder must know. Stop.
 
+## Research network companion (orchestrator, after dispatch)
+
+After `knowledge.md` and `step-spec.md` are complete, use `itinerary/prompts/research-view-composer.md` when one research question benefits from a view. Save it under `specs/[feature]/slices/[N]/views/research/[n-lowercase]-<topic>.json`, with the slice ID in the view ID. This is a saved-research provenance view (`research.network`, `perspective: research`), not execution evidence. The orchestrator composes it after the restricted Step-Researcher returns; do not broaden that agent's file access or write scope. Supply concrete quoted absolute tools/project paths; stamp exact citations with `itinerary/stage_views.py stamp`, run `itinerary/views/viewspec.py` on the absolute view path, and run `itinerary/stage_views.py check` on the project root and root-relative research view glob. Preserve unverified findings and absent source dates. The companion neither changes the stop condition nor delays the Coder on a purely visual issue; document any view errors for repair.
+
 ## Stop condition
 
 Both files exist under `specs/[feature]/slices/[N]/`, step-spec has sub-tasks and eval criteria copied by ID, knowledge.md has timestamp and pinned versions at the top, every API claim has a source URL or explicit "unverified" tag, the dedup pass has been run (reuses noted or "none" recorded), and any hallucination-trap / error-registry matches for the slice's libraries have been surfaced as one-line pointers in `knowledge.md` § "Gotchas and footguns".

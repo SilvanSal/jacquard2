@@ -47,7 +47,7 @@ NOTATION_NAMES = {
     "uml.sequence": "sequence", "uml.state_machine": "state machine", "uml.activity": "activity",
     "uml.class": "class", "bpmn.process": "BPMN", "er.diagram": "ER", "c4.container": "C4 container",
     "c4.component": "C4 component", "c4.deployment": "deployment", "uml.deployment": "deployment",
-    "lineage": "lineage",
+    "lineage": "lineage", "research.network": "research network",
 }
 
 

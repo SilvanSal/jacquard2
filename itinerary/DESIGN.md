@@ -131,6 +131,27 @@ The implementation contract is [prompts/stage-view-composer.md](prompts/stage-vi
 reads saved artifacts; the Jacquard stage orchestrator creates them as part of its normal work. Refreshing the
 browser never starts a provider, changes code or decides a gate.
 
+### 3.5 Research as a network of recorded knowledge
+
+Research uses the same viewer with richer **question, option, finding, source and decision cards**, rather than
+an undifferentiated graph of dots. `research.network` is our provenance visual language, not UML. Each view
+starts from one topic or slice: what the research investigated and recorded, or how recorded findings informed
+a choice. These are different aspects of the same network. The source documents stay authoritative; detailed
+cards, local citations, model navigation and the context basket reveal depth when requested.
+
+Every connection has evidence for its specific relationship: investigates, records, cites, informs or selects.
+**A citation records provenance, not truth.** Findings visibly distinguish recorded claims, unverified claims
+and reasoning; a researcher's lean cannot become a selected decision. Source hosts and recorded access dates
+appear on cards, with missing dates left absent. A collectively cited source remains attached to the decision
+instead of inventing a claim-to-source proof. The conditional Caramel boundary still applies only to assessing
+whether an underlying domain claim is sound and applicable.
+
+Architecture research companions appear beside design choices, before Gate B; decision provenance appears
+after the choice is recorded. Per-slice research companions appear after `knowledge.md` is complete. The
+orchestrator composes them after each restricted researcher returns, preserving those agents' scopes. They use
+the same source stamps, validation and stale-source refusal. No external web page is fetched by the viewer.
+See [prompts/research-view-composer.md](prompts/research-view-composer.md).
+
 ## 4. Outer layers (each only after the previous one proves itself)
 
 - **A. Ask / Comment** via the action primitive.

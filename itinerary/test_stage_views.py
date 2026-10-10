@@ -64,6 +64,26 @@ class StageViewsTests(unittest.TestCase):
         self.assertFalse((self.root / "src").exists())
         self.assertEqual(stamped["basis"][0]["path"], "specs/architecture/architecture.md")
 
+    def test_slice_research_is_discovered_and_keeps_source_freshness_checks(self):
+        from views.test_research import view as research_view
+        folder = self.root / "specs/example/slices/S02/views/research"
+        folder.mkdir(parents=True)
+        research = research_view()
+        research["view_id"] = "s02-topic"
+        for item in research["elements"] + research["edges"]:
+            item["evidence"] = [self.citation()]
+        path = folder / "s02-topic.json"
+        path.write_text(json.dumps(research), encoding="utf-8")
+        stage_views.stamp(self.root, path)
+        profile = {"stages": [{"id": "research", "view_sources": [
+            {"glob": "specs/{feature}/slices/*/views/research/*.json"}]}]}
+        group = stage_views.stage_collections(self.root, profile, "example")[0]
+        self.assertEqual(group["views"][0]["spec"]["perspective"], "research")
+        self.source.write_text(self.source.read_text() + "New research constraint.\n")
+        stale = stage_views.stage_collections(self.root, profile, "example")[0]["views"][0]
+        self.assertFalse(stale["valid"])
+        self.assertNotIn("spec", stale)
+
     def test_source_change_invalidates_saved_view_even_if_cited_lines_stay_identical(self):
         self.stamp(self.view())
         self.source.write_text(self.source.read_text() + "A new constraint.\n")

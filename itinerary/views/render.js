@@ -121,6 +121,10 @@
     return nodes;
   }
   function render(view, options = {}) {
+    if(view && view.notation === 'research.network') {
+      if(!scope.ItineraryResearch)throw Error('The research renderer (research.js) is not loaded.');
+      return scope.ItineraryResearch.render(view, options);
+    }
     if(view && view.notation === 'bpmn.process') {
       if(!scope.ItineraryBPMN)throw Error('The BPMN renderer is not loaded.');
       const result=scope.ItineraryBPMN.render(view, options);

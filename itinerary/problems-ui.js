@@ -108,13 +108,15 @@
     const resolved = list().filter((x) => x.status === 'resolved');
     const designs = stageDesigns();
     const designActive = isStageDesign(p);
+    const displayedView = p && views(p).find(v => v.id === viewId);
+    const collectionLabel = designActive && (displayedView ? displayedView.notation === 'research.network' : views(p).length && views(p).every(v => v.notation === 'research.network')) ? 'Research' : 'Design';
     const show = !!(p || list().length || designs.length || (api && api.config()));
     el.ctl.hidden = !show;
     el.btn.innerHTML = p
-      ? `<span class="pb-k">${designActive ? 'Design:' : 'Problem:'}</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
+      ? `<span class="pb-k">${designActive ? collectionLabel + ':' : 'Problem:'}</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
       : `<span class="pb-t">Problems</span>${open.length ? `<span class="pb-n" aria-hidden="true">${open.length}</span>` : ''}${CHEV}`;
-    el.btn.setAttribute('aria-label', p ? `${designActive ? 'Design' : 'Problem'}: ${p.title}. Choose a view` : `Problems${open.length ? ` (${open.length} open)` : ''}${designs.length ? `, ${designs.length} stage designs` : ''}`);
-    el.btn.title = p ? `${designActive ? 'Design' : 'Problem'}: ${p.title}` : 'Problems and stage designs';
+    el.btn.setAttribute('aria-label', p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}. Choose a view` : `Problems${open.length ? ` (${open.length} open)` : ''}${designs.length ? `, ${designs.length} stage designs` : ''}`);
+    el.btn.title = p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}` : 'Problems and stage designs';
     el.btn.setAttribute('aria-expanded', String(menuOpen));
     const item = (x) => {
       const vs = views(x), ok = vs.filter((v) => v.valid).length;
@@ -301,7 +303,7 @@
     sheetKey = key;
     picked = null;
     const perspective = v.spec && v.spec.perspective;
-    const perspectiveLabel = perspective === 'planned' ? 'Planned design' : perspective === 'implemented' ? 'Implementation view' : '';
+    const perspectiveLabel = perspective === 'planned' ? 'Planned design' : perspective === 'implemented' ? 'Implementation view' : perspective === 'research' ? 'Recorded research' : '';
     const head = `<header class="pv-head"><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question || v.title || v.view_id || 'View')}</h2>
         <p class="pv-why">${perspectiveLabel ? `<span class="pv-chip pv-perspective">${perspectiveLabel}</span>` : ''}${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${v.spec && v.spec.why_this_notation ? esc(v.spec.why_this_notation) : ''}</p></div>
         ${v.valid ? `<div class="pv-zoom" role="group" aria-label="Zoom"><button type="button" class="pv-z" data-pz="-" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="pv-z pv-zfit" data-pz="fit" title="Fit the view to the sheet">Fit</button><button type="button" class="pv-z" data-pz="+" aria-label="Zoom in" title="Zoom in">+</button></div>` : ''}</header>`;
@@ -315,7 +317,7 @@
     }
     el.sheet.innerHTML = `${head}<div class="pv-body"><div class="pv-scroll" tabindex="0" aria-label="Diagram"><div class="pv-draw"></div></div>
       <div class="pv-ev" hidden><div class="pv-ev-h"><strong class="pv-ev-n"></strong><span class="pv-ev-acts"></span><button type="button" class="pv-ev-x" data-pv-evclose aria-label="Close evidence">×</button></div><pre class="pv-ev-b"></pre></div></div>
-      <footer class="pv-foot"><span class="pv-key">Ink: cited facts · <span class="pv-blue">blue, “inferred”</span>: interpretation · <span class="pv-amber">amber</span>: highlighted · click an item for its evidence</span>
+      <footer class="pv-foot"><span class="pv-key">${v.notation === 'research.network' ? 'Cards: saved research · links: recorded relationships · a citation does not verify a claim · click for evidence' : 'Ink: cited facts · <span class="pv-blue">blue, “inferred”</span>: interpretation · <span class="pv-amber">amber</span>: highlighted · click an item for its evidence'}</span>
       <details class="pv-scope"><summary>Scope and open questions</summary><div class="pv-scope-b"></div></details></footer>`;
     const draw = el.sheet.querySelector('.pv-draw');
     let result = null;
@@ -326,6 +328,12 @@
         facts,
         onInspect: (item, text) => { if (!picked) showEvidence(item, text, false); },
         onSelect: (item) => { pick(item); },
+      });
+      const itemsById = new Map([...(v.spec.elements || []), ...(v.spec.edges || [])].map(item => [item.id, item]));
+      const knownIds = modelIds();
+      result.svg.querySelectorAll('[data-view-item]').forEach(group => {
+        const item = itemsById.get(group.getAttribute('data-view-item'));
+        if (item && knownIds.has(item.model_ref)) group.setAttribute('data-el', item.model_ref);
       });
       draw.append(result.svg);
       draw.dataset.w = result.width; draw.dataset.h = result.height;
@@ -393,7 +401,11 @@
   }
 
   // evidence of one diagram item: path:line + snippet (the renderer formats it); a model_ref opens its cell / lens
-  function pick(item) { picked = item; showEvidence(item, null, true); }
+  function pick(item) {
+    picked = item;
+    markPicked([...el.sheet.querySelectorAll('[data-view-item]')].find(group => group.getAttribute('data-view-item') === item.id));
+    showEvidence(item, null, true);
+  }
   function evidenceOf(item) {
     const p = current();
     const facts = (p && p.facts) || {};
@@ -628,6 +640,10 @@
     // "Investigate…" in the basket tray: a new problem that starts from the basket
     newFromBasket(from) { if (api) openNew({ from, elements: api.basket() }); },
     hasStageDesign(stageId) { return stageDesigns().some((x) => x.stage === stageId || x.id === stageId); },
+    stageViewLabel(stageId) {
+      const design = stageDesigns().find(x => x.stage === stageId || x.id === stageId);
+      return design && views(design).length && views(design).every(v => v.notation === 'research.network') ? 'Research' : 'Software design';
+    },
     openStage,
     get active() { return active; },
   };

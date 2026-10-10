@@ -1,0 +1,324 @@
+{
+  "view_id": "research-recipe-options",
+  "title": "Recipe API research",
+  "question": "What did the recipe API research record?",
+  "notation": "research.network",
+  "perspective": "research",
+  "why_this_notation": "Questions, options, recorded claims and sources.",
+  "elements": [
+    {
+      "id": "question",
+      "kind": "question",
+      "label": "Which recipe API can search ingredients for free?",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 9,
+          "snippet": "Which public recipe API can search recipes by ingredient for free, and with what limits?"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md"
+    },
+    {
+      "id": "mealdb",
+      "kind": "option",
+      "label": "TheMealDB",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 13,
+          "snippet": "### TheMealDB"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md"
+    },
+    {
+      "id": "spoonacular",
+      "kind": "option",
+      "label": "Spoonacular",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 19,
+          "snippet": "### Spoonacular"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md"
+    },
+    {
+      "id": "edamam",
+      "kind": "option",
+      "label": "Edamam",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 24,
+          "snippet": "### Edamam"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md"
+    },
+    {
+      "id": "one",
+      "kind": "finding",
+      "label": "One ingredient per call",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 14,
+          "snippet": "- **Search by ingredient:** `filter.php?i=<ingredient>` (one ingredient per call) — source: https://www.themealdb.com/api.php (accessed 2026-10-02)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "status": "recorded"
+    },
+    {
+      "id": "several",
+      "kind": "finding",
+      "label": "Several ingredients per call",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 20,
+          "snippet": "- **Search by ingredients:** `GET /recipes/findByIngredients?ingredients=a,b` (several at once) — source: https://spoonacular.com/food-api/docs (accessed 2026-10-02)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "status": "recorded"
+    },
+    {
+      "id": "keys",
+      "kind": "finding",
+      "label": "App id and key needed",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 25,
+          "snippet": "- Recipe search needs an app id + key; free developer tier — source: https://developer.edamam.com/edamam-recipe-api (accessed 2026-10-02)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "status": "recorded"
+    },
+    {
+      "id": "limit",
+      "kind": "finding",
+      "label": "No published rate limit",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 16,
+          "snippet": "- **Limits:** no published rate limit — `unverified`"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "status": "unverified",
+      "summary": "The saved researcher explicitly marked this unverified."
+    },
+    {
+      "id": "meal-source",
+      "kind": "source",
+      "label": "TheMealDB API documentation",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 14,
+          "snippet": "- **Search by ingredient:** `filter.php?i=<ingredient>` (one ingredient per call) — source: https://www.themealdb.com/api.php (accessed 2026-10-02)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "url": "https://www.themealdb.com/api.php",
+      "accessed": "2026-10-02"
+    },
+    {
+      "id": "spoon-source",
+      "kind": "source",
+      "label": "Spoonacular documentation",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 20,
+          "snippet": "- **Search by ingredients:** `GET /recipes/findByIngredients?ingredients=a,b` (several at once) — source: https://spoonacular.com/food-api/docs (accessed 2026-10-02)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "url": "https://spoonacular.com/food-api/docs",
+      "accessed": "2026-10-02"
+    },
+    {
+      "id": "edamam-source",
+      "kind": "source",
+      "label": "Edamam recipe API",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 25,
+          "snippet": "- Recipe search needs an app id + key; free developer tier — source: https://developer.edamam.com/edamam-recipe-api (accessed 2026-10-02)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/landscape/recipe-api.md",
+      "url": "https://developer.edamam.com/edamam-recipe-api",
+      "accessed": "2026-10-02"
+    }
+  ],
+  "edges": [
+    {
+      "id": "question-mealdb",
+      "kind": "investigates",
+      "from": "question",
+      "to": "mealdb",
+      "label": "investigates",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 13,
+          "snippet": "### TheMealDB"
+        }
+      ]
+    },
+    {
+      "id": "mealdb-finding",
+      "kind": "records",
+      "from": "mealdb",
+      "to": "one",
+      "label": "records claim",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 14,
+          "snippet": "- **Search by ingredient:** `filter.php?i=<ingredient>` (one ingredient per call) — source: https://www.themealdb.com/api.php (accessed 2026-10-02)"
+        }
+      ]
+    },
+    {
+      "id": "one-source",
+      "kind": "cites",
+      "from": "one",
+      "to": "meal-source",
+      "label": "cites",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 14,
+          "snippet": "- **Search by ingredient:** `filter.php?i=<ingredient>` (one ingredient per call) — source: https://www.themealdb.com/api.php (accessed 2026-10-02)"
+        }
+      ]
+    },
+    {
+      "id": "question-spoonacular",
+      "kind": "investigates",
+      "from": "question",
+      "to": "spoonacular",
+      "label": "investigates",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 19,
+          "snippet": "### Spoonacular"
+        }
+      ]
+    },
+    {
+      "id": "spoonacular-finding",
+      "kind": "records",
+      "from": "spoonacular",
+      "to": "several",
+      "label": "records claim",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 20,
+          "snippet": "- **Search by ingredients:** `GET /recipes/findByIngredients?ingredients=a,b` (several at once) — source: https://spoonacular.com/food-api/docs (accessed 2026-10-02)"
+        }
+      ]
+    },
+    {
+      "id": "several-source",
+      "kind": "cites",
+      "from": "several",
+      "to": "spoon-source",
+      "label": "cites",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 20,
+          "snippet": "- **Search by ingredients:** `GET /recipes/findByIngredients?ingredients=a,b` (several at once) — source: https://spoonacular.com/food-api/docs (accessed 2026-10-02)"
+        }
+      ]
+    },
+    {
+      "id": "question-edamam",
+      "kind": "investigates",
+      "from": "question",
+      "to": "edamam",
+      "label": "investigates",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 24,
+          "snippet": "### Edamam"
+        }
+      ]
+    },
+    {
+      "id": "edamam-finding",
+      "kind": "records",
+      "from": "edamam",
+      "to": "keys",
+      "label": "records claim",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 25,
+          "snippet": "- Recipe search needs an app id + key; free developer tier — source: https://developer.edamam.com/edamam-recipe-api (accessed 2026-10-02)"
+        }
+      ]
+    },
+    {
+      "id": "keys-source",
+      "kind": "cites",
+      "from": "keys",
+      "to": "edamam-source",
+      "label": "cites",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 25,
+          "snippet": "- Recipe search needs an app id + key; free developer tier — source: https://developer.edamam.com/edamam-recipe-api (accessed 2026-10-02)"
+        }
+      ]
+    },
+    {
+      "id": "meal-limit",
+      "kind": "records",
+      "from": "mealdb",
+      "to": "limit",
+      "label": "records unknown",
+      "evidence": [
+        {
+          "path": "specs/architecture/landscape/recipe-api.md",
+          "line": 16,
+          "snippet": "- **Limits:** no published rate limit — `unverified`"
+        }
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "what": "Pricing details, API suitability and the rest of the architecture; open the research document for the full comparison.",
+      "why": "Kept outside this focused question."
+    }
+  ],
+  "uncertainties": [
+    {
+      "what": "Illustrative demo research, not live web verification. The limit claim has no verified source. Recorded claims are statements in the saved research, not assessments of truth.",
+      "why": "The saved records do not establish more."
+    }
+  ],
+  "basis": [
+    {
+      "path": "specs/architecture/landscape/recipe-api.md",
+      "sha256": "0878c9c120bec3170de84bfb725b2dfe85c9cf88a75ced8adfe192aedec49982"
+    }
+  ]
+}

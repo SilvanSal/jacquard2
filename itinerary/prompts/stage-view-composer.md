@@ -14,6 +14,8 @@ The dispatch names one stage and gives its output folder and inputs:
 
 Each individual view has `perspective`: `planned` or `implemented`. A planned view records what its cited design documents intend; it never proves that code exists, runs, or behaves as drawn. An implemented view describes only what the cited implementation evidence supports. Do not label a planned design implemented just because it was approved or a file exists.
 
+Research companions use `perspective: research` and `notation: research.network`, following `research-view-composer.md`. They record saved research and decision provenance rather than code intent or runtime observations. The same citations, source snapshots and collection checks apply.
+
 ## Inputs and evidence
 
 Read the selected stage instructions and only the relevant source-of-truth artifacts they name. For architecture, this means the candidate or finalized architecture documents and their cited supporting decisions. For feature design, use the confirmed schema, assumptions, `design.md`, contracts, and chosen architecture. For the skeleton plan, use the architecture, ADRs, feature design and phase plan. For the implemented skeleton, additionally use the source tree, the stage's code-facts catalog, and the actual `walking-skeleton.md` run/test report.

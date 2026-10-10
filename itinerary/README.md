@@ -568,6 +568,26 @@ The demo has one problem with the two example views: open
 <http://localhost:8765/itinerary/?state=demo/state.json&view=graph&problem=items-saved-without-best-before>.
 Its `facts.json` is a copy of `facts/demo-facts.json`; refresh both when the demo sources change.
 
+## Research networks
+
+The shared viewer also renders `research.network`: graphical cards for questions, options, recorded findings,
+sources and decisions. Separate saved views show what a topic's research recorded and how it informed a choice.
+Click a card or link for its exact local citation, open the source document, or add its context to a Brief.
+There is no external-source fetch or autonomous research on refresh. `recorded` means present in the document,
+not verified true; explicit `unverified` and `reasoning` labels remain visible. Dates appear only when recorded.
+
+Architecture companions live in the existing `specs/architecture/views/` collection. Stage 06 uses
+`specs/{feature}/slices/*/views/research/*.json` (include the slice ID in each view ID). Both use
+`perspective: research` and the same exact-citation/source-snapshot checks as design views. These folders are
+reserved viewer artifacts and never count as stage completion. The orchestrator creates the companions after
+the restricted researcher returns; those agents keep their original scopes. See
+[research-view-composer.md](prompts/research-view-composer.md).
+
+Demo: `?state=demo/state.json&view=graph&design=stage-architecture&pview=research-recipe-options`
+shows recorded recipe research; `pview=research-decision` shows decision provenance. The research stage has
+`?state=demo/state.json&view=graph&design=stage-research&pview=s02-date-research`.
+The demo sources are illustrative saved records, not current product recommendations.
+
 ## Design views during the Jacquard build
 
 Open the architecture, detailed specs or walking skeleton step and choose **Explore design ›**. The existing

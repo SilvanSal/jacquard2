@@ -1,0 +1,185 @@
+{
+  "view_id": "research-decision",
+  "title": "Decision rationale",
+  "question": "Which research claims informed the accepted choice?",
+  "notation": "research.network",
+  "perspective": "research",
+  "why_this_notation": "Questions, options, recorded claims and sources.",
+  "elements": [
+    {
+      "id": "decision",
+      "kind": "decision",
+      "label": "Local web app with SQLite and Spoonacular",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 1,
+          "snippet": "# ADR-001: Local web app with SQLite and Spoonacular"
+        }
+      ],
+      "model_ref": "file:specs/architecture/adr/ADR-001-overall-architecture.md",
+      "status": "selected",
+      "summary": "Accepted decision dated 2026-10-03."
+    },
+    {
+      "id": "option",
+      "kind": "option",
+      "label": "Local FastAPI + HTMX + SQLite + Spoonacular",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 12,
+          "snippet": "1. **Local FastAPI + HTMX + SQLite + Spoonacular — chosen**"
+        }
+      ],
+      "model_ref": "file:specs/architecture/adr/ADR-001-overall-architecture.md",
+      "status": "selected"
+    },
+    {
+      "id": "transactions",
+      "kind": "finding",
+      "label": "SQLite is transactional",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 18,
+          "snippet": "Chosen: **Option 1**, because SQLite is transactional (D-01) and Spoonacular searches several ingredients at once (P-3)."
+        }
+      ],
+      "model_ref": "file:specs/architecture/adr/ADR-001-overall-architecture.md",
+      "status": "recorded"
+    },
+    {
+      "id": "ingredients",
+      "kind": "finding",
+      "label": "Spoonacular searches several ingredients at once",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 18,
+          "snippet": "Chosen: **Option 1**, because SQLite is transactional (D-01) and Spoonacular searches several ingredients at once (P-3)."
+        }
+      ],
+      "model_ref": "file:specs/architecture/adr/ADR-001-overall-architecture.md",
+      "status": "recorded"
+    },
+    {
+      "id": "sqlite",
+      "kind": "source",
+      "label": "SQLite atomic commit",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 25,
+          "snippet": "- Sources behind the decision: [SQLite: atomic commit](https://www.sqlite.org/atomiccommit.html) · [Spoonacular: ingredient search](https://spoonacular.com/food-api/docs)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/adr/ADR-001-overall-architecture.md",
+      "url": "https://www.sqlite.org/atomiccommit.html"
+    },
+    {
+      "id": "spoon",
+      "kind": "source",
+      "label": "Spoonacular ingredient search",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 25,
+          "snippet": "- Sources behind the decision: [SQLite: atomic commit](https://www.sqlite.org/atomiccommit.html) · [Spoonacular: ingredient search](https://spoonacular.com/food-api/docs)"
+        }
+      ],
+      "model_ref": "file:specs/architecture/adr/ADR-001-overall-architecture.md",
+      "url": "https://spoonacular.com/food-api/docs"
+    }
+  ],
+  "edges": [
+    {
+      "id": "choice",
+      "kind": "selects",
+      "from": "decision",
+      "to": "option",
+      "label": "chosen in ADR",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 12,
+          "snippet": "1. **Local FastAPI + HTMX + SQLite + Spoonacular — chosen**"
+        }
+      ]
+    },
+    {
+      "id": "why-sqlite",
+      "kind": "informs",
+      "from": "transactions",
+      "to": "decision",
+      "label": "recorded rationale",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 18,
+          "snippet": "Chosen: **Option 1**, because SQLite is transactional (D-01) and Spoonacular searches several ingredients at once (P-3)."
+        }
+      ]
+    },
+    {
+      "id": "why-recipes",
+      "kind": "informs",
+      "from": "ingredients",
+      "to": "decision",
+      "label": "recorded rationale",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 18,
+          "snippet": "Chosen: **Option 1**, because SQLite is transactional (D-01) and Spoonacular searches several ingredients at once (P-3)."
+        }
+      ]
+    },
+    {
+      "id": "cite-sqlite",
+      "kind": "cites",
+      "from": "decision",
+      "to": "sqlite",
+      "label": "cited behind decision",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 25,
+          "snippet": "- Sources behind the decision: [SQLite: atomic commit](https://www.sqlite.org/atomiccommit.html) · [Spoonacular: ingredient search](https://spoonacular.com/food-api/docs)"
+        }
+      ]
+    },
+    {
+      "id": "cite-spoon",
+      "kind": "cites",
+      "from": "decision",
+      "to": "spoon",
+      "label": "cited behind decision",
+      "evidence": [
+        {
+          "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+          "line": 25,
+          "snippet": "- Sources behind the decision: [SQLite: atomic commit](https://www.sqlite.org/atomiccommit.html) · [Spoonacular: ingredient search](https://spoonacular.com/food-api/docs)"
+        }
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "what": "Rejected alternatives and the full weighted matrix; read candidates.md for those.",
+      "why": "Kept outside this focused question."
+    }
+  ],
+  "uncertainties": [
+    {
+      "what": "The ADR cites these sources collectively; no individual claim-to-source verification is asserted. Access dates are absent from this ADR.",
+      "why": "The saved records do not establish more."
+    }
+  ],
+  "basis": [
+    {
+      "path": "specs/architecture/adr/ADR-001-overall-architecture.md",
+      "sha256": "7f0b4d5bdc38a0f65d9f79fa3725ab50b9c4f51901098cd91ef34a63cdf3eafd"
+    }
+  ]
+}

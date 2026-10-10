@@ -678,7 +678,8 @@
       if (gates.length) h += sec('What you will be asked', `<ul class="gc-list">${gates.map((g) => `<li><strong>${esc(gateTitle(g))}</strong>${g.optional ? ' <span class="muted">· only if needed</span>' : ''}<span>${esc(g.what)}</span></li>`).join('')}</ul>`);
     }
     if (window.ItineraryProblems && window.ItineraryProblems.hasStageDesign(sid)) {
-      h += sec('Software design', `<button type="button" class="gc-design-link" data-stage-design="${esc(sid)}">Explore design ›</button>`);
+      const label = window.ItineraryProblems.stageViewLabel(sid);
+      h += sec(label, `<button type="button" class="gc-design-link" data-stage-design="${esc(sid)}">Explore ${label === 'Research' ? 'research' : 'design'} ›</button>`);
     }
     const decs = e.decisions || [];
     if (decs.length) {
@@ -1713,7 +1714,8 @@
         : '<p class="muted">Nothing — this step runs on its own.</p>');
     }
     if (window.ItineraryProblems && window.ItineraryProblems.hasStageDesign(id)) {
-      h += section('Software design', `<button type="button" class="gc-design-link" data-stage-design="${esc(id)}">Explore design ›</button>`);
+      const label = window.ItineraryProblems.stageViewLabel(id);
+      h += section(label, `<button type="button" class="gc-design-link" data-stage-design="${esc(id)}">Explore ${label === 'Research' ? 'research' : 'design'} ›</button>`);
     }
     const decs = e.decisions || [];
     if (decs.length) {

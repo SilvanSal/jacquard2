@@ -4,7 +4,36 @@ _2026-10-09. Read DESIGN.md first. This note continues the saved Ask/Brief work 
 
 ## Completed in this continuation
 
-### Latest: 2026-10-10 — Jacquard stages share the software viewer
+### Latest: 2026-10-10 — Research networks in the shared viewer
+
+The owner requested an Obsidian-like research network with richer elements and different aspects/views.
+`research.network` now draws question, option, finding, source and decision cards, with summaries, status,
+source hosts and recorded dates. Connections show recorded investigates/records/cites/informs/selects relations;
+they never imply a source proves truth. Findings retain recorded/unverified/reasoning; a lean is not a decision.
+`perspective: research` is separate from planned architecture and implementation evidence.
+
+Three demo companions are integrated: recipe options/findings/sources, accepted-decision provenance, and S02's
+expiry-query research. Architecture uses its existing collection; Stage 06 declares
+`specs/{feature}/slices/*/views/research/*.json`, with slice-qualified view IDs. Profile-reserved folders remain
+excluded from pipeline completion and feature choice. Stage instructions tell the orchestrator to compose,
+stamp and check the companion after the restricted researcher returns, preserving that agent's existing scope.
+See DESIGN.md §3.5 and `prompts/research-view-composer.md`.
+
+The same sheet, evidence panel, source reader and context basket apply. Model-backed diagram cards now expose
+the existing hover/focus + / Shift-click / B selection; the selected context is the underlying model document,
+not a new persistent claim entity. Research-only stages offer **Explore research**. The network is bounded and
+deterministically laid out, not a whole-repository physics graph. Wide views pan or Fit; on a small panel a fit
+overview can have small text, so zoom and local evidence provide the reading detail. Some relation labels are
+available only through focus/inspection when there is no clear space to draw them.
+
+Verification: 75 affected Python tests, the HTTP workflow rehearsal and all 65 renderer tests passed;
+repository/demo model checks and all new collection checks passed. Ten renderer tests cover research semantics,
+malformed input, long text, geometry, selection/accessibility and the actual demo views; six new Python checks
+cover the schema and discovered slice research/source staleness. Browser checks confirmed the two architecture
+facets, source evidence, keyboard basket selection and no measured card/label layout diagnostics. No real
+provider was run; the earlier external Claude transfer approval remains pending.
+
+### Completed: 2026-10-10 — Jacquard stages share the software viewer
 
 The facts-layer commits are integrated into `graph-mode`: Python, JS/TS and SQL/ORM catalogs now merge through
 `facts/extract.py`. The pending investigation fixes are finished: evidenced likely-missing items, exact model-ID

@@ -65,6 +65,7 @@ found that way must be cited with path + line like any other evidence.
 | The actual database tables, keys and cardinalities | `er.diagram` | Persistence questions; very often the root of data bugs (e.g. billing). Domain concepts → `uml.class`; real tables → `er.diagram` |
 | How a user moves between screens | `uml.state_machine` (states = screens) | Navigation/UX questions; no new notation — screens as states, user actions as triggers |
 | Where a value comes from and how it is transformed | `lineage` | Data-flow of one value/field through functions, config, storage (rendered as a UML activity with object flows) |
+| What research recorded or how it informed a choice | `research.network` | Typed provenance cards; follow `research-view-composer.md`. This is our research visual language, not a software notation or truth assessment. |
 | What a file/decision depends on / what builds on it | `lens` | Provenance and impact; uses the itinerary model directly |
 
 ## 5. Notation rules (UML 2.5.1 / C4) — use exactly these kinds

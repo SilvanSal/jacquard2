@@ -1,0 +1,128 @@
+{
+  "view_id": "s02-date-research",
+  "title": "S02 query research",
+  "question": "What research will guide the S02 expiry query?",
+  "notation": "research.network",
+  "perspective": "research",
+  "why_this_notation": "Questions, options, recorded claims and sources.",
+  "elements": [
+    {
+      "id": "sqlite",
+      "kind": "option",
+      "label": "SQLite date comparison for S02",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 13,
+          "snippet": "### SQLite date comparison"
+        }
+      ],
+      "model_ref": "file:specs/pantry-tracker/slices/S02/knowledge.md"
+    },
+    {
+      "id": "dates",
+      "kind": "finding",
+      "label": "Compare ISO text dates for the expiry window",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 16,
+          "snippet": "ISO-8601 text dates compare correctly as strings: `WHERE best_before <= date(?, '+3 days')`."
+        }
+      ],
+      "model_ref": "file:specs/pantry-tracker/slices/S02/knowledge.md",
+      "status": "recorded",
+      "summary": "Recorded query: WHERE best_before <= date(?, '+3 days')."
+    },
+    {
+      "id": "version",
+      "kind": "finding",
+      "label": "sqlite3 3.46 pinned for this slice",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 9,
+          "snippet": "| sqlite3 (stdlib) | 3.46 | 2026-10-06 | tech-stack.md |"
+        }
+      ],
+      "model_ref": "file:specs/pantry-tracker/slices/S02/knowledge.md",
+      "status": "recorded"
+    },
+    {
+      "id": "docs",
+      "kind": "source",
+      "label": "SQLite date functions",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 15,
+          "snippet": "**Source:** https://www.sqlite.org/lang_datefunc.html"
+        }
+      ],
+      "model_ref": "file:specs/pantry-tracker/slices/S02/knowledge.md",
+      "url": "https://www.sqlite.org/lang_datefunc.html"
+    }
+  ],
+  "edges": [
+    {
+      "id": "records-query",
+      "kind": "records",
+      "from": "sqlite",
+      "to": "dates",
+      "label": "records approach",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 16,
+          "snippet": "ISO-8601 text dates compare correctly as strings: `WHERE best_before <= date(?, '+3 days')`."
+        }
+      ]
+    },
+    {
+      "id": "records-version",
+      "kind": "records",
+      "from": "sqlite",
+      "to": "version",
+      "label": "records pinned version",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 9,
+          "snippet": "| sqlite3 (stdlib) | 3.46 | 2026-10-06 | tech-stack.md |"
+        }
+      ]
+    },
+    {
+      "id": "citation",
+      "kind": "cites",
+      "from": "dates",
+      "to": "docs",
+      "label": "cites API reference",
+      "evidence": [
+        {
+          "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+          "line": 15,
+          "snippet": "**Source:** https://www.sqlite.org/lang_datefunc.html"
+        }
+      ]
+    }
+  ],
+  "excluded": [
+    {
+      "what": "Earlier-slice knowledge and implementation evidence; this view records only the S02 research.",
+      "why": "Kept outside this focused question."
+    }
+  ],
+  "uncertainties": [
+    {
+      "what": "This is saved demo research, not execution evidence. The source access date is not recorded.",
+      "why": "The saved records do not establish more."
+    }
+  ],
+  "basis": [
+    {
+      "path": "specs/pantry-tracker/slices/S02/knowledge.md",
+      "sha256": "4ea4dae852f965792147e512855c93b7f8c4cb5c12d387a02ee4674f5686479d"
+    }
+  ]
+}

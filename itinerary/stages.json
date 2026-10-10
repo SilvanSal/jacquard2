@@ -234,6 +234,7 @@
     },
     {
       "id": "research", "number": "06", "title": "Researching the next piece", "phase": "build", "per_slice": true, "short": "Research",
+      "view_sources": [{"glob": "specs/{feature}/slices/*/views/research/*.json"}],
       "summary": "Exact library versions, API details and a to-do list for one piece.",
       "what": "For one piece, a researcher looks up exactly what is needed - current library versions, API shapes, known pitfalls - with sources, and writes the step-by-step to-do list (tests first).",
       "inputs": ["Design", "Pinned technology versions", "Previous pieces' research"],

@@ -46,6 +46,10 @@ The dispatch prompt names exactly one mode (and `step` for amend).
 - amend: append an `AM-NN` block to `candidates.md`; new ADR + status change of the superseded one; update `architecture.md` (version, change log), `drivers.md` change log, `tech-stack.md`
 - Never `landscape/**` (that is the `stack-researcher`'s), never application code, never `specs/.pipeline-state/**`.
 
+## Research provenance companions
+
+When the orchestrator requests a research companion, use `itinerary/prompts/research-view-composer.md` to make a small `research.network` view under `specs/architecture/views/research-<topic>.json`. Cite the saved landscapes/ADRs, preserve unverified claims and per-layer lean versus actual choice, and let the orchestrator stamp/check the source versions. Research composition does not authorize another research pass or gate decision.
+
 ## Itinerary stage views
 
 At `candidates`, after the candidate source document is complete, compose one **planned** C4 view per serious candidate (3–4 total), each in its own JSON file under `specs/architecture/views/`. At `finalize`, add a separate planned view of the chosen architecture after `architecture.md` is written. These views help the operator inspect structure; they do not replace the sourced candidate descriptions, Mermaid artifacts, Gate B, or ADRs. Follow `itinerary/prompts/stage-view-composer.md` for citations, size limits and schema. Cite exact project-relative paths and line numbers from the candidate/architecture source documents; do not fabricate `basis` hashes—the orchestrator stamps them. Do not create a view when a mode is blocked or its design is unsettled.
