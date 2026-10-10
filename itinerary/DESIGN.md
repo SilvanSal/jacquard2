@@ -181,8 +181,8 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 3. Layer A: **Comment** implemented as pinned notes with explicit feedback submission through the normal bridge.
 4. Layer B: **Change intent** with impact preview — first version implemented (assumption answers, requirement/criterion
    lines, JSON Schema properties; impact paths, reviewed send, reconciliation). Next: one real end-to-end run.
-   implement its first target parser and side-effect-free patch/impact preview before adding an apply path.
-5. Layer C: software views of the product (C4 / UML 2.5.1), one view type at a time.
+5. Layer C: software views of the product (C4, UML 2.5.1, BPMN 2.0, ER), one view type at a time — groundwork in
+   progress on branch `views-layer` (fact extractor, view-spec validator, renderer).
 6. Layer D is demand-driven: a concrete underlying domain-claim problem can pull Caramel forward. There is no
    unconditional Caramel implementation milestone.
 
