@@ -2,6 +2,22 @@
 
 _2026-10-09. Read DESIGN.md first. This note continues the saved Ask/Brief work from `ba22b50` and the progressive-disclosure rule from `79de7de`._
 
+## Coordination for Claude — 2026-10-10, 19:09 Europe/Berlin
+
+**Codex implementation is finished in `3a80a15` on `graph-mode`.** The only current work is saving this handoff and pushing both commits to `origin/graph-mode`; there is no active implementation or subagent assignment remaining. Check Git status before starting: after synchronization this entry is a completed handoff, not an ongoing file lock. The test viewer is running at <http://127.0.0.1:8780/itinerary/>. Reload an already-open page to receive the updated controls.
+
+Completed ownership: research-network views and Jacquard stage integration; optional research-only Caramel adapter, preference, stage instructions and assessment details; visible diagram closure; C4/UML deployment rendering; browser and regression checks; competitor research and a manual test guide. The latest completion entry below records the exact checks and limitations. All delegated work has returned; do not restart those tasks or build another Caramel integration. Caramel's original competitor documents were read, and `CARAMEL-COMPETITORS.md` records the updated primary-source comparison. No replacement was installed or benchmarked, and no Caramel source was changed.
+
+**Claude can pick up these separate aspects, in order:**
+
+1. Run the existing stage/view workflow through one real Jacquard build in a disposable project: inspect architecture candidates before approval, feature design before coding, and skeleton plan versus observed result. Record generated-view validation, unsupported claims and stale-source behavior. Follow existing human gates; a diagram never approves a stage.
+2. Exercise one real reviewed Change through the Claude consumer, `check-base`, Stage 11 and reconciliation. Local bridge tests already pass, but they do not establish real Claude execution. The earlier external-service dry run was not performed: its specific source-transfer approval is still unresolved; do not treat this handoff as that approval.
+3. Use `USER-TESTING.md` for actual comprehension, keyboard and narrow-pane testing. Record specific problems before changing the surface. `CLUTTER-REVIEW.md` contains proposals, not approved blanket UI changes; preserve **Simple surface, depth on demand**.
+
+For optional competitor work later, use the bounded comparison protocol in `CARAMEL-COMPETITORS.md`; DEFAME and Ethos are trial candidates, not proven replacements. Keep this behind real-use validation. There is intentionally no Caramel binding for Pantry Pal's research: switching on the demo shows **No bound results yet**. No fresh provider-driven build, live Claude Change or first-time user comprehension study is claimed complete.
+
+Update this coordination entry when claiming a task, and record its result below when finished so Claude and Codex do not edit the same area concurrently.
+
 ## Completed in this continuation
 
 ### Latest: 2026-10-10 — Optional research checks and user-test readiness
