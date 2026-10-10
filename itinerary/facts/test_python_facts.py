@@ -5,6 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import sys as _sys
+from pathlib import Path as _Path
+_sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))  # repo root: works from any cwd
 from itinerary.facts.python_facts import extract
 
 
