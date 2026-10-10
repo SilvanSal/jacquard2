@@ -1922,7 +1922,7 @@ button, summary, label, option { text-transform: inherit; }   /* browsers reset 
 /* the headword: grex /ɡrɛks/ n. */
 .hero h1.wordmark { display: flex; align-items: baseline; gap: .3em; font-family: var(--font); font-size: 30px; line-height: 1.1;
   font-weight: 650; letter-spacing: -.035em; text-shadow: none; }
-.wordmark .ipa, .wordmark .pos { font: inherit; font-weight: 250; letter-spacing: -.01em; color: var(--faint); }   /* same face and size, thin, light grey */
+.wordmark .ipa, .wordmark .pos { font: inherit; font-weight: 250; letter-spacing: -.01em; color: color-mix(in srgb, var(--faint) 70%, #fff); }   /* same face and size, thin, light grey */
 .hero-feature { margin-top: 5px; font-size: 13px; letter-spacing: 0; }
 /* the gloss voice (html:root body: above every theme's own metadata rules) */
 html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) {
