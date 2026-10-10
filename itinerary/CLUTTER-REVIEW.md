@@ -19,3 +19,24 @@ Source-based UX review of the current graph view and its relationship to the lis
 Keep the project identity, List/Graph switch, current status or required response, and map navigation visible. Treat layout as a nearby map preference, keep a legible state key available, and place appearance and explanatory material one level deeper. On narrow screens, prioritize map canvas and preserve an explicit route to every displaced control.
 
 Before deciding whether to collapse the full legend or move layout, compare the map at the intended desktop and narrow viewport sizes. Verify that a first-time reader can find the current state key, change layout, restore Fit, and reach appearance using pointer, keyboard, and touch. This is a proposed evaluation checklist, not a claim that such testing has happened.
+
+## Implemented (graph view; reversible, placement only)
+
+The suggested hierarchy is in place. Nothing was removed and no behaviour changed beyond where controls live.
+
+| Control | Now |
+|---|---|
+| Project name, List / Graph switch, live status, phase bar, current phase / "Waiting for your answer" link | Unchanged, still visible. |
+| Zoom −/+ and Fit | Still visible, bottom right. |
+| Organic / Linear switch | Inside the **Map view** menu: one small button next to the zoom buttons whose label is the layout in use ("Organic ▾"). Accessible name "Map view: Organic layout", `aria-expanded`, `aria-controls`. `&layout=` and the remembered choice work as before. |
+| Centre on current work | Moved from the zoom group into the Map view menu (it is situational). |
+| State legend and the "?" detailed key | The persistent bottom strip and the "?" are gone; both are one **Key** section of the Map view menu. A one-line key was not kept: the seven labelled states need about 650 px, which does not fit beside the dock at 800 px without wrapping. |
+| Appearance (theme) | One level deeper: **Map view → Appearance**, with a note that it changes the list and step panels while the map stays white. Previously it was only reachable from the list's footer. The list footer is unchanged. |
+| Header notes (the pipeline note, "helper runs never reported back") | In graph view they sit behind a labelled disclosure ("Note" / "Notes (n)", closed by default, state kept across redraws). The list view still shows them inline. |
+| Narrow screens (under 640 px) | The List / Graph switch and the live line stack at the right of the project name instead of wrapping under it, and the map keeps the freed height. Every displaced control is a real button in the Map view panel, reachable by touch, pointer and keyboard (Tab / Enter / Space; Esc closes and returns focus to the button). |
+
+The map's fit area measures the dock (Map view button plus zoom buttons) instead of a key strip, so it follows any change in the bottom chrome.
+
+Measured on the demo (`demo/state.json`, graph view, header height before to after): 1400 × 850 and 800 × 600 gain about 2.5 px of canvas (the header's status row no longer carries a segmented control); 375 × 812 gains about 32 px (the toggle stacking above) and the strip along the bottom left of the map, about 24 px high and 650 px wide on desktop, is no longer covered by the legend. The larger win is clutter, not pixels: the default screen has one fewer row of controls and no legend strip.
+
+Open questions this leaves for a real first-time reader: whether the key is discoverable enough behind "Map view" (a persistent compact key is the alternative if people cannot read the states), and whether the phase bar itself (about 106 px tall on narrow screens) should be compacted in graph view, which was out of scope here.

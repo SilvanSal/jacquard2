@@ -1448,6 +1448,12 @@
     const blurs = BLURS().map((b) => `<filter id="g-blur-${String(b).replace('.', '_')}" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('')
       + [30, 44].map((b) => `<filter id="g-v${b}" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('');
 
+    const layBtn = (m, label, title) => `<button type="button" class="vt" data-maplayout="${m}" aria-pressed="${layout === m}" title="${title}">${label}</button>`;
+    // appearance: one level deeper than the map's own settings (theme.js owns the themes; app.js handles the clicks)
+    const TH = window.ItineraryTheme;
+    const lookSection = TH ? `<div class="mv-sec"><button type="button" class="mv-disc" aria-expanded="false" aria-controls="g-mv-look">Appearance<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
+      <div id="g-mv-look" hidden><div class="looks" role="group" aria-label="Look of this page">${TH.list.map((t) => `<button type="button" class="look" data-look="${t.id}" aria-pressed="${t.id === TH.get()}" title="${t.hint}"><span class="look-sw" aria-hidden="true"></span>${t.name}</button>`).join('')}</div>
+      <p class="mv-note">Changes the list and the step panels; the map stays a white sheet.</p></div></div>` : '';
     host.innerHTML = `<svg class="g-svg" xmlns="http://www.w3.org/2000/svg" aria-labelledby="g-title" role="group">
         <title id="g-title">The pipeline as a map: steps and the files they make</title>
         <defs>
@@ -1461,38 +1467,48 @@
       <div class="g-lenswrap" hidden><div class="g-lenshost"></div></div>
       <div class="g-tip" role="tooltip" id="g-tip" hidden></div>
       <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
-      <div class="g-legend">
-        <div class="lg-row" aria-hidden="true">
-          <span class="lg-future">${lgState('future')}Not started</span>
-          <span class="lg-next">${lgState('next')}Up next</span>
-          <span class="lg-partial">${lgState('partial', 1 / 3)}Partly done</span>
-          <span class="lg-done">${lgState('done')}Done</span>
-          <span class="lg-now">${lgState('current')}Working now</span>
-          <span class="lg-wait">${lgState('waiting')}Waiting for you</span>
-          <span class="lg-skip">${lgState('skipped')}Skipped</span>
+      <div class="g-dock">
+        <div class="g-mv">
+          <button type="button" class="g-mv-b" aria-haspopup="true" aria-expanded="false" aria-controls="g-mv-panel" aria-label="Map view: ${layout === 'linear' ? 'Linear' : 'Organic'} layout" title="Map view: layout, key, appearance"><span class="g-mv-t">${layout === 'linear' ? 'Linear' : 'Organic'}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
+          <div class="g-mv-panel" id="g-mv-panel" role="group" aria-label="Map view" hidden>
+            <div class="mv-sec"><span class="mv-h" id="g-mv-lh">Layout</span>
+              <div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-lh">${layBtn('organic', 'Organic', 'The hand-drawn line')}${layBtn('linear', 'Linear', 'Rows and right angles')}</div></div>
+            <button type="button" class="mv-item" data-mv="now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg>Centre on current work</button>
+            <div class="mv-sec"><button type="button" class="mv-disc" aria-expanded="false" aria-controls="g-mv-key">Key<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
+              <div class="g-key" id="g-mv-key" hidden>
+          <div class="lg-row">
+            <span class="lg-future">${lgState('future')}Not started</span>
+            <span class="lg-next">${lgState('next')}Up next</span>
+            <span class="lg-partial">${lgState('partial', 1 / 3)}Partly done</span>
+            <span class="lg-done">${lgState('done')}Done</span>
+            <span class="lg-now">${lgState('current')}Working now</span>
+            <span class="lg-wait">${lgState('waiting')}Waiting for you</span>
+            <span class="lg-skip">${lgState('skipped')}Skipped</span>
+          </div>
+                <div class="lg-more">
+            <span class="lg-mo lg-mo-k">Motion</span>
+            <span class="lg-mo">${lgState('current', null, { R: 3 })}breathes · working</span>
+            <span class="lg-mo">${lgState('partial', 0.5, { alert: { kind: 'block', level: 0.75, live: true } })}trembles · needs attention</span>
+            <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
+            <span class="lg-mo">still · the rest</span>
+            <span class="lg-br"></span>
+            <span class="lg-mo lg-mo-k">Point at a step</span>
+            <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-in" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}what it reads <i>(arrow at the step)</i></span>
+            <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-out" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}who reads it <i>(arrow at the reader)</i></span>
+            <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-back" d="M6 -2 H-5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}way back</span>
+            <span class="lg-mo">${LEG('<circle class="lg-c" cx="0" cy="0" r="3"/><circle class="lg-ring" cx="0" cy="0" r="6.5"/>')}lit · related</span>
+            <span class="lg-br"></span>
+            <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files and folders (zoom in, or point at a step)</span>
+                </div>
+              </div></div>
+            ${lookSection}
+          </div>
         </div>
-        <button type="button" class="lg-more-b" aria-expanded="false" aria-controls="g-lg-more" aria-label="More of the key: motion, relations, files" title="More of the key: motion, relations, files">?</button>
-        <div class="lg-more" id="g-lg-more" hidden>
-          <span class="lg-mo lg-mo-k">Motion</span>
-          <span class="lg-mo">${lgState('current', null, { R: 3 })}breathes · working</span>
-          <span class="lg-mo">${lgState('partial', 0.5, { alert: { kind: 'block', level: 0.75, live: true } })}trembles · needs attention</span>
-          <span class="lg-mo">${lgState('next', null, { parallel: true })}turns · up next, parallel helpers</span>
-          <span class="lg-mo">still · the rest</span>
-          <span class="lg-br"></span>
-          <span class="lg-mo lg-mo-k">Point at a step</span>
-          <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-in" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}what it reads <i>(arrow at the step)</i></span>
-          <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-out" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}who reads it <i>(arrow at the reader)</i></span>
-          <span class="lg-mo lg-rel">${LEG('<path class="lg-base" d="M-13 8 H13"/><circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-back" d="M6 -2 H-5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}way back</span>
-          <span class="lg-mo">${LEG('<circle class="lg-c" cx="0" cy="0" r="3"/><circle class="lg-ring" cx="0" cy="0" r="6.5"/>')}lit · related</span>
-          <span class="lg-br"></span>
-          <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files and folders (zoom in, or point at a step)</span>
-        </div>
-      </div>
       <div class="g-ctrl" role="group" aria-label="Zoom">
         <button type="button" data-z="out" aria-label="Zoom out" title="Zoom out (−)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
         <button type="button" data-z="in" aria-label="Zoom in" title="Zoom in (+)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
-        <button type="button" data-z="now" aria-label="Centre on where the project is now" title="Where the project is now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg></button>
         <button type="button" data-z="fit" class="g-fit" aria-label="Fit the whole map" title="Fit the whole map (0)">Fit</button>
+        </div>
       </div>`;
     const svg = host.querySelector('.g-svg');
     const vp = host.querySelector('.g-vp');
@@ -1548,12 +1564,12 @@
       if (animate) animateTo(t, 260); else { if (anim) { cancelAnimationFrame(anim); anim = null; } view = t; apply(); }
     }
     const PADB = 62;           // the cell and the phase card keep clear of the bottom band (the legend, the zoom buttons)
-    // the fitted map keeps clear of the bottom band as it is drawn: the one-row key (its "?" opens over the map) and
-    // the zoom buttons — measured, so a key that wraps on a narrow pane is respected too
-    const LEGB = 6, CTLB = 6;  // their distances from the bottom edge (style.css)
+    // the fitted map keeps clear of the bottom band as it is drawn: the dock (Map view menu + zoom buttons) —
+    // measured. The key lives in the Map view menu now, so no key strip takes canvas any more
+    const CTLB = 6;            // the dock's distance from the bottom edge (style.css)
     function bandB() {
-      const l = host.querySelector('.g-legend'), c = host.querySelector('.g-ctrl');
-      return Math.max(l ? l.offsetHeight + LEGB : 0, c ? c.offsetHeight + CTLB : 0) + 4;
+      const c = host.querySelector('.g-dock');
+      return (c ? c.offsetHeight + CTLB : 0) + 4;
     }
     const PADT = 10, PADX = 18;  // the fit's air above the map and at its sides
     function fitK() {
@@ -1653,13 +1669,6 @@
     function showTrees() {
       const own = new Set([selSid, hlOwner].filter(Boolean));
       [...gN.querySelectorAll('.ga'), ...gE.querySelectorAll('.e-sat')].forEach((el) => el.classList.toggle('show', own.has(el.dataset.owner)));
-      // a file tree shown under the key: the key steps aside while it shows
-      const lg = host.querySelector('.g-legend');
-      if (lg) {
-        const lr = lg.getBoundingClientRect();
-        const under = own.size > 0 && [...gN.querySelectorAll('.ga.show')].some((el) => { const b = el.getBoundingClientRect(); return b.right > lr.left && b.left < lr.right && b.bottom > lr.top && b.top < lr.bottom; });
-        lg.classList.toggle('is-aside', under);
-      }
     }
 
     // ── neighbourhood highlight + tooltip ──
@@ -2139,7 +2148,7 @@
       if (!n || tip.hidden) return;
       const p = screenOf(n), w = tip.offsetWidth, h = tip.offsetHeight, r = (n.R || 6) * view.k;
       const { boxes, pts } = litShapes();
-      const lg = host.querySelector('.g-legend').getBoundingClientRect(), hr = host.getBoundingClientRect();
+      const lg = host.querySelector('.g-dock').getBoundingClientRect(), hr = host.getBoundingClientRect();
       const floor = Math.min(H, lg.top - hr.top) - 6;
       // the corners first (top left, bottom left above the key, top right), then beside the node
       const cands = [[10, 8], [10, floor - h], [visW() - w - 10, 8], [visW() - w - 10, floor - h - 44],
@@ -2342,6 +2351,7 @@
       const q = p.toString().replace(/%2F/gi, '/');
       history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
       document.querySelectorAll('[data-maplayout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.maplayout === l)));
+      syncMv();
       const swap = () => {
         // what is open at the moment of the swap (a cell or phase card opened during the fade counts too)
         const keep = cellPhase ? { phase: cellPhase } : cellId ? { id: cellId } : null;
@@ -2363,19 +2373,47 @@
     host.querySelector('.g-ctrl').addEventListener('click', (e) => {
       const b = e.target.closest('[data-z]');
       if (!b) return;
-      if (cellId && (b.dataset.z === 'fit' || b.dataset.z === 'now')) closeCell({ restore: false, instant: true, focus: false });
+      if (cellId && b.dataset.z === 'fit') closeCell({ restore: false, instant: true, focus: false });
       const c = { x: visW() / 2, y: (H - PADB) / 2 };
       if (b.dataset.z === 'in') zoomAt(c.x, c.y, 1.35, true);
       else if (b.dataset.z === 'out') zoomAt(c.x, c.y, 1 / 1.35, true);
       else if (b.dataset.z === 'fit') animateTo(fitView());
-      else if (b.dataset.z === 'now') { const n = nowNode(); if (n) animateTo(contain(centreOn(n, Math.max(view.k, 1)))); }
     });
-    // the key: one row of states; "?" opens the rest of it (motion, relations, files) over the map
-    const lgB = host.querySelector('.lg-more-b'), lgM = host.querySelector('.lg-more');
-    const lgOpen = (open) => { lgM.hidden = !open; lgB.setAttribute('aria-expanded', String(open)); };
-    lgB.addEventListener('click', () => lgOpen(lgM.hidden));
-    document.addEventListener('pointerdown', (e) => { if (!lgM.hidden && !(e.target.closest && e.target.closest('.g-legend'))) lgOpen(false); });
-    host.querySelector('.g-legend').addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lgM.hidden) { e.stopPropagation(); lgOpen(false); lgB.focus(); } });
+    // ── the Map view menu: layout, centre on current work, the key and appearance (one small button by the zoom
+    // buttons; everything here used to be permanent chrome). A disclosure panel: Esc or a click outside closes it
+    // and focus returns to its button; Tab out of it closes it too.
+    const dock = host.querySelector('.g-dock'), mvB = host.querySelector('.g-mv-b'), mvP = host.querySelector('.g-mv-panel');
+    const mvOpen = (open, refocus) => {
+      if (open === !mvP.hidden) return;
+      mvP.hidden = !open; mvB.setAttribute('aria-expanded', String(open));
+      if (open) {
+        mvP.style.maxHeight = Math.max(160, host.clientHeight - dock.offsetHeight - 24) + 'px';
+        closePop(); hideTip();
+      } else if (refocus) mvB.focus({ preventScroll: true });
+    };
+    function syncMv() {   // the button names the layout in use
+      const name = layout === 'linear' ? 'Linear' : 'Organic';
+      mvB.querySelector('.g-mv-t').textContent = name;
+      mvB.setAttribute('aria-label', `Map view: ${name} layout`);
+    }
+    mvB.addEventListener('click', () => {
+      const open = mvP.hidden;
+      mvOpen(open);
+      if (open) { const f = mvP.querySelector('.vt[aria-pressed="true"]') || mvP.querySelector('button'); if (f) f.focus({ preventScroll: true }); }
+    });
+    mvP.querySelectorAll('.mv-disc').forEach((d) => d.addEventListener('click', () => {
+      const open = d.getAttribute('aria-expanded') !== 'true';
+      d.setAttribute('aria-expanded', String(open));
+      mvP.querySelector('#' + d.getAttribute('aria-controls')).hidden = !open;
+    }));
+    mvP.querySelector('[data-mv="now"]').addEventListener('click', () => {
+      if (cellId) closeCell({ restore: false, instant: true, focus: false });
+      const n = nowNode(); if (n) animateTo(contain(centreOn(n, Math.max(view.k, 1))));
+      mvOpen(false, true);
+    });
+    dock.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !mvP.hidden) { e.preventDefault(); e.stopPropagation(); mvOpen(false, true); } });
+    dock.addEventListener('focusout', (e) => { if (!mvP.hidden && e.relatedTarget && !dock.contains(e.relatedTarget)) mvOpen(false); });
+    document.addEventListener('pointerdown', (e) => { if (!mvP.hidden && !(e.target.closest && e.target.closest('.g-mv'))) mvOpen(false); });
     pop.addEventListener('click', (e) => {
       const b = e.target.closest('[data-pa]');
       if (!b) return;

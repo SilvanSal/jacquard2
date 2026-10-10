@@ -91,15 +91,16 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   filters per frame. The map is redrawn at most every 10 minutes while nothing changes, so a long wait trembles
   harder as it goes on. With "reduce motion" nothing moves: "now" keeps its accent halo and still double orbit,
   "waiting" its warm halo and three still rings, a trembling step a still jagged edge, the orbit a still ring.
-- **The legend** is one compact row: every state with a tiny live example of the same drawing, in plain words (Not
-  started · Up next · Partly done · Done · Working now · Waiting for you · Skipped), and a small **?** that opens the
-  rest of the key over the map: the motions, what pointing at a step shows (what it reads · who reads it · way back ·
-  lit = related, each as a tiny pair of stubs and a chord) and the file trees. Esc or a click elsewhere closes it.
-  When a file tree shown on hover would sit under the key, the key steps aside while it shows.
+- **The key** lives in the **Map view** menu (the small "Organic ▾" / "Linear ▾" button left of the zoom buttons, so
+  no strip of legend sits on the map any more — "simple surface, depth on demand", `DESIGN.md` §2). Its **Key**
+  section shows every state with a tiny live example of the same drawing, in plain words (Not started · Up next ·
+  Partly done · Done · Working now · Waiting for you · Skipped), then the motions, what pointing at a step shows (what
+  it reads · who reads it · way back · lit = related, each as a tiny pair of stubs and a chord) and the file trees.
+  The menu is a disclosure panel: Esc, a click elsewhere or tabbing out closes it, and focus returns to its button.
 - **Your decisions** are a tiny dot at a circle's upper right (filled = answered, warm = waiting, open = coming up);
   the tooltip says so and the step's panel has the details.
-- **Two layouts: Organic | Linear.** A small segmented control at the right of the status line under the phase
-  bar switches the map between the owner's hand-drawn line (**Organic**, the default) and **Linear** — rows with right
+- **Two layouts: Organic | Linear.** The first control in the **Map view** menu (its button names the layout in
+  use) switches the map between the owner's hand-drawn line (**Organic**, the default) and **Linear** — rows with right
   angles, sometimes the more legible reading. `&layout=linear|organic` links straight to one; the choice is remembered
   per browser (`localStorage`, guarded). Switching cross-fades the map (170 ms; instant with reduced motion), fits it
   again, keeps the pointed node lit and reopens an open step cell or phase card on the new map. Everything else is the
@@ -181,7 +182,7 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   keys `+` `−` `0` and the arrows; Tab walks the steps in reading order (a focused step opens its files to Tab into),
   Enter opens. Hovering or focusing a node lights up what it is related to and dims the rest, with the slim tooltip chip.
   The fitted view frames the stroke with its names and notes with little air above and below (8 world px), and keeps
-  clear of a measured bottom band (the one-row key and the slimmer zoom buttons share it); in graph mode the header is
+  clear of a measured bottom band (the dock: the Map view button and the slimmer zoom buttons); in graph mode the header is
   a little tighter too — so the map fills noticeably more of a wide pane (1400 × 860: fit scale 0.62 → 0.73; 800 × 600:
   0.31 → 0.41), and the whole map still shows at 800 px. The first view is the whole map, fitted again if it changes size before you touch it (the face loading); only on small panes (narrower than about 620 px) does it then drift towards where the project is now.
 - **Clicks** — a step grows into a **cell**: the map zooms so the step sits left of centre, the circle is redrawn
@@ -420,7 +421,8 @@ structural drawing: one type family, hairlines, exact pixels, one accent.
 
 ## Themes
 
-Four looks, switchable under the legend ("Look"), remembered per browser; `?theme=linen|card|riso|clean` in the URL
+Four looks, switchable in the list's footer ("Look") and, in the graph, under **Map view → Appearance** (it changes the
+list and the step panels; the map stays a white sheet), remembered per browser; `?theme=linen|card|riso|clean` in the URL
 wins (and `?mode=light|dark` forces a mode). Each has a light and a dark variant that follows the system. Texture
 sits only on the page ground and on chrome (rail, phase bar, card edges), never on the reading surfaces (detail,
 reader, decision cards). Everything is CSS gradients or a tiny inline SVG noise filter: no images. All four share

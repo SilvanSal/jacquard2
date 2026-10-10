@@ -917,14 +917,6 @@
     return `<div class="vtoggle" role="group" aria-label="View">${btn('list', 'List')}${btn('graph', 'Graph')}</div>`;
   }
 
-  // Organic | Linear (graph mode only): the map's layout — the hand-drawn line, or rows with right angles
-  function layoutToggle() {
-    if (!graphMode()) return '';
-    const cur = GRAPH ? GRAPH.layout : window.ItineraryGraph.layoutPref();
-    const btn = (m, label, title) => `<button type="button" class="vt" data-maplayout="${m}" aria-pressed="${cur === m}" title="${title}">${label}</button>`;
-    return `<div class="vtoggle ltoggle" role="group" aria-label="Map layout">${btn('organic', 'Organic', 'The hand-drawn line')}${btn('linear', 'Linear', 'Rows and right angles')}</div>`;
-  }
-
   function humanWait(w) {
     let t = String(w || '');
     t = t.replace(/\s*\(open:[^)]*\)/i, '');
@@ -948,19 +940,22 @@
       </div>`;
     if (STATE) html += progressBar('');
     const s = statusLine();
-    // graph mode: the status line shares its row with the map's Organic | Linear switch (graph.js keeps the choice)
-    const lay = layoutToggle();
-    if (lay) html += '<div class="hero-foot">';
+    // (the map's layout switch, key and appearance live in the map's own "Map view" menu — graph.js)
     html += s.go
       ? `<button type="button" class="status status-wait" data-go="${esc(s.go)}" data-key="hero-now">${mark('blocked', 'status-mark')}<span>${esc(s.text)}</span>${ICON.next}</button>`
       : s.where
         ? `<p class="status"><span class="${s.live ? 'status-where' : ''}">${esc(s.where)}</span>${s.rest ? ` · ${esc(s.rest)}` : ''}</p>`
         : `<p class="status">${esc(s.text)}</p>`;
-    if (lay) html += lay + '</div>';
     const c = STATE && STATE.current;
-    if (c && c.note) html += `<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`;
+    const notes = [];
+    if (c && c.note) notes.push(`<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`);
     const unknown = allRuns().filter((r) => r.status === 'unknown');
-    if (unknown.length) html += `<p class="note">${ICON.info}<span>${plural(unknown.length, 'helper run')} started but never reported back (the session may have ended while it ran).</span></p>`;
+    if (unknown.length) notes.push(`<p class="note">${ICON.info}<span>${plural(unknown.length, 'helper run')} started but never reported back (the session may have ended while it ran).</span></p>`);
+    // the map keeps its header short: supporting notes sit behind a labelled disclosure (open state kept across redraws)
+    if (notes.length && graphMode()) {
+      const was = $('hero').querySelector('.hero-notes');
+      html += `<details class="hero-notes"${was && was.open ? ' open' : ''}><summary>${notes.length === 1 ? 'Note' : `Notes (${notes.length})`}</summary>${notes.join('')}</details>`;
+    } else html += notes.join('');
     $('hero').innerHTML = html;
     drawSpans();
   }
