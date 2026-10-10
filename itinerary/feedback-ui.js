@@ -132,7 +132,23 @@
   function open(value) {
     opened = value; el.panel.hidden = !value; el.launch.hidden = value;
     el.launch.setAttribute('aria-expanded', String(value));
-    if (value) { refresh(); el.text.focus(); } else el.launch.focus();
+    if (value) {
+      refresh(); el.text.focus();
+      // say so before the click when the browser will refuse the microphone anyway
+      micBlocked().then((blocked) => { if (blocked && opened && !recording && !clip) status('The microphone is blocked in this browser. ' + ELSEWHERE); });
+    } else el.launch.focus();
+  }
+  // Why recording cannot start, in words that do not blame the tester: a "denied" permission is often the browser's
+  // own policy (the Claude app's built-in browser never grants the microphone), not a declined prompt.
+  const ELSEWHERE = 'To record, open this page in Chrome or Edge: ' + location.href + ' — you can still type feedback here.';
+  function micProblem(error) {
+    if (error.name === 'NotAllowedError' || error.name === 'SecurityError') return 'The microphone is blocked in this browser. ' + ELSEWHERE;
+    if (error.name === 'NotFoundError' || error.name === 'OverconstrainedError') return 'No microphone was found. Connect one and try again, or type feedback.';
+    if (error.name === 'NotReadableError' || error.name === 'AbortError') return 'The microphone is in use by another app or blocked by Windows privacy settings. Close that app (or allow the microphone for this browser) and try again.';
+    return 'Could not record: ' + error.message;
+  }
+  async function micBlocked() {
+    try { return (await navigator.permissions.query({name: 'microphone'})).state === 'denied'; } catch (_) { return false; }
   }
   async function startRecording() {
     if (busy || clip || recording) return;
@@ -173,7 +189,7 @@
     } catch (error) {
       if (stream) stream.getTracks().forEach(track => track.stop());
       if (context) context.close();
-      status(error.name === 'NotAllowedError' ? 'Microphone permission was declined. You can still type feedback.' : 'Could not record: ' + error.message, true);
+      status(micProblem(error), true);
     } finally { busy = false; controls(); }
   }
   async function stopRecording() {

@@ -1911,7 +1911,7 @@ html:root, html:root[data-theme] {
 body { text-transform: lowercase; font-feature-settings: "cv11", "tnum"; font-variant-numeric: tabular-nums; }
 button, summary, label, option { text-transform: inherit; }   /* browsers reset case on controls */
 :is(code, pre, kbd, samp, .mono, input, textarea, select, [contenteditable], .md, #reader-body, .pv-sheet svg, .view-svg,
-    .tech-id, .lz-path, .lz-tip q, .gc-file-n, .ab-md-pre, .ab-note-id, .ab-ch-ev, .ab-ch-diffpre, .pv-ev-b, .pv-errs, .pb-pre) { text-transform: none; }
+    .tech-id, .lz-path, .lz-tip q, .gc-file-n, .ab-md-pre, .ab-note-id, .ab-ch-ev, .ab-ch-diffpre, .pv-ev-b, .pv-errs, .pb-pre, .fb-status) { text-transform: none; }
 /* capitals and letter-spaced labels give way to plain small letters */
 :is(.eyebrow, .decision-kind, .decision-chosen .label, .gc-phase, .gc-sec h3, .gc-list .gc-k, .run-sub, .mv-h, .g-key .lg-mo-k,
     .lz-head, .ab-see-h, .pv-pin, .pb-group-label) {
