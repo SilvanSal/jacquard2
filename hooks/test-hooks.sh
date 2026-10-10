@@ -604,7 +604,7 @@ try:
     res("/__action: not JSON content type -> 415", code == 415)
     code, d = call("POST", "/__action", raw=b"{not json", headers=T)
     res("/__action: unparseable body -> 400", code == 400)
-    code, d = call("POST", "/__action", dict(ok, verb="change"), T)
+    code, d = call("POST", "/__action", dict(ok, verb="delete"), T)
     res("/__action: unknown verb -> 400", code == 400 and "verb" in d.get("error", ""))
     code, d = call("POST", "/__action", dict(ok, elements=["decision:A-02", "decision:NOPE-99"]), T)
     res("/__action: unknown element id -> 400 naming it", code == 400 and d.get("unknown") == ["decision:NOPE-99"])

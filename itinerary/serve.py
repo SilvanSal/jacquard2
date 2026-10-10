@@ -23,6 +23,13 @@ project's own files. Compared with plain `python -m http.server` it:
     body, complete context and hashes are returned. Reviewed sends revalidate full source fingerprints.
   * provides guarded message history/detail/retry through POST /__actions and persistent annotations through
     POST /__comments. Pinning a note never queues an action or alters the deterministic model.
+  * Change intent (CHANGE.md, intent.py): POST /__change {operation: "targets", elements: [one id]} lists the
+    selected element's editable intent field(s) or explains why it has none (fallback: Brief); POST /__action
+    {verb: "change", elements: [id], target_id, replacement, reason?, preview?} returns a complete patch preview
+    with evidence-bearing impact paths, and a reviewed Send (preview_hash, source_fingerprint, base_hash) queues
+    the frozen request through the same bridge. A stale target or evidence file returns 409 with a refreshed
+    preview. POST /__change {operation: "reconcile", id} compares the actual files with a queued change. The
+    server never writes a project file: Claude applies the change in its normal session under the normal gates.
 The bundled demo is at /itinerary/?state=demo/state.json.
 
 /__open is guarded: 127.0.0.1 only; Host (and Origin, when sent) must be localhost / 127.0.0.1 on this
@@ -58,6 +65,7 @@ ROOT = HERE.parent
 sys.dont_write_bytecode = True     # no __pycache__/ inside itinerary/
 
 import comments
+import intent
 
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
@@ -82,6 +90,12 @@ MAX_BODY = 4096
 MAX_ACTION_BODY = 32 * 1024
 INBOX_OVERRIDE: Path | None = None         # --inbox FILE (tests): where /__action writes instead of the project's inbox
 COMMENTS_ROOT_OVERRIDE: Path | None = None # --comments-root DIR (tests): isolated annotation project root
+STATE_FILES: dict[str, Path] = {}          # --demo-root DIR (tests): a state key built from / into a project copy
+MAX_CHANGE_TARGET_ID = 2000
+
+
+def state_file(rel: str) -> Path:
+    return STATE_FILES.get(rel, ROOT / rel)
 
 
 def platform_name() -> str:
@@ -128,7 +142,7 @@ def regenerate(rel: str):
             return
         _last[rel] = time.time()
         try:
-            bs.build(repo, ROOT / rel)
+            bs.build(repo, state_file(rel))
         except Exception as e:  # never break serving; the old state.json stays
             sys.stderr.write(f"itinerary: state rebuild failed: {e!r}\n")
             return False
@@ -207,6 +221,18 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if rel in TARGETS:
             regenerate(rel)
+            if rel in STATE_FILES:          # a test copy: its state lives outside the served folder
+                try:
+                    body = STATE_FILES[rel].read_bytes()
+                except OSError:
+                    self.send_error(404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
         super().do_GET()
 
     # ── local actions ──
@@ -297,6 +323,9 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "__comments":
             self._comments()
             return
+        if route == "__change":
+            self._change()
+            return
         if route != "__open":
             self.send_error(405)
             return
@@ -340,7 +369,7 @@ class Handler(SimpleHTTPRequestHandler):
             return None  # A send must not quietly use cached declarations after a failed rebuild.
         for _ in range(3):                      # state.json is replaced atomically, but a Windows reader can still collide
             try:
-                st = json.loads((ROOT / rel).read_text(encoding="utf-8"))
+                st = json.loads(state_file(rel).read_text(encoding="utf-8"))
                 return st if isinstance(st.get("model"), dict) else None
             except (OSError, ValueError):
                 time.sleep(0.05)
@@ -354,8 +383,11 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "bad request"})
             return
         verb = req.get("verb")
+        if verb == "change":
+            self._change_action(req)
+            return
         if verb not in ("ask", "brief"):
-            self._json(400, {"ok": False, "error": "unknown verb (ask | brief)"})
+            self._json(400, {"ok": False, "error": "unknown verb (ask | brief | change)"})
             return
         els = req.get("elements")
         if (not isinstance(els, list) or not els or len(els) > actions.MAX_ELEMENTS
@@ -432,6 +464,161 @@ class Handler(SimpleHTTPRequestHandler):
         self._json(200, {"ok": True, "id": entry["id"], "summary": summary,
                          "delivery_status": "queued", "delivery_hash": entry["delivery_hash"],
                          "likely_missing": len(composed["likely_missing"])})
+
+    # ── Change intent (CHANGE.md): verb "change" through the same reviewed bridge; /__change for targets and
+    # reconciliation. Nothing here writes a project file: Claude applies the reviewed request in its session.
+    @staticmethod
+    def _hex64(value) -> bool:
+        return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
+
+    def _change_state(self, key: str, element_id: str, force: bool) -> dict | None:
+        state = self._load_model_state(key, force=force)
+        if state is not None and element_id not in actions.Model(state).by_id:
+            state = self._load_model_state(key, force=True) or state
+        return state
+
+    def _change_action(self, req: dict):
+        els = req.get("elements")
+        if not isinstance(els, list) or len(els) != 1 or not isinstance(els[0], str) or not 0 < len(els[0]) <= 300:
+            self._json(400, {"ok": False, "fallback": "brief",
+                             "error": "Change works on exactly one selected element; use Brief for several."})
+            return
+        target_id, replacement, reason = req.get("target_id"), req.get("replacement"), req.get("reason", "")
+        if not isinstance(target_id, str) or not 0 < len(target_id) <= MAX_CHANGE_TARGET_ID or "\x00" in target_id:
+            self._json(400, {"ok": False, "error": "choose a change target"})
+            return
+        if (not isinstance(replacement, str) or not isinstance(reason, str)
+                or len(replacement) > actions.MAX_TEXT or len(reason) > actions.MAX_TEXT):
+            self._json(400, {"ok": False, "error": f"the new value and the reason are at most {actions.MAX_TEXT} characters"})
+            return
+        preview = req.get("preview") is True
+        reviewed = req.get("preview_hash"), req.get("source_fingerprint"), req.get("base_hash")
+        if not preview and not all(self._hex64(v) for v in reviewed):
+            self._json(400, {"ok": False, "error": "Review the change preview (patch, impact and hashes) before sending."})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        state = self._change_state(key, els[0], force=not preview)
+        if state is None:
+            self._json(503, {"ok": False, "error": "the model is not available yet - try again in a moment"})
+            return
+        if els[0] not in actions.Model(state).by_id:
+            self._json(400, {"ok": False, "error": "unknown element ids", "unknown": [els[0][:80]]})
+            return
+        project = TARGETS[key]
+        inbox = INBOX_OVERRIDE or actions.inbox_path(project)
+
+        def prepare():
+            result = intent.prepare_change(state, project, target_id, replacement, reason)
+            if result["target"]["source_element_id"] != els[0]:
+                raise intent.IntentError("the change target does not belong to the selected element")
+            fp = hashlib.sha256((source_fingerprint(state, project, els) + result["impact_fingerprint"])
+                                .encode("utf-8")).hexdigest()
+            return result, fp
+
+        try:
+            result, fingerprint = prepare()
+            # Detect a file change during composition as well as since the person's preview.
+            again, fingerprint_again = prepare()
+        except intent.IntentError as e:
+            self._json(400, {"ok": False, "error": str(e), "fallback": "brief"})
+            return
+        except OSError as e:
+            self._json(500, {"ok": False, "error": f"could not read the target ({e.__class__.__name__})"})
+            return
+        if fingerprint != fingerprint_again or result["context_md"] != again["context_md"]:
+            self._json(409, {"ok": False, "error": "Project files changed while preparing the change. Review it again."})
+            return
+        composed = {"context_md": result["context_md"], "likely_missing": [], "elements": list(els)}
+        plan = actions.prepare_delivery(composed, project, inbox)
+        label = result["target"]["label"]
+        change = {k: result[k] for k in ("target", "before_value", "after_value", "before_text", "after_text",
+                                         "patch_md", "patch_hash", "after_hash", "target_hash", "impacts",
+                                         "summary", "gaps", "supporting_hashes")}
+        prepared = {"ok": True, "preview": True, "verb": "change", "summary": f"Change · {label}", **plan,
+                    "source_fingerprint": fingerprint, "likely_missing": [], "chars": len(result["context_md"]),
+                    "change": change}
+        if preview:
+            self._json(200, prepared)
+            return
+        if reviewed[2] != result["target_hash"]:
+            self._json(409, {**prepared, "ok": False, "stale": True,
+                             "error": "The target changed since your preview. Review the refreshed current value "
+                                      "and patch, then Send again."})
+            return
+        if reviewed[:2] != (plan["delivery_hash"], fingerprint):
+            self._json(409, {**prepared, "ok": False,
+                             "error": "Project files or impact evidence changed. Review the refreshed preview and Send again."})
+            return
+        try:
+            entry = actions.new_entry("change", list(els), reason, "", composed, key, plan=plan)
+            entry["source_fingerprint"] = fingerprint
+            entry["preview_verified"] = True
+            entry["change"] = intent.snapshot(result, state, project)
+            actions.append_inbox(inbox, entry)
+        except ValueError as e:
+            self._json(429 if "limit" in str(e) else 409, {"ok": False, "error": str(e)})
+            return
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not write the inbox ({e.__class__.__name__})"})
+            return
+        self._json(200, {"ok": True, "id": entry["id"], "summary": f"Change queued · {label}",
+                         "delivery_status": "queued", "delivery_hash": entry["delivery_hash"]})
+
+    def _change(self):
+        req = self._guarded_json(MAX_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict) or req.get("operation") not in ("targets", "reconcile"):
+            self._json(400, {"ok": False, "error": "unknown change operation"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        project = TARGETS[key]
+        if req["operation"] == "targets":
+            els = req.get("elements")
+            if not isinstance(els, list) or not els or not all(isinstance(i, str) and 0 < len(i) <= 300 for i in els):
+                self._json(400, {"ok": False, "error": "elements: one element id"})
+                return
+            state = self._change_state(key, els[0], force=False)
+            if state is None:
+                self._json(503, {"ok": False, "error": "the model is not available yet - try again in a moment"})
+                return
+            try:
+                targets = intent.discover(state, project, els)
+                impact = intent.impact_for(state, project, els[0])
+            except intent.IntentError as e:
+                self._json(400, {"ok": False, "error": str(e), "fallback": "brief"})
+                return
+            except OSError as e:
+                self._json(500, {"ok": False, "error": f"could not read the target ({e.__class__.__name__})"})
+                return
+            self._json(200, {"ok": True, "targets": targets, "impact": impact})
+            return
+        action_id = req.get("id")
+        inbox = INBOX_OVERRIDE or actions.inbox_path(project)
+        entry = next((o for _, o in actions._read_entries(inbox)
+                      if o and o.get("id") == action_id and o.get("state", "") in ("", key)), None)
+        if not isinstance(action_id, str) or entry is None:
+            self._json(404, {"ok": False, "error": "message not found"})
+            return
+        if entry.get("verb") != "change" or not isinstance(entry.get("change"), dict):
+            self._json(400, {"ok": False, "error": "this message is not a change request"})
+            return
+        state = self._load_model_state(key, force=True)
+        if state is None:
+            self._json(503, {"ok": False, "error": "the model could not be rebuilt - try again in a moment"})
+            return
+        try:
+            report = intent.reconcile(state, project, entry["change"])
+        except intent.IntentError as e:
+            self._json(400, {"ok": False, "error": str(e)})
+            return
+        self._json(200, {"ok": True, "id": action_id, "reconciliation": report})
 
     def _actions(self):
         """Read receipts and retry through the same local-page boundary as queueing."""
@@ -551,12 +738,21 @@ def main() -> int:
     ap.add_argument("--inbox", default=None, help="write /__action entries to this file instead of the project's "
                                                   "specs/.pipeline-state/inbox.jsonl (tests)")
     ap.add_argument("--comments-root", default=None, help="save notes under this isolated project directory (tests)")
+    ap.add_argument("--demo-root", default=None, help="serve ?state=demo/state.json from this copy of itinerary/demo, "
+                                                      "with its state.json kept inside the copy (tests)")
     args = ap.parse_args()
     global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE
     if args.inbox:
         INBOX_OVERRIDE = Path(args.inbox).resolve()
     if args.comments_root:
         COMMENTS_ROOT_OVERRIDE = Path(args.comments_root).resolve()
+    if args.demo_root:
+        copy_root = Path(args.demo_root).resolve()
+        if not copy_root.is_dir():
+            print(f"itinerary: --demo-root {copy_root} is not a folder", file=sys.stderr)
+            return 1
+        TARGETS["itinerary/demo/state.json"] = copy_root
+        STATE_FILES["itinerary/demo/state.json"] = copy_root / "state.json"
     handler = functools.partial(Handler, directory=str(ROOT))
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", args.port), handler)

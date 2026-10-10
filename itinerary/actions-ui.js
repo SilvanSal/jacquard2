@@ -284,6 +284,7 @@
     const n = ids.length;
     if (!n) {
       if (open) closeComposer({ focus: false });
+      if (ch.open) closeChange({ focus: false });
       if (t.contains(document.activeElement) && lastElFocus && lastElFocus.isConnected) lastElFocus.focus({ preventScroll: true });
       t.hidden = true;
       document.documentElement.removeAttribute('data-basket');
@@ -305,6 +306,11 @@
       b.classList.toggle('is-active', open && verb === b.dataset.abVerb);
     });
     el.tray.querySelectorAll('button').forEach((b) => { b.disabled = sending; });
+    const chBtn = el.tray.querySelector('[data-ab-change]');
+    chBtn.hidden = !(n === 1 && changeable(ids[0]));
+    chBtn.setAttribute('aria-expanded', String(ch.open));
+    chBtn.classList.toggle('is-active', ch.open);
+    if (ch.open && chBtn.hidden) closeChange({ focus: false });
     const was = t.hidden;
     t.hidden = false;
     document.documentElement.setAttribute('data-basket', '');
@@ -333,6 +339,10 @@
       } else el.count.focus({ preventScroll: true });
       return;
     }
+    if (e.target.closest('[data-ab-change]')) {
+      if (ch.open) closeChange(); else openChange(e.target.closest('[data-ab-change]'));
+      return;
+    }
     const v = e.target.closest('[data-ab-verb]');
     if (v) {
       if (open && verb === v.dataset.abVerb) closeComposer();
@@ -343,6 +353,7 @@
   // ───────── the composer ─────────
   function openComposer(v, from) {
     if (sending) return;
+    if (ch.open) closeChange({ focus: false });
     const wasOpen = open;
     const nextVerb = v === 'ask' ? 'ask' : 'brief';
     if (verb !== nextVerb) {
@@ -693,7 +704,7 @@
     el.historyStatus.textContent = j.entries.length ? `${j.entries.length} message${j.entries.length === 1 ? '' : 's'}` : 'No messages yet.';
     el.historyList.innerHTML = j.entries.map((entry) => {
       const state = entry.delivery_status || (entry.delivered === false ? 'queued' : 'uncertain');
-      const label = `${entry.verb === 'ask' ? 'Ask' : 'Brief'} · ${(entry.elements || []).length} selected`;
+      const label = entry.verb === 'change' ? `Change · ${entry.change_label || 'intent'}` : `${entry.verb === 'ask' ? 'Ask' : 'Brief'} · ${(entry.elements || []).length} selected`;
       return `<article class="ab-history-row" data-id="${esc(entry.id)}"><div><strong>${esc(label)}</strong><span class="ab-history-state">${esc(statusLabel(state))}</span><time>${esc(entry.created || '')}</time></div>
         <span class="ab-history-actions"><button type="button" class="ab-btn" data-ab-history-detail="${esc(entry.id)}">View details</button>${canRetry(state) ? `<button type="button" class="ab-btn" data-ab-retry="${esc(entry.id)}">Retry</button>` : ''}</span></article>`;
     }).join('');
@@ -709,7 +720,7 @@
     el.historyStatus.textContent = statusLabel(state);
     el.historyDetail.replaceChildren(); el.historyDetail.hidden = false;
     const title = document.createElement('h3');
-    title.textContent = `${entry.verb === 'ask' ? 'Ask' : 'Brief'} receipt`;
+    title.textContent = entry.verb === 'change' ? `Change receipt · ${(entry.change && entry.change.label) || ''}` : `${entry.verb === 'ask' ? 'Ask' : 'Brief'} receipt`;
     const meta = document.createElement('p');
     meta.textContent = `${statusLabel(state)} · ${(entry.elements || []).length} selected · ${entry.attempts || 0} handoff attempts`;
     el.historyDetail.append(title, meta);
@@ -718,6 +729,7 @@
     const identityText = document.createElement('pre'); identityText.className = 'ab-md-pre';
     identityText.textContent = `Message: ${entry.id || ''}\nHandoff SHA-256: ${entry.delivery_hash || 'not frozen yet'}\nComplete context SHA-256: ${entry.context_hash || 'not frozen yet'}\nReviewed at queue time: ${entry.preview_verified ? 'yes' : 'no (legacy submission)'}`;
     identity.append(identityTitle, identityText); el.historyDetail.append(identity);
+    if (entry.verb === 'change' && entry.change) appendReconcile(el.historyDetail, entry);
     if (entry.delivery_error) { const err = document.createElement('p'); err.className = 'ab-history-error'; err.textContent = entry.delivery_error; el.historyDetail.append(err); }
     const events = Array.isArray(entry.attempt_history) ? entry.attempt_history : Array.isArray(entry.events) ? entry.events : [];
     if (events.length) {
@@ -921,6 +933,352 @@
     if (retry) retryHistory(retry.dataset.abRetry, retry);
   }
 
+  // ───────── Change intent (CHANGE.md; intent.py) ─────────
+  // Appears only as an action on ONE selected, supported element (tray "Change…"). Current value, a new value, an
+  // optional reason; the impact as a one-line summary that opens into its evidence paths; the patch collapsed;
+  // Send queues the reviewed request (verb "change") through the same bridge. The page never writes the file.
+  const CAT = { contract: 'contract', requirement: 'requirement', criterion: 'criterion', test: 'test', code: 'code',
+    decision: 'decision', spec: 'spec', piece: 'piece', step: 'pipeline step', other: 'item' };
+  const CAT_ORDER = ['contract', 'requirement', 'criterion', 'test', 'code', 'decision', 'spec', 'piece', 'step', 'other'];
+  let ch = { open: false, id: null, targets: [], target: null, impact: null, data: null, key: null, busy: false,
+    seq: 0, ctl: null, err: null, sending: false, timer: null, returnFocus: null, loading: false, brief: false, notice: '' };
+  const rawId = (id) => String(id).split('@')[0].split(':').slice(1).join(':');
+  function changeable(id) {
+    const e = elementOf(id);
+    if (!e) return false;
+    if ((e.kind === 'decision' || e.kind === 'criterion') && /^(A|REQ|US|E)-\d/.test(rawId(id))) return true;
+    return e.kind === 'file' && /\.schema\.json$/i.test(e.path || '');
+  }
+  async function postTo(route, body, signal) {
+    const cfg = api.config();
+    if (!cfg) return { status: 0, j: { ok: false, error: 'Changing needs the page server: start the page with python itinerary/serve.py.' } };
+    try {
+      const r = await fetch(route, {
+        method: 'POST', cache: 'no-store', signal,
+        headers: { 'Content-Type': 'application/json', 'X-Itinerary-Token': cfg.token },
+        body: JSON.stringify(Object.assign({ state: api.stateParam() }, body)),
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: 'HTTP ' + r.status }));
+      if (r.status === 403 && /token/.test(j.error || '')) {
+        await api.reloadConfig();
+        j.error = 'The page server was restarted — the page has reconnected. Please try again.';
+      }
+      return { status: r.status, j };
+    } catch (e) {
+      if (e && e.name === 'AbortError') return { status: -1, j: null };
+      return { status: 0, j: { ok: false, error: 'Could not reach the page server (is serve.py still running?)' } };
+    }
+  }
+  const showVal = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+  const chKey = () => JSON.stringify([ch.target && ch.target.target_id, el.chValue.value, el.chReason.value]);
+  function chChangedValue() {
+    if (!ch.target) return false;
+    const v = el.chValue.value;
+    if (!v.trim()) return false;
+    return ch.target.mode === 'json_property' ? v.trim() !== showVal(ch.target.current_value).trim() : v.trim() !== String(ch.target.current_value).trim();
+  }
+  async function openChange(from) {
+    if (sending || ids.length !== 1) return;
+    if (open) closeComposer({ focus: false });
+    const id = ids[0];
+    ch = Object.assign(ch, { open: true, id, targets: [], target: null, impact: null, data: null, key: null, busy: false,
+      err: null, sending: false, loading: true, brief: false, notice: '' });
+    ch.returnFocus = from || document.activeElement;
+    el.chValue.value = ''; el.chReason.value = '';
+    el.ch.hidden = false;
+    renderChange(); renderTray();
+    if (!reduced()) { el.ch.classList.add('is-enter'); requestAnimationFrame(() => requestAnimationFrame(() => el.ch.classList.remove('is-enter'))); }
+    const seq = ++ch.seq;
+    const { status, j } = await postTo('/__change', { operation: 'targets', elements: [id] });
+    if (seq !== ch.seq || !ch.open || ch.id !== id) return;
+    ch.loading = false;
+    if (!(status > 0 && j && j.ok && Array.isArray(j.targets) && j.targets.length)) {
+      ch.err = (j && j.error) || 'This element has no field that can be changed here.';
+      ch.brief = true;
+      renderChange();
+      el.chErr.focus({ preventScroll: true });
+      return;
+    }
+    ch.targets = j.targets; ch.impact = j.impact || null;
+    chooseTarget(j.targets[0].target_id);
+    el.chValue.focus({ preventScroll: true });
+    el.chValue.select();
+  }
+  function chooseTarget(tid) {
+    ch.target = ch.targets.find((t) => t.target_id === tid) || ch.targets[0];
+    el.chValue.value = showVal(ch.target.current_value);
+    chInvalidate();
+    renderChange();
+  }
+  function closeChange(opts = {}) {
+    if (!ch.open) return;
+    clearTimeout(ch.timer);
+    if (ch.ctl) ch.ctl.abort();
+    ch.seq++;
+    ch.open = false;
+    el.ch.hidden = true;
+    renderTray();
+    if (opts.focus !== false) {
+      const back = ch.returnFocus && ch.returnFocus.isConnected && !ch.returnFocus.closest('[hidden]') ? ch.returnFocus : lastElFocus;
+      if (back && back.isConnected) back.focus({ preventScroll: true });
+    }
+    ch.returnFocus = null;
+  }
+  function chInvalidate() {
+    clearTimeout(ch.timer);
+    if (ch.ctl) ch.ctl.abort();
+    ch.seq++;
+    ch.data = null; ch.key = null; ch.busy = false; ch.ctl = null;
+    if (!ch.brief) ch.err = null;
+  }
+  function chSchedule(ms = 420) {
+    clearTimeout(ch.timer);
+    if (!ch.open || !chChangedValue()) { renderChange(); return; }
+    ch.timer = setTimeout(chPreview, ms);
+  }
+  async function chPreview() {
+    if (!ch.open || !ch.target || !chChangedValue()) return null;
+    const key = chKey();
+    if (ch.key === key && ch.data) return ch.data;
+    if (ch.ctl) ch.ctl.abort();
+    const ctl = new AbortController();
+    const seq = ++ch.seq;
+    ch.ctl = ctl; ch.busy = true; ch.err = null;
+    renderChange();
+    const { status, j } = await postTo('/__action', { verb: 'change', elements: [ch.id], target_id: ch.target.target_id,
+      replacement: el.chValue.value, reason: el.chReason.value, preview: true }, ctl.signal);
+    if (seq !== ch.seq) return null;
+    ch.busy = false; ch.ctl = null;
+    if (status === -1) return null;
+    if (j && j.ok && j.change) {
+      ch.data = j; ch.key = key; ch.err = null; ch.notice = '';
+      if (j.change.target && j.change.target.target_hash !== ch.target.target_hash) {
+        // the file changed since the field was read: show the version this patch is actually based on
+        ch.target = Object.assign({}, ch.target, j.change.target);
+        ch.notice = 'The file changed since you opened this. "Current" now shows the version the patch is based on.';
+      }
+    }
+    else { ch.data = null; ch.key = null; ch.err = (j && j.error) || 'Could not prepare the preview.'; ch.brief = !!(j && j.fallback === 'brief'); }
+    renderChange();
+    return ch.data;
+  }
+  function impactHtml(impact) {
+    if (!impact) return '';
+    const items = (impact.impacts || []).slice().sort((a, b) => (a.hops - b.hops)
+      || (CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category)) || String(a.element_id).localeCompare(String(b.element_id)));
+    // short names on the path (an ID, a file name, a step's title); the item itself gets its ID and label
+    const short = (id) => {
+      const e = elementOf(id), raw = rawId(id);
+      if (e && (e.kind === 'decision' || e.kind === 'criterion')) return esc(raw);
+      if (e && e.kind === 'file') return esc(String(e.path || raw).split('/').pop());
+      return esc(e ? labelOf(id) : raw || id);
+    };
+    const name = (id) => {
+      const e = elementOf(id);
+      if (e && (e.kind === 'decision' || e.kind === 'criterion')) return `${esc(rawId(id))} <span class="ab-ch-sub-l">${esc(labelOf(id))}</span>`;
+      if (e && e.kind === 'file') return `${esc(String(e.path || '').split('/').pop())} <span class="ab-ch-sub-l">${esc(labelOf(id))}</span>`;
+      return esc(e ? labelOf(id) : rawId(id) || id);
+    };
+    const rows = items.map((it) => {
+      const steps = it.path.map((s) => {
+        const ev = (s.evidence || [])[0] || {};
+        const more = (s.evidence || []).length > 1 ? ` +${s.evidence.length - 1}` : '';
+        return `<li><span class="ab-ch-from">${short(s.from)}</span> <span class="ab-ch-rel">${esc(s.type)} →</span> <span class="ab-ch-to">${short(s.to)}</span> <code class="ab-ch-ev" title="${esc(ev.snippet || '')}">${esc(ev.path)}:${esc(ev.line)}${more}</code></li>`;
+      }).join('');
+      return `<li class="ab-ch-item"><span class="ab-ch-cat">${esc(CAT[it.category] || it.category)}</span><span class="ab-ch-lab">${name(it.element_id)}</span>${it.hops > 1 ? '<span class="ab-ch-hop">2 hops</span>' : ''}<ol class="ab-ch-path">${steps}</ol></li>`;
+    }).join('');
+    const gaps = (impact.gaps || []).map((g) => `<li>${esc(g)}</li>`).join('');
+    return `<p class="ab-f-h">Recorded relations from the project files. A relation shows that something cites this field; it does not prove it must change.</p>
+      ${rows ? `<ul class="ab-ch-list">${rows}</ul>` : ''}<p class="ab-ch-limits-h">What was checked</p><ul class="ab-ch-limits">${gaps}</ul>`;
+  }
+  function diffHtml(patch) {
+    return String(patch || '').split('\n').filter((l, i, a) => l || i < a.length - 1).map((l) => {
+      const c = l.startsWith('+++') || l.startsWith('---') ? 'f' : l.startsWith('@@') ? 'h' : l.startsWith('+') ? 'a' : l.startsWith('-') ? 'd' : '';
+      return `<span class="ab-ch-dl${c ? ' is-' + c : ''}">${esc(l) || ' '}</span>`;
+    }).join('');
+  }
+  function renderChange() {
+    if (!el.ch) return;
+    const t = ch.target, d = ch.data && ch.data.change;
+    el.chSub.textContent = ch.loading ? 'Finding the field…' : t ? `${t.label} · ${t.path}${t.line ? ':' + t.line : ''}` : labelOf(ch.id || '');
+    el.chBody.hidden = !t;
+    el.chPickWrap.hidden = !(ch.targets.length > 1);
+    if (ch.targets.length > 1 && el.chPick.dataset.sig !== ch.targets.map((x) => x.target_id).join('|')) {
+      el.chPick.dataset.sig = ch.targets.map((x) => x.target_id).join('|');
+      el.chPick.innerHTML = ch.targets.map((x) => `<option value="${esc(x.target_id)}">${esc(x.target_key)}</option>`).join('');
+    }
+    if (t) {
+      el.chPick.value = t.target_id;
+      el.chCurrent.textContent = showVal(t.current_value);
+      el.chStatus.hidden = !t.status;
+      el.chStatus.textContent = t.status ? `Resolution status: ${t.status}. Claude updates it if the new answer requires.` : '';
+      el.chValue.rows = t.mode === 'json_property' ? 5 : 2;
+    }
+    const impact = d || ch.impact;
+    el.chImpact.hidden = !impact;
+    if (impact) {
+      const text = (impact.summary && impact.summary.text) || '';
+      el.chImpactSum.textContent = text;
+      const html = impactHtml(impact);
+      if (el.chImpactBody.dataset.src !== html) { el.chImpactBody.dataset.src = html; el.chImpactBody.innerHTML = html; }
+    }
+    el.chDiff.hidden = !d;
+    if (d) {
+      const body = d.patch_md.split('\n').filter((l) => !/^(\+\+\+|---)/.test(l));
+      const add = body.filter((l) => l.startsWith('+')).length, del = body.filter((l) => l.startsWith('-')).length;
+      el.chDiffSum.textContent = `Patch preview · −${del} +${add} · not applied`;
+      el.chDiffPre.innerHTML = diffHtml(d.patch_md);
+      el.chHashes.textContent = `Base file SHA-256: ${d.target_hash}\nPatch SHA-256: ${d.patch_hash}\nResult file SHA-256: ${d.after_hash}\nFrozen message SHA-256: ${ch.data.delivery_hash}\nSource fingerprint: ${ch.data.source_fingerprint}`;
+      el.chAfterWrap.hidden = typeof d.after_text !== 'string';
+      if (typeof d.after_text === 'string') el.chAfter.textContent = d.after_text;
+    }
+    const valueChanged = chChangedValue();
+    el.chHint.textContent = ch.busy ? 'Preparing the patch and impact…' : !t ? '' : !valueChanged ? 'Edit the value to prepare the patch.' : !d ? '' : ch.notice || 'Review the impact and patch, then Send.';
+    el.chHint.hidden = !el.chHint.textContent;
+    el.chErr.hidden = !ch.err;
+    el.chErrText.textContent = ch.err || '';
+    el.chBrief.hidden = !ch.brief;
+    const ready = !!(d && ch.key === chKey() && !ch.busy);
+    el.chSend.disabled = !ready || ch.sending;
+    el.chSend.textContent = ch.sending ? 'Queuing…' : 'Send change';
+    el.chValue.disabled = ch.sending; el.chReason.disabled = ch.sending;
+  }
+  async function chSend() {
+    if (ch.sending || !ch.open) return;
+    const key = chKey();
+    const base = ch.key === key ? ch.data : await chPreview();
+    if (!base || key !== chKey() || !ch.open) { renderChange(); return; }
+    ch.sending = true; renderChange();
+    const { status, j } = await postTo('/__action', { verb: 'change', elements: [ch.id], target_id: ch.target.target_id,
+      replacement: el.chValue.value, reason: el.chReason.value, preview_hash: base.delivery_hash,
+      source_fingerprint: base.source_fingerprint, base_hash: base.change.target_hash });
+    ch.sending = false;
+    if (status === 409 && j && j.change) {
+      ch.data = j; ch.key = key; ch.brief = false;
+      // the refreshed current value replaces the old one; the person's new value stays
+      ch.target = Object.assign({}, ch.target, j.change.target);
+      ch.err = j.stale ? 'The target changed since your preview. Check the current value and the patch, then Send again.'
+        : (j.error || 'Something changed. Review the refreshed preview, then Send again.');
+      el.chDiff.open = true;
+      renderChange(); el.chErr.focus({ preventScroll: true });
+      say('The target changed. Review the refreshed preview before sending again.');
+      return;
+    }
+    if (status > 0 && j && j.ok) {
+      api.toast(`${j.summary}. Queued for Claude; handoff is not confirmed.`);
+      appendReceiptButton(j.id);
+      closeChange({ focus: true });
+      say('Change request queued for Claude.');
+      return;
+    }
+    ch.err = (j && j.error) || 'Something went wrong';
+    ch.brief = !!(j && j.fallback === 'brief');
+    renderChange(); el.chErr.focus({ preventScroll: true });
+  }
+  function chToBrief() {
+    const label = ch.target ? ch.target.label : labelOf(ch.id || '');
+    const wanted = ch.target && chChangedValue() ? `\n\nRequested: ${el.chValue.value}` : '';
+    const why = el.chReason.value.trim() ? `\nReason: ${el.chReason.value.trim()}` : '';
+    const draft = `Change request for ${label}:${wanted}${why}`;
+    drafts.brief = drafts.brief.trim() ? `${drafts.brief}\n\n${draft}` : draft;
+    const from = ch.returnFocus;
+    closeChange({ focus: false });
+    openComposer('brief', from);
+    el.text.value = drafts.brief;
+    renderComposerState(); schedulePreview(0);
+  }
+  function buildChange() {
+    const sec = document.createElement('section');
+    sec.className = 'ab-composer ab-change';
+    sec.id = 'ab-change';
+    sec.hidden = true;
+    sec.setAttribute('role', 'dialog');
+    sec.setAttribute('aria-modal', 'false');
+    sec.setAttribute('aria-labelledby', 'ab-ch-title');
+    sec.innerHTML = `<header class="ab-c-head"><h2 id="ab-ch-title" class="ab-c-title">Change intent</h2>
+        <button type="button" class="ab-c-x" data-ab-ch-close aria-label="Close (Esc)" title="Close (Esc)">×</button></header>
+      <p class="ab-c-sub ab-ch-sub"></p>
+      <div class="ab-ch-body" hidden>
+        <label class="ab-f ab-ch-pick-wrap" hidden><span class="ab-f-l">Property</span><select class="ab-ch-pick"></select></label>
+        <div class="ab-f"><span class="ab-f-l" id="ab-ch-cur-l">Current</span><p class="ab-ch-current" aria-labelledby="ab-ch-cur-l"></p><p class="ab-f-h ab-ch-status" hidden></p></div>
+        <div class="ab-f"><label class="ab-f-l" for="ab-ch-value">New value</label><textarea id="ab-ch-value" class="ab-ta" rows="2" maxlength="${MAX_TEXT}"></textarea></div>
+        <div class="ab-f"><label class="ab-f-l" for="ab-ch-reason">Why <span class="ab-f-or">(optional)</span></label><textarea id="ab-ch-reason" class="ab-ta ab-ch-reason" rows="1" maxlength="${MAX_TEXT}"></textarea></div>
+        <details class="ab-ch-impact" hidden><summary class="ab-ch-sum"></summary><div class="ab-ch-impact-body"></div></details>
+        <details class="ab-ch-diff" hidden><summary></summary><pre class="ab-ch-diffpre"></pre>
+          <details class="ab-history-payload"><summary>Versions and hashes</summary><pre class="ab-md-pre ab-ch-hashes"></pre></details>
+          <details class="ab-history-payload ab-ch-after-wrap"><summary>Complete file after the change</summary><pre class="ab-md-pre ab-ch-after"></pre></details></details>
+      </div>
+      <div class="ab-err" role="alert" tabindex="-1" hidden><span class="ab-ch-err-t"></span> <button type="button" class="link ab-ch-brief" data-ab-ch-brief hidden>Use Brief instead</button></div>
+      <footer class="ab-c-foot"><p class="ab-c-hint ab-ch-hint" hidden></p><span class="ab-c-acts"><button type="button" class="ab-btn ab-primary" data-ab-ch-send disabled>Send change</button></span></footer>
+      <p class="ab-c-note">Claude applies it with your next chat message, after checking the file is unchanged, through the normal gates. Nothing is written by this page.</p>`;
+    return sec;
+  }
+  function bindChange(sec) {
+    Object.assign(el, {
+      ch: sec, chSub: sec.querySelector('.ab-ch-sub'), chBody: sec.querySelector('.ab-ch-body'),
+      chPickWrap: sec.querySelector('.ab-ch-pick-wrap'), chPick: sec.querySelector('.ab-ch-pick'),
+      chCurrent: sec.querySelector('.ab-ch-current'), chStatus: sec.querySelector('.ab-ch-status'),
+      chValue: sec.querySelector('#ab-ch-value'), chReason: sec.querySelector('#ab-ch-reason'),
+      chImpact: sec.querySelector('.ab-ch-impact'), chImpactSum: sec.querySelector('.ab-ch-sum'), chImpactBody: sec.querySelector('.ab-ch-impact-body'),
+      chDiff: sec.querySelector('.ab-ch-diff'), chDiffSum: sec.querySelector('.ab-ch-diff > summary'), chDiffPre: sec.querySelector('.ab-ch-diffpre'),
+      chHashes: sec.querySelector('.ab-ch-hashes'), chAfterWrap: sec.querySelector('.ab-ch-after-wrap'), chAfter: sec.querySelector('.ab-ch-after'),
+      chErr: sec.querySelector('.ab-err'), chErrText: sec.querySelector('.ab-ch-err-t'), chBrief: sec.querySelector('[data-ab-ch-brief]'),
+      chHint: sec.querySelector('.ab-ch-hint'), chSend: sec.querySelector('[data-ab-ch-send]'),
+    });
+    sec.addEventListener('click', (e) => {
+      if (e.target.closest('[data-ab-ch-close]')) { closeChange(); return; }
+      if (e.target.closest('[data-ab-ch-send]')) { chSend(); return; }
+      if (e.target.closest('[data-ab-ch-brief]')) chToBrief();
+    });
+    sec.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !ch.sending) { e.preventDefault(); e.stopPropagation(); closeChange(); return; }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); chSend(); }
+    });
+    const onEdit = () => { ch.brief = false; chInvalidate(); renderChange(); chSchedule(); };
+    el.chValue.addEventListener('input', onEdit);
+    el.chReason.addEventListener('input', onEdit);
+    el.chPick.addEventListener('change', () => chooseTarget(el.chPick.value));
+  }
+  // after Claude acted: the same request reconciled against the actual files (on demand, in the receipt)
+  function appendReconcile(parent, entry) {
+    const box = document.createElement('section'); box.className = 'ab-ch-rec';
+    const c = entry.change;
+    const head = document.createElement('p');
+    head.innerHTML = `<strong>${esc(c.label)}</strong> → <span class="ab-ch-req">${esc(showVal(c.requested_value))}</span>`;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'ab-btn'; btn.textContent = 'Check what changed';
+    const out = document.createElement('div'); out.className = 'ab-ch-rec-out'; out.setAttribute('aria-live', 'polite');
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; out.textContent = 'Rebuilding the model and comparing files…';
+      const { status, j } = await postTo('/__change', { operation: 'reconcile', id: entry.id });
+      btn.disabled = false;
+      if (!(status > 0 && j && j.ok && j.reconciliation)) { out.textContent = (j && j.error) || 'Could not reconcile.'; return; }
+      out.innerHTML = reconcileHtml(j.reconciliation);
+    });
+    box.append(head, btn, out);
+    parent.append(box);
+  }
+  function reconcileHtml(r) {
+    const STATUS = { changed: 'changed', unchanged: 'unchanged', 'not-checked': 'not checked', unresolved: 'unresolved' };
+    const t = r.target || {};
+    const cur = 'current_value' in t ? `<p class="ab-f-h">Now: <span class="ab-ch-req">${esc(showVal(t.current_value))}</span></p>` : '';
+    const ORDER = ['changed', 'unresolved', 'unchanged', 'not-checked'];
+    const tag = (id, label) => {
+      const e = elementOf(id);
+      const head = e && (e.kind === 'decision' || e.kind === 'criterion') ? rawId(id) : e && e.kind === 'file' ? String(e.path || '').split('/').pop() : '';
+      const text = e ? labelOf(id) : label || id;
+      return head ? `${esc(head)} <span class="ab-ch-sub-l">${esc(text)}</span>` : esc(text);
+    };
+    const rows = (r.predicted || []).slice().sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status))
+      .map((p) => `<li class="is-${esc(p.status)}"><span class="ab-ch-cat">${esc(STATUS[p.status] || p.status)}</span><span class="ab-ch-lab">${tag(p.element_id, p.label)}</span></li>`).join('');
+    const surfaced = (r.surfaced || []).map((s) => `<li><span class="ab-ch-cat">new</span><span class="ab-ch-lab">${tag(s.element_id, s.label)}</span> <code class="ab-ch-ev">${esc(s.evidence)}</code></li>`).join('');
+    const arts = (r.artifacts || []).map((a) => `<li><code class="ab-ch-ev">${esc(a.path)}</code> ${esc(a.status)}${(a.results || []).map((x) => `<br><span class="ab-f-h">${esc(x)}</span>`).join('')}</li>`).join('');
+    return `<p class="ab-ch-rec-t is-${esc(t.status || '')}"><strong>Target:</strong> ${esc(t.text || '')}</p>${cur}<p class="ab-f-h">${esc(String(r.summary || '').replace(t.text || '', '').trim())}</p>
+      ${rows ? `<details class="ab-history-payload"><summary>Predicted items (${(r.predicted || []).length})</summary><ul class="ab-ch-list ab-ch-rec-list">${rows}</ul></details>` : ''}
+      ${surfaced ? `<details class="ab-history-payload" open><summary>Newly surfaced (${r.surfaced.length})</summary><ul class="ab-ch-list ab-ch-rec-list">${surfaced}</ul></details>` : ''}
+      ${arts ? `<details class="ab-history-payload" open><summary>Test and review artifacts</summary><ul class="ab-ch-list">${arts}</ul></details>` : ''}
+      <p class="ab-f-h">${esc(r.limits || '')}</p>`;
+  }
+
   // ───────── build ─────────
   function build() {
     const plus = document.createElement('button');
@@ -942,7 +1300,7 @@
     tray.innerHTML = `<div class="ab-tray-in">
         <button type="button" class="ab-tray-count" data-ab-count aria-controls="ab-chips" aria-expanded="false"><span class="ab-tray-n">0 selected</span></button>
         <ul class="ab-chips" id="ab-chips" aria-label="In the basket" hidden></ul>
-        <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
+        <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-change hidden aria-controls="ab-change" aria-expanded="false" title="Change this intent field and preview what it affects">Change…</button><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
         <button type="button" class="ab-clear" data-ab-clear aria-label="Empty the basket" title="Empty the basket">×</button>
       </div>`;
 
@@ -1008,7 +1366,8 @@
       <label class="ab-keep"><input type="checkbox" class="ab-notes-all"> Show all project notes</label>
       <div class="ab-note-compose"><label for="ab-note-text">New note</label><textarea id="ab-note-text" maxlength="${MAX_TEXT}" rows="3" placeholder="Record a decision, constraint, or context to revisit later."></textarea><p class="ab-note-anchor-count"></p><button type="button" class="ab-btn ab-primary" data-ab-notes-pin>Pin note</button></div>
       <p class="ab-notes-status" role="status" aria-live="polite"></p><div class="ab-notes-list"></div>`;
-    document.body.append(tray, comp, plus, live, historyDialog, notesDialog);
+    const change = buildChange();
+    document.body.append(tray, comp, change, plus, live, historyDialog, notesDialog);
     el = {
       plus, tray, comp, live,
       chips: tray.querySelector('.ab-chips'), count: tray.querySelector('[data-ab-count]'),
@@ -1027,6 +1386,7 @@
       notesDialog, notesStatus: notesDialog.querySelector('.ab-notes-status'), notesList: notesDialog.querySelector('.ab-notes-list'),
       notesText: notesDialog.querySelector('#ab-note-text'), notesPin: notesDialog.querySelector('[data-ab-notes-pin]'), notesAnchorCount: notesDialog.querySelector('.ab-note-anchor-count'), notesAll: notesDialog.querySelector('.ab-notes-all'),
     };
+    bindChange(change);
     tray.addEventListener('click', onTrayClick);
     tray.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && chipsOpen) { e.preventDefault(); e.stopPropagation(); chipsOpen = false; renderTray(); el.count.focus({ preventScroll: true }); }

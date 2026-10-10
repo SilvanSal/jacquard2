@@ -179,7 +179,8 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
    delivery, honest receipts, complete-source change detection and piece-aware suggestions. Maintain these
    contracts while adding verbs; continue measuring human legibility separately from functional checks.
 3. Layer A: **Comment** implemented as pinned notes with explicit feedback submission through the normal bridge.
-4. Layer B: **Change intent** with impact preview. The required design round is recorded in [CHANGE.md](CHANGE.md);
+4. Layer B: **Change intent** with impact preview — first version implemented (assumption answers, requirement/criterion
+   lines, JSON Schema properties; impact paths, reviewed send, reconciliation). Next: one real end-to-end run.
    implement its first target parser and side-effect-free patch/impact preview before adding an apply path.
 5. Layer C: software views of the product (C4 / UML 2.5.1), one view type at a time.
 6. Layer D is demand-driven: a concrete underlying domain-claim problem can pull Caramel forward. There is no

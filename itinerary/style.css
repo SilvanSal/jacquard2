@@ -1639,3 +1639,52 @@ html:has(.app[data-mode="graph"]) .ab-composer .ab-md { background: #fafbfc; }
   .ab-tray, .ab-composer { transition: none; }
   .ab-tray.is-enter, .ab-composer.is-enter { transform: none; opacity: 1; }
 }
+
+/* ══ Change intent (actions-ui.js; CHANGE.md) — owned by the Change-intent work; keep edits inside this block ══
+   The panel reuses the composer's frame (.ab-composer). Current value, new value, reason; the impact is a one-line
+   summary that opens into evidence paths; the patch stays collapsed. No permanent chrome: the tray's "Change…"
+   appears only while the basket holds exactly one supported intent element. */
+.ab-change .ab-ch-current { margin: 0; padding: 6px 9px; border-left: 2px solid var(--border-strong); background: var(--surface-2);
+  border-radius: 0 6px 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; color: var(--text-2); }
+.ab-change .ab-ch-reason { min-height: 36px; }
+.ab-change select.ab-ch-pick { height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font: 12.5px var(--mono); }
+.ab-ch-impact, .ab-ch-diff { margin-top: 12px; }
+.ab-ch-impact > summary, .ab-ch-diff > summary { cursor: pointer; list-style: none; width: fit-content; border-radius: var(--r-sm); font-size: 13px; font-weight: 600; color: var(--text); }
+.ab-ch-impact > summary::-webkit-details-marker, .ab-ch-diff > summary::-webkit-details-marker { display: none; }
+.ab-ch-impact > summary::after, .ab-ch-diff > summary::after { content: " ›"; display: inline-block; margin-left: 2px; color: var(--muted); transition: transform .15s ease; }
+.ab-ch-impact[open] > summary::after, .ab-ch-diff[open] > summary::after { transform: rotate(90deg); }
+.ab-ch-diff > summary { color: var(--muted); }
+.ab-ch-impact-body { max-height: 300px; overflow: auto; margin-top: 6px; padding-right: 2px; }
+.ab-ch-list { display: grid; gap: 0; margin: 6px 0 0; padding: 0; list-style: none; }
+.ab-ch-list > li { padding: 5px 0; border-top: 1px solid var(--border); font-size: 12.5px; overflow-wrap: anywhere; }
+.ab-ch-list > li:first-child { border-top: 0; }
+.ab-ch-cat { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: var(--r-full); background: var(--surface-2); color: var(--muted); font-size: 11px; line-height: 17px; vertical-align: 1px; }
+.ab-ch-lab { font-weight: 600; }
+.ab-ch-sub-l { font-weight: 400; color: var(--muted); }
+.ab-ch-sub-l { font-weight: 400; color: var(--muted); }
+.ab-ch-hop { margin-left: 6px; font-size: 11px; color: var(--faint); }
+.ab-ch-path { margin: 2px 0 0; padding-left: 18px; color: var(--muted); font-size: 11.5px; }
+.ab-ch-rel { color: var(--faint); }
+.ab-ch-ev { font: 11px var(--mono); color: var(--accent-strong); }
+.ab-ch-limits-h { margin: 10px 0 2px; font-size: 11.5px; font-weight: 650; color: var(--muted); }
+.ab-ch-limits { margin: 0; padding-left: 18px; font-size: 11.5px; color: var(--muted); }
+.ab-ch-diffpre { max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 6px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); font: 11.5px/1.5 var(--mono); }
+.ab-ch-dl { display: block; padding: 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ab-ch-dl.is-a { background: var(--done-soft, #e3f3ea); color: var(--done, #1d7a47); }
+.ab-ch-dl.is-d { background: var(--warn-soft); color: var(--warn); }
+.ab-ch-dl.is-h, .ab-ch-dl.is-f { color: var(--faint); }
+.ab-ch-hashes, .ab-ch-after { max-height: 200px; overflow: auto; font-size: 11px; overflow-wrap: anywhere; }
+.ab-change .ab-c-foot { justify-content: flex-end; }
+.ab-change .ab-ch-hint { margin: 0 auto 0 0; text-align: left; }
+.ab-ch-brief { margin-left: 4px; font-weight: 650; text-decoration: underline; color: inherit; }
+.ab-ch-rec { margin: 10px 0; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
+.ab-ch-rec > p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.ab-ch-req { font-style: italic; }
+.ab-ch-rec-out { margin-top: 8px; }
+.ab-ch-rec-out > p { margin: 4px 0; }
+.ab-ch-rec-t.is-applied, .ab-ch-rec-t.is-applied-with-other-edits { color: var(--done, #1d7a47); }
+.ab-ch-rec-t.is-different, .ab-ch-rec-t.is-unresolved { color: var(--warn); }
+.ab-ch-rec-list > li.is-changed .ab-ch-cat { background: var(--accent-soft); color: var(--accent-strong); }
+.ab-ch-rec-list > li.is-unresolved .ab-ch-cat { background: var(--warn-soft); color: var(--warn); }
+@media (prefers-reduced-motion: reduce) { .ab-ch-impact > summary::after, .ab-ch-diff > summary::after { transition: none; } }
+/* ══ end Change intent ══ */

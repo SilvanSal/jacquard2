@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """actions.py — the itinerary's action primitive, backend half (pure standard library).
 
-    select element ids -> pick a verb (ask | brief) -> compose context from the MODEL -> queue it in the inbox
+    select element ids -> pick a verb (ask | brief; change via intent.py) -> compose context from the MODEL -> queue it in the inbox
     -> the UserPromptSubmit hook (hooks/itinerary-inbox.sh) attaches it to the person's next chat message.
 
 Used by serve.py (POST /__action) and by hooks/itinerary-inbox.sh (`python actions.py hook`).
@@ -512,7 +512,8 @@ def compose(state: dict, project_root: Path, verb: str, element_ids: list[str], 
 
 
 def summary_line(verb: str, n_elements: int, missing: int) -> str:
-    s = f"{'Brief' if verb == 'brief' else 'Ask'} queued · {n_elements} element{'s' if n_elements != 1 else ''}"
+    name = {"brief": "Brief", "ask": "Ask", "change": "Change"}.get(verb, str(verb).capitalize())
+    s = f"{name} queued · {n_elements} element{'s' if n_elements != 1 else ''}"
     if verb == "brief":
         s += f" · {missing} likely missing"
     return s
@@ -943,6 +944,7 @@ def action_history(inbox: Path) -> list[dict]:
                         "delivery_mode": o.get("delivery_mode"), "context_hash": o.get("context_hash"),
                         "delivery_hash": o.get("delivery_hash"), "delivery_error": o.get("delivery_error"),
                         "acknowledgement_basis": o.get("acknowledgement_basis"),
+                        "change_label": (o.get("change") or {}).get("label") if isinstance(o.get("change"), dict) else None,
                         "attempt_history": ([{k: v for k, v in event.items() if k != "packet_md"}
                                              for event in o.get("attempt_history", []) if isinstance(event, dict)]
                                             if isinstance(o.get("attempt_history"), list) else [])})

@@ -28,7 +28,27 @@ owner retained the full software-understanding/intent-steering ambition and manu
   queues feedback. Resolve/reopen uses versioned revisions; orphaned notes remain inspectable through All notes.
   Send as feedback prepares a Brief while preserving the current request, proposal and selection.
 - [CHANGE.md](CHANGE.md) completes the required Change intent / impact preview design round, grounded in the
-  pipeline's intent formats and iteration gates. Its runtime remains unimplemented.
+  pipeline's intent formats and iteration gates.
+
+## Completed 2026-10-10: Change intent, first vertical slice
+
+Implemented per CHANGE.md (details and limits in its "Implementation status"):
+`intent.py` (targets, side-effect-free patch preview, two-hop evidence-bearing impact narrowed to defined IDs,
+reconciliation, `check-base` CLI), verb `change` on `POST /__action` plus `POST /__change` (targets, reconcile)
+in `serve.py`, the conditional tray action **Change…** and its panel in `actions-ui.js`, and a delimited
+Change-intent block in `style.css`. The page never writes project files. A Send needs the reviewed preview, source
+fingerprint and target base hash; a stale target or changed impact evidence returns a refreshed preview (409).
+Claude checks the base version again before applying under Stage 11 triage and the normal gates. **Check what
+changed** in the receipt reconciles the request against the actual files, relations and test/review artifacts.
+`serve.py --demo-root <copy>` (tests) serves the demo from a project copy so browser checks never touch the bundled demo.
+
+Verification: `python -B -m unittest discover` passed 64 tests (23 new in `test_intent.py`), `build-state.py --check` passed,
+`TEST_FILTER=itinerary bash hooks/test-hooks.sh` 76 passed / 0 failed (its unknown-verb probe now uses `delete`),
+`node --check actions-ui.js` and `git diff --check` passed. In-browser checks against an isolated copy and inbox
+covered: A-02 change with impact and diff; Send (isolated inbox only); a stale send refused after a file edit, with the
+refreshed value and draft retained; a simulated Claude apply reconciled as *changed exactly as reviewed* (REQ-03
+changed, test-run result quoted); and an ambiguous A-04 explained with **Use Brief instead**. Checked at 1280 and
+600 px widths, with no script errors.
 
 The surrounding chrome has a separate source-based [clutter review](CLUTTER-REVIEW.md). These are proposals,
 not a mandate to move every control. Preserve visible project identity, current/waiting status and accessible
@@ -36,13 +56,13 @@ navigation; consider layout, legend and appearance changes only with a focused d
 
 ## Next build, in order
 
-1. **Change intent / impact preview implementation**, using CHANGE.md. Start with an unambiguous assumption
-   answer or identified requirement/criterion parser, then a side-effect-free complete patch preview and
-   evidence-bearing impact paths. Preserve full before/after content and hashes; ambiguous targets use Brief.
-   Send change requests through the existing reviewed bridge; Claude applies under normal gates and checks the
-   target version again. Add reconciliation against actual files/results before claiming the layer complete.
-2. **Problem-scoped C4/UML product views**, as in DESIGN.md and prompts/view-composer.md, after Change proves
-   itself. Full scope retained; one view answers one question. Interpretations stay separate from file facts.
+1. **Prove Change in real use, then widen it.** Run one actual change through Claude end to end (hook delivery,
+   `check-base`, Stage 11 triage, gates) and record what reconciliation got right or missed. Then consider, one at
+   a time: a "Change…" entry in the lens/cell (smallest hook into lens.js, owned by the map chrome), showing
+   Claude's **proposed** effects beside recorded impact, a superseding-ADR request flow (Stage 02.5 amend), and
+   further intent formats through explicit edit contracts. Keep the default surface unchanged.
+2. **Problem-scoped C4/UML product views**, as in DESIGN.md and prompts/view-composer.md, once Change has proved
+   itself in real use. Full scope retained; one view answers one question. Interpretations stay separate from file facts.
 3. Continue **human legibility evaluation (R4)** with actual reading, navigation and context-review tasks. The
    browser checks below establish functionality and fit, not first-time comprehension or exhaustive accessibility.
 
@@ -86,5 +106,5 @@ closes that actual gap. No permanent Caramel chrome, provider dependency by defa
   are normal project records. Runtime inboxes/attachments are not served as public static files.
 - No Caramel runtime integration, provider call or sibling-project modification has been made.
 
-The next implementation task is **Change intent**, following its recorded design. Keep the R1/R2/R3 contracts
+The next task is proving **Change intent** in a real session (see Next build). Keep the R1/R2/R3 contracts
 intact while extending the workflow; Caramel remains conditional on a concrete underlying domain-claim need.
