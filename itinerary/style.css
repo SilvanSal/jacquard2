@@ -1175,7 +1175,8 @@ html:has(.app) .toast, .app {
 /* the phase's own ornament (rings, ticks): drawn in its state's colour, finer as it goes outward */
 .span .pl-orn { fill: none; stroke: var(--rib-ink); stroke-width: .9; }
 .span .pl-orn-fine { stroke-width: .6; }
-.pl-orn-dots { stroke-dasharray: .2 1.6; stroke-linecap: round; stroke-width: 1.1; }   /* 03's dotted ring */
+.pl-orn-dots { stroke-dasharray: .2 1.6; stroke-linecap: round; stroke-width: 1.1; }   /* 04's pieces */
+.pl-orn-spoke { stroke-linecap: round; }   /* 03's structure */
 .span .pl-orn-tick { stroke-width: .8; stroke-linecap: round; }
 .span .pk-current .pl-orn { stroke: var(--accent); }
 .span .pk-blocked .pl-orn { stroke: var(--wait-node); }

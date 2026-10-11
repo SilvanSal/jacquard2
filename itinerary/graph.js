@@ -460,17 +460,22 @@
     return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}">${g}</g>`;
   }
   /* A phase body — the header's planets and the map's steps are one drawing (app.js draws the header with it). It grows
-   * with the pipeline: every phase keeps what the earlier ones had and adds one layer further out, so 01 is the bare
-   * nucleus and 06 the nucleus with everything round it — 02 + a ring · 03 + a hollow core and a dotted ring · 04 + a
-   * fine ring · 05 + eight ticks · 06 + twelve fine ticks and a double rim (radii in PR, × the body). Coloured by its
-   * state: done ink · current accent with a soft halo · blocked (waiting for you) warm with a ring · next grey with an
-   * orbit · later a small grey dot · missing / skipped a dashed outline. */
+   * with the pipeline, and every layer says what that phase added; each phase keeps the earlier layers:
+   *   01 start         the nucleus      — the ground rules the project rests on
+   *   02 your idea     a boundary ring  — the idea's scope: what is in, what is out
+   *   03 architecture  four spokes      — the load-bearing structure inside that scope
+   *   04 plan          a dotted orbit   — the work laid out as pieces around the core
+   *   05 build         outward ticks    — increments added and tested
+   *   06 finish        a double rim     — checked as a whole and sealed
+   * Radii in PR (× the body). Coloured by its state: done ink · current accent with a soft halo · blocked (waiting for
+   * you) warm with a ring · next grey with an orbit · later a small grey dot · missing / skipped a dashed outline. */
   const f2 = (v) => Math.round(v * 100) / 100;
-  const PR = { ring: 1.5, dots: 1.85, fine: 2.15, t0: 2.3, t1: 2.65, f0: 2.4, f1: 2.6, rim1: 2.85, rim2: 3.05 };
-  const LV_OUT = [1, PR.ring, PR.dots, PR.fine, PR.t1, PR.rim2];   // how far each level's body reaches (× the body)
+  const PR = { ring: 1.5, sp0: 1.12, plan: 1.95, t0: 2.2, t1: 2.55, rim1: 2.8, rim2: 3.0 };
+  const LV_OUT = [1, PR.ring, PR.ring, PR.plan, PR.t1, PR.rim2];   // how far each level's body reaches (× the body)
+  const LAYER_MEANING = ['the ground rules', 'the scope', 'the structure', 'the pieces', 'tested increments', 'checked and sealed'];
   function planetSvg(kind, x, y, r, level = 0) {
     const C = (cls, rr) => `<circle class="${cls}" cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}"/>`;
-    const ticks = (n, a0, a1, off, cls) => {
+    const rays = (n, a0, a1, off, cls) => {
       let d = '';
       for (let i = 0; i < n; i++) {
         const t = ((i + off) / n) * Math.PI * 2;
@@ -478,15 +483,13 @@
       }
       return `<path class="${cls}" d="${d}"/>`;
     };
-    const solid = kind === 'done' || kind === 'current' || kind === 'blocked';
     const k = r * (kind === 'later' || kind === 'skipped' ? 0.7 : kind === 'next' ? 0.82 : 1);   // layers scale with the body
     let orn = '';
-    if (level >= 1) orn += C('pl-orn', k * PR.ring);
-    if (level >= 2) orn += C('pl-orn pl-orn-dots', k * PR.dots);
-    if (level >= 3) orn += C('pl-orn pl-orn-fine', k * PR.fine);
-    if (level >= 4) orn += ticks(8, k * PR.t0, k * PR.t1, 0, 'pl-orn pl-orn-tick');
-    if (level >= 5) orn += ticks(12, k * PR.f0, k * PR.f1, 0.5, 'pl-orn pl-orn-fine pl-orn-tick') + C('pl-orn pl-orn-fine', k * PR.rim1) + C('pl-orn pl-orn-fine', k * PR.rim2);
-    const kiln = level >= 2 && solid ? C('pl-kiln', r * 0.5) : '';
+    if (level >= 1) orn += C('pl-orn', k * PR.ring);                                            // 02 the scope
+    if (level >= 2) orn += rays(4, k * PR.sp0, k * PR.ring, 0.125, 'pl-orn pl-orn-spoke');      // 03 the structure
+    if (level >= 3) orn += C('pl-orn pl-orn-dots', k * PR.plan);                                // 04 the pieces
+    if (level >= 4) orn += rays(8, k * PR.t0, k * PR.t1, 0, 'pl-orn pl-orn-tick');              // 05 tested increments
+    if (level >= 5) orn += C('pl-orn pl-orn-fine', k * PR.rim1) + C('pl-orn pl-orn-fine', k * PR.rim2);   // 06 sealed
     let body;
     if (kind === 'done') body = C('pl pl-done', r);
     else if (kind === 'current') body = `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
@@ -495,7 +498,7 @@
     else if (kind === 'missing') body = C('pl pl-skip pl-missing', r * 0.85);
     else if (kind === 'skipped') body = C('pl pl-skip', r * 0.7);
     else body = C('pl pl-later', r * 0.7);
-    return `<g class="pl-body pk-${kind}">${body}${kiln}${orn}</g>`;
+    return `<g class="pl-body pk-${kind}" data-adds="${LAYER_MEANING[Math.max(0, Math.min(5, level))]}">${body}${orn}</g>`;
   }
   // the map's states → the planet's kinds (partly done is a solid body: its growing halo says how far)
   const PK = { done: 'done', partial: 'done', current: 'current', waiting: 'blocked', next: 'next', future: 'later', skipped: 'skipped', missing: 'missing' };
@@ -2057,6 +2060,11 @@
             <span class="lg-now">${lgState('current')}Working now</span>
             <span class="lg-wait">${lgState('waiting')}Waiting for you</span>
             <span class="lg-skip">${lgState('skipped')}Skipped</span>
+          </div>
+          <div class="lg-more lg-grow">
+            <span class="lg-mo lg-mo-k">A step grows with its phase</span>
+            ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
+              .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
           </div>
                 <div class="lg-more">
             <span class="lg-mo lg-mo-k">Motion</span>

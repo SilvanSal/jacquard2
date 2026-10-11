@@ -136,5 +136,11 @@ test('the planet body is the header phase body (levels and kinds)', () => {
   const p0 = GX.planetSvg('done', 0, 0, 10, 0), p5 = GX.planetSvg('current', 0, 0, 10, 5);
   assert.match(p0, /class="pl pl-done" cx="0" cy="0" r="10"/);
   assert.doesNotMatch(p0, /pl-orn/);
-  assert.match(p5, /pl-now/); assert.match(p5, /r="24"/); assert.match(p5, /r="22"/); assert.match(p5, /pl-kiln/);
+  assert.match(p5, /pl-now/);
+  // every phase keeps the earlier layers and adds one: scope ring, structure spokes, pieces, tested ticks, sealed rim
+  for (const cls of ['pl-orn"', 'pl-orn-spoke', 'pl-orn-dots', 'pl-orn-tick', 'pl-orn-fine']) assert.ok(p5.includes(cls), cls);
+  assert.match(p5, /r="30"/); assert.match(p5, /r="28"/); assert.doesNotMatch(p5, /pl-kiln/);
+  const p2 = GX.planetSvg('done', 0, 0, 10, 2);
+  assert.match(p2, /pl-orn-spoke/); assert.doesNotMatch(p2, /pl-orn-dots/);
+  assert.match(p5, /data-adds="checked and sealed"/);
 });
