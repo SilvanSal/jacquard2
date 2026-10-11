@@ -175,6 +175,60 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(json.dumps(s), json.dumps(again))
 
 
+class ReferenceTests(unittest.TestCase):
+    """`references`: a text file naming another file of the project, each mention with its line (MODEL.md §5)."""
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = r = Path(self.temp.name) / "docs project"
+        r.mkdir()
+        write(r, "README.md", "# Demo\n\nSee [the guide](docs/guide.md#start) and `agents/architect.md`.\n"
+                              "Online: [site](https://example.com/docs/guide.md), missing: [x](docs/nope.md)\n")
+        write(r, "docs/guide.md", "Back to [[README]]. Also [[notes|the notes]] and ../agents/architect.md here.\n")
+        write(r, "docs/notes.md", "Plain text, no paths. version 1.2 and e.g. nothing.\n")
+        write(r, "agents/architect.md", "Reads pipeline/02-plan.md and templates/adr.md (not there).\n")
+        write(r, "pipeline/02-plan.md", "x\n")
+        write(r, "conf/api.yaml", "schema:\n  $ref: '../docs/guide.md'\n")
+        write(r, "web/index.html", '<script src="app.js"></script><a href="../README.md">home</a>\n')
+        write(r, "web/app.js", "import './util.js';\n")
+        write(r, "web/util.js", "export const x = 1;\n")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_links_wikilinks_paths_yaml_and_html_resolve_with_evidence(self):
+        st = state_of(self.root)
+        s = st["structure"]
+        ref = {(r["from"][5:], r["to"][5:]): r for r in s["relations"] if r["type"] == "references"}
+        self.assertEqual(set(ref), {
+            ("README.md", "docs/guide.md"), ("README.md", "agents/architect.md"),
+            ("docs/guide.md", "README.md"), ("docs/guide.md", "docs/notes.md"), ("docs/guide.md", "agents/architect.md"),
+            ("agents/architect.md", "pipeline/02-plan.md"),
+            ("conf/api.yaml", "docs/guide.md"),
+            ("web/index.html", "web/app.js"), ("web/index.html", "README.md"),
+        })
+        ev = ref[("README.md", "docs/guide.md")]["evidence"]
+        self.assertEqual([(e["path"], e["line"]) for e in ev], [("README.md", 3)])     # the URL on line 4 is not one
+        self.assertIn("guide", ev[0]["snippet"])
+        self.assertTrue(ev[0]["via"].startswith("link "))
+        self.assertTrue(ref[("docs/guide.md", "README.md")]["evidence"][0]["via"].startswith("wikilink "))
+        # an import's line is an import, not a reference as well
+        self.assertNotIn(("web/app.js", "web/util.js"), ref)
+        self.assertEqual(s["stats"]["references"], 9)
+        # references count for centrality and region links like imports and calls
+        els = {e["id"]: e for e in s["elements"]}
+        self.assertEqual(els["file:docs/guide.md"]["centrality"], 4)
+        self.assertGreaterEqual(els["region:docs"]["centrality"], 3)
+        self.assertEqual(bs.validate_model(st["model"], TYPES), [])
+        self.assertEqual(json.dumps(s), json.dumps(state_of(self.root)["structure"]))
+
+    def test_a_mention_per_line_and_target_counts_once_and_self_mentions_do_not(self):
+        write(self.root, "docs/notes.md", "notes.md names itself; docs/guide.md and [g](guide.md) on one line\n")
+        s = state_of(self.root)["structure"]
+        ref = {(r["from"][5:], r["to"][5:]): r for r in s["relations"] if r["type"] == "references"}
+        self.assertNotIn(("docs/notes.md", "docs/notes.md"), ref)
+        self.assertEqual(len(ref[("docs/notes.md", "docs/guide.md")]["evidence"]), 1)
+
+
 class GitignoreTests(unittest.TestCase):
     def test_double_star_matches_zero_or_more_folders(self):
         with tempfile.TemporaryDirectory() as tmp:

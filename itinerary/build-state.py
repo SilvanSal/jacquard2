@@ -1721,7 +1721,7 @@ class Builder:
 MODEL_VERSION = 1
 MODEL_STATES = ("done", "current", "waiting", "next", "partial", "later", "skipped", "looks-skipped")
 # imports / calls: the project's own structure (code facts, see "the structure" below)
-MODEL_BUILTIN_RELATIONS = ("flow", "contains", "writes", "reads", "loop", "imports", "calls")
+MODEL_BUILTIN_RELATIONS = ("flow", "contains", "writes", "reads", "loop", "imports", "calls", "references")
 MODEL_NO_EVIDENCE = ("flow", "contains")
 # connections.json ids-rule name -> element kind; a rule may say so itself with an `"element": "decision"` key
 MODEL_ID_RULES = {"Assumption": "decision", "Decision record": "decision", "Driver": "decision",
@@ -2397,7 +2397,7 @@ def check_model(root: Path, label: str, now: float) -> tuple[list[str], str]:
     st = (s or {}).get("stats") or {}
     return errs, (f"model ({label}, {modes[0]}): {len(models[0]['elements'])} elements ({fmt(by_kind)}); "
                   f"{len(models[0]['relations'])} relations ({fmt(by_type)}); structure: {st.get('regions', 0)} regions, "
-                  f"{st.get('files', 0)} files, {st.get('imports', 0)} imports, {st.get('calls', 0)} calls"
+                  f"{st.get('files', 0)} files, {st.get('imports', 0)} imports, {st.get('calls', 0)} calls, {st.get('references', 0)} references"
                   + (f", truncated {sorted(k for k in s['truncated'] if k != 'limits')}" if (s or {}).get("truncated") else ""))
 
 
@@ -2411,7 +2411,8 @@ def check_model(root: Path, label: str, now: float) -> tuple[list[str], str]:
 # progress.
 # STRUCTURE (both modes; `structure` in state.json, and the model itself in plain mode): regions = top-level folders
 # (a conventional container such as src/ or packages/ is split one level deeper), the files inside them (`contains`),
-# and evidenced `imports` / `calls` between files from the code facts (itinerary/facts/extract.py: Python, JS/TS, SQL).
+# and evidenced `imports` / `calls` between files from the code facts (itinerary/facts/extract.py: Python, JS/TS, SQL),
+# plus `references`: a text file naming another file (Markdown / wiki links, paths in text, YAML / JSON / HTML paths).
 # Bounded and deterministic: fixed caps (files, relations, evidence per relation), picked round-robin across regions in
 # path order, and every cut is reported in `structure.truncated` — never silent. Recency comes from the one git log the
 # Project already runs (commit times; the file time when a file is not in that window).
@@ -2444,6 +2445,16 @@ STRUCT_SKIP_NAMES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry
 STRUCT_LANG = {".py": "Python", ".js": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript", ".jsx": "JavaScript",
                ".ts": "TypeScript", ".tsx": "TypeScript", ".mts": "TypeScript", ".cts": "TypeScript", ".sql": "SQL"}
 _FACTS_CACHE: dict = {}           # (root, files with size + mtime) -> facts; the page server rebuilds every few seconds
+_REFS_CACHE: dict = {}            # (path, size, mtime) -> the path-like mentions in a file (references, below)
+# references: a document (or any text file) names another file of the project — a Markdown link [x](path), a
+# [[wikilink]], a path in backticks or plain text, a YAML / JSON path value ($ref: …), an HTML src / href. Each mention
+# must resolve to a kept file: relative to the citing file, or (a path with a folder) to the project root; a wikilink
+# also by its unique file name. URLs, anchors and paths that do not exist are ignored.
+STRUCT_REF_MAX_PER_FILE = 400     # mentions read per file (a generated index must not flood the structure)
+_REF_MD = re.compile(r"\[[^\]\n]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_REF_WIKI = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
+_REF_ATTR = re.compile(r"\b(?:src|href)\s*=\s*[\"']([^\"'#?\s]+)")
+_REF_PATH = re.compile(r"(?<![\w@/.\-:])((?:\.{1,2}/)*[\w\-]+(?:[./][\w\-]+)*\.[A-Za-z][A-Za-z0-9]{0,7})(?![\w/\-])")
 
 
 def stage_evidence_globs(catalogue: dict) -> list[tuple[str, str]]:
@@ -2656,6 +2667,12 @@ class StructureBuilder:
                 if len(where) == 1:
                     add(f["path"], next(iter(where)), "calls", f, "call " + str(f.get("callee") or f["target"]))
 
+        # references: documents (and any other text file) naming another file, each mention with its line
+        taken = {(x[0], x[1]) for ev in evidence.values() for x in ev}     # a line already read as an import / call
+        for a, line, via, snip, b in self.references(files, kept):
+            if (a, line) not in taken:
+                evidence.setdefault(("file:" + a, "file:" + b, "references"), set()).add((a, line, via[:120], snip))
+
         relations = []
         for (a, b, typ), ev in evidence.items():
             items = sorted(ev)
@@ -2737,18 +2754,104 @@ class StructureBuilder:
                                    "evidence_per_relation": STRUCT_MAX_EVIDENCE, "walk": STRUCT_MAX_WALK}
         n_imp = sum(1 for r in relations if r["type"] == "imports")
         n_call = sum(1 for r in relations if r["type"] == "calls")
+        n_ref = sum(1 for r in relations if r["type"] == "references")
         return {
             "version": STRUCTURE_VERSION,
             "recent_days": RECENT_DAYS,
             "last_change": iso(latest),
             "stats": {"regions": len(regions), "files": len(files), "code_files": len(code), "parsed": len(parse),
-                      "imports": n_imp, "calls": n_call, "skipped_large": cut["too_large"],
+                      "imports": n_imp, "calls": n_call, "references": n_ref, "skipped_large": cut["too_large"],
                       "fact_errors": len(facts["errors"])},
             "truncated": truncated or None,
             "fact_errors": facts["errors"][:20],
             "elements": [elements[k] for k in sorted(elements)],
             "relations": relations,
         }
+
+    def references(self, files: list[str], kept: set) -> list[tuple]:
+        """(citing, line, via, snippet, cited) for every mention in a kept text file that resolves to another kept file.
+        Deterministic: files in path order, lines in order, one entry per (citing, line, cited)."""
+        by_name: dict[str, list[str]] = {}
+        for f in files:
+            by_name.setdefault(f.rsplit("/", 1)[-1].lower(), []).append(f)
+        lower = {f.lower(): f for f in files}
+
+        def norm(base: str, rel: str):
+            parts = [p for p in base.split("/") if p] if base else []
+            for seg in rel.split("/"):
+                if seg in ("", "."):
+                    continue
+                if seg == "..":
+                    if not parts:
+                        return None
+                    parts.pop()
+                else:
+                    parts.append(seg)
+            return "/".join(parts)
+
+        def resolve(src: str, raw: str, wiki: bool = False):
+            t = raw.strip().strip("'\"`").split("#", 1)[0].split("?", 1)[0]
+            if not t or re.match(r"^[a-zA-Z][\w+.-]*:", t) or t.startswith("//") or len(t) > 240:
+                return None
+            try:
+                from urllib.parse import unquote
+                t = unquote(t)
+            except Exception:  # noqa: BLE001
+                pass
+            here = src.rsplit("/", 1)[0] if "/" in src else ""
+            cands = [norm(here, t)]
+            if "/" in t.strip("./") or t.startswith("/"):
+                cands.append(norm("", t.lstrip("/")))
+            if wiki:
+                cands += [c + ".md" for c in cands if c]
+            for c in cands:
+                if c and c != src and c in kept:
+                    return c
+            if wiki:
+                name = t.rsplit("/", 1)[-1].lower()
+                hits = by_name.get(name) or by_name.get(name + ".md") or []
+                if len(hits) == 1 and hits[0] != src:
+                    return hits[0]
+                hit = lower.get(t.lower()) or lower.get(t.lower() + ".md")
+                if hit and hit != src:
+                    return hit
+            return None
+
+        out = []
+        for src in files:
+            f = self.root / src
+            key = _stat_key(f)
+            if (key[0] or 0) > STRUCT_MAX_PARSE_BYTES:
+                continue
+            ck = (str(f), key)
+            mentions = _REFS_CACHE.get(ck)
+            if mentions is None:
+                mentions = []
+                try:
+                    text = f.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    text = ""
+                if "\x00" not in text[:4096]:
+                    for i, line in enumerate(text.splitlines(), 1):
+                        if len(mentions) >= STRUCT_REF_MAX_PER_FILE:
+                            break
+                        if len(line) > 4000:
+                            continue
+                        for rx, kind in ((_REF_MD, "link"), (_REF_WIKI, "wiki"), (_REF_ATTR, "attr"), (_REF_PATH, "path")):
+                            for m in rx.finditer(line):
+                                mentions.append((i, kind, m.group(1), m.start(1), line))
+                if len(_REFS_CACHE) > 20000:
+                    _REFS_CACHE.clear()
+                _REFS_CACHE[ck] = mentions
+            seen = set()
+            for i, kind, raw, pos, line in mentions:
+                b = resolve(src, raw, kind == "wiki")
+                if not b or (i, b) in seen:
+                    continue
+                seen.add((i, b))
+                via = {"link": "link ", "wiki": "wikilink ", "attr": "src/href ", "path": "names "}[kind] + raw.strip()
+                out.append((src, i, via, snippet_of(line, pos), b))
+        return out
 
     def element(self, eid, kind, label, parent, path, first, last, facts, **extra) -> dict:
         e = {"id": eid, "kind": kind, "label": label, "state": None, "progress": None, "attention": None,
@@ -3009,7 +3112,7 @@ def main() -> int:
     if not args.quiet and data.get("mode") == "plain":
         st = (data.get("structure") or {}).get("stats") or {}
         print(f"build-state: wrote {out} - plain repository: {st.get('regions', 0)} regions, {st.get('files', 0)} files, "
-              f"{st.get('imports', 0)} imports, {st.get('calls', 0)} calls; model: {len(data['model']['elements'])} elements, "
+              f"{st.get('imports', 0)} imports, {st.get('calls', 0)} calls, {st.get('references', 0)} references; model: {len(data['model']['elements'])} elements, "
               f"{len(data['model']['relations'])} relations"
               + (f"; truncated: {', '.join(k for k in data['structure']['truncated'] if k != 'limits')}"
                  if data["structure"].get("truncated") else ""))

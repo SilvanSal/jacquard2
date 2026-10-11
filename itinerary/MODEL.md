@@ -30,16 +30,16 @@ compatibility until the views have moved over). Engine code may rely only on wha
 | `defined_at` | `{path, line}` or null | Where an ID-element (decision, criterion) is defined. |
 | `time` | `{started, finished, duration_s}` or null | ISO times; durations computed, never estimated by an LLM. |
 | `facts` | list of `{label, value}` | Short derived facts (counts, verdicts) shown in cells/cards. |
-| `centrality`, `recent`, `file_count` | int, bool, int | Structure elements only (§5): distinct neighbours over `imports`/`calls` (for a region: distinct neighbouring regions); last change within `RECENT_DAYS`; a region's number of files. `time.finished` is the last change. |
+| `centrality`, `recent`, `file_count` | int, bool, int | Structure elements only (§5): distinct neighbours over `imports`/`calls`/`references` (for a region: distinct neighbouring regions); last change within `RECENT_DAYS`; a region's number of files. `time.finished` is the last change. |
 
 ### Relation
 | Field | Type | Meaning |
 |---|---|---|
 | `from`, `to` | element ids | Direction = "from draws on / depends on to" for references; "from precedes to" for flow. |
-| `type` | string | A `connections.json` type id (`links`, `traceability`, `code`, `sources`, …) or a built-in: `flow` (process order), `contains` (phase → stage/piece, problem/stage → view, region → file; view containment cites the view file), `writes` (stage → file), `reads` (stage → file it consumes), `loop` (way back), `imports` / `calls` (file → file, from the code facts; §5). |
+| `type` | string | A `connections.json` type id (`links`, `traceability`, `code`, `sources`, …) or a built-in: `flow` (process order), `contains` (phase → stage/piece, problem/stage → view, region → file; view containment cites the view file), `writes` (stage → file), `reads` (stage → file it consumes), `loop` (way back), `imports` / `calls` (file → file, from the code facts; §5), `references` (file → file: a text file names another; §5). |
 | `evidence` | list of `{path, line, snippet, via}` | Where this relation is written down. **Required for every relation except `flow`/`contains`** — no evidence, no relation. |
 | `weight` | integer | Number of evidence items (for "+N" and line weight). |
-| `evidence_total` | integer | `imports` / `calls` only: how many places were found; `evidence` keeps the first `STRUCT_MAX_EVIDENCE` (6) of them, sorted by path and line. |
+| `evidence_total` | integer | `imports` / `calls` / `references` only: how many places were found; `evidence` keeps the first `STRUCT_MAX_EVIDENCE` (6) of them, sorted by path and line. |
 
 ## 2. Rules
 
@@ -110,13 +110,13 @@ elements.
 ```json
 "structure": {
   "version": 1, "recent_days": 14, "last_change": "<ISO>",
-  "stats": { "regions": 5, "files": 37, "code_files": 31, "parsed": 31, "imports": 22, "calls": 16,
+  "stats": { "regions": 5, "files": 37, "code_files": 31, "parsed": 31, "imports": 22, "calls": 16, "references": 40,
              "skipped_large": 0, "fact_errors": 0 },
   "truncated": null | { "files": {"total", "kept"}, "regions": {"total", "kept"}, "relations": {"total", "kept"},
                         "evidence": {"relations", "kept_per_relation"}, "walk": {"stopped_after"}, "limits": {…} },
   "fact_errors": [ …first 20 extractor errors… ],
   "elements": [ region and file elements (§1 shape + centrality, recent, file_count) ],
-  "relations": [ contains (region → file, no evidence), imports, calls ]
+  "relations": [ contains (region → file, no evidence), imports, calls, references ]
 }
 ```
 
@@ -128,6 +128,12 @@ elements.
 - **imports**: a resolved import or re-export fact (`resolved_path`) from one kept file to another. **calls**: a
   resolved call fact whose target (a qualified name) is defined in exactly one other kept file. Evidence =
   `{path, line, snippet, via}` of the import / call; deduplicated per (path, line). Same-file calls are not relations.
+- **references**: a kept text file names another kept file — a Markdown link `[x](path)`, a `[[wikilink]]` (also by its
+  unique file name), a path in backticks or plain text, a YAML / JSON path value (`$ref: …`), an HTML `src` / `href`.
+  A mention resolves relative to the citing file, or (a path with a folder) to the project root; URLs, anchors and
+  paths that do not exist are ignored, and so is a line already read as an import or call. Evidence = `{path, line,
+  snippet, via}` (`via`: `link …`, `wikilink …`, `names …`, `src/href …`); one per (line, target); at most 400 mentions
+  read per file. They share the connection cap and count for centrality like imports and calls.
 - **Bounded, deterministic**: at most 500 files (round-robin across regions in path order, code first), 2,500
   connections (the best-evidenced first), 6 evidence items per connection, 20,000 directory entries walked; each cut is
   named in `truncated`. Same files and clock in → same structure out. Code files over 400 KB are kept but not parsed
