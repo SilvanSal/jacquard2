@@ -310,6 +310,12 @@
   const REACH = { done: 1.75, partial: 3.55, current: 4.7, waiting: 4.0, next: 2.75 };   // in circle radii
   const reach = (n) => REACH[n.vis] || 1.45;
   const coreR = (v, R) => (v === 'current' ? R * 1.28 : v === 'waiting' ? R * 1.15 : v === 'future' || v === 'skipped' ? R * 0.72 : v === 'missing' ? R * 0.8 : R);
+  // the page's animation clock in seconds (document timeline): see haloSvg
+  const clockNow = () => {
+    const tl = typeof document !== 'undefined' && document.timeline && document.timeline.currentTime;
+    return (tl != null && tl !== false ? Number(tl) : typeof performance !== 'undefined' ? performance.now() : 0) / 1000;
+  };
+  const clockVar = () => `--t:${clockNow().toFixed(3)}`;
   const smooth = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
   // a contour around the centre that stands out only over part of the circle: e(θ) 0 … 1 pulls it in towards
   // `base` (hidden under the circle) where the halo has not grown yet
@@ -359,7 +365,7 @@
    *  · the strands: hairline contours of the same field, bundled into growth rings, each fading out across the
    *    halo (a gradient stroke) — or, for a growing halo, rising from the circle and reaching to its own front.
    * o: f = reach 0 … 1 · amp = how loose · drift = how lopsided (× R) · dens = ink · bands = rings of strands ·
-   * sweep = the share of the circle grown (partly done) · live = morph along the field (SMIL; one node only). */
+   * sweep = the share of the circle grown (partly done) · live = its layers drift (CSS transforms only; one node only). */
   function cloud(n, uid, o) {
     const R = n.R;
     const seed = hash(n.id) + 7;
@@ -374,25 +380,26 @@
     const field = harmonics(seed + 3, o.amp);
     const fieldAt = (u, extra) => field.map((h) => ({ k: h.k, a: h.a * (0.45 + 0.75 * u), p: h.p + u * 0.9 * h.s, s: h.s })).concat(extra || []);
     const NP = sweep ? 48 : 28;
-    const anim = (r, H, cx, cy, dur, ph, env) => {
-      const a = polar(r, H, cx, cy, 0, NP, env, base);
-      if (!o.live) return [a, ''];
-      const b = polar(r, H, cx, cy, 0.9 + ph, NP, env, base), c = polar(r, H, cx, cy, -0.8 - ph, NP, env, base);
-      return [a, `<animate attributeName="d" dur="${dur}s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.33;.67;1" keySplines=".45 0 .55 1;.45 0 .55 1;.45 0 .55 1" values="${a};${b};${c};${a}"/>`];
-    };
+    // the shape is drawn once; a live cloud moves only by transform (compositor-driven, never a per-frame redraw of a
+    // blurred path): each layer drifts — turns and swells a little — on its own period and phase (see .hl in style.css)
+    const shape = (r, H, cx, cy, env) => polar(r, H, cx, cy, 0, NP, env, base);
+    const sway = (inner, dur, ph, rev) => `<g class="hl${rev ? ' hl-r' : ''}" style="--hd:${dur.toFixed(1)}s;--hp:${(-ph * dur).toFixed(2)}s">${inner}</g>`;
+    const bf = `url(#g-blur-${String(blur).replace('.', '_')})`;
     const LAY = 6;
     let body = '';
     for (let i = 0; i < LAY; i++) {
       const u = 1 - i / LAY;                              // 1 = outermost
       const r = R0 + 2 + (Rh - R0 - 2) * u;
       const env = sweep ? sweepEnv(a0, o.sweep, u * 0.22 + rnd() * 0.1 - 0.12) : null;
-      const [d, an] = anim(r, fieldAt(u), dx * u * u, dy * u * u, 10 + i * 1.7, i * 0.2, env);
-      body += `<path class="hb" d="${d}" fill-opacity="${Math.min(0.24, (0.028 + 0.034 * (1 - u)) * o.dens).toFixed(3)}">${an}</path>`;
+      const d = shape(r, fieldAt(u), dx * u * u, dy * u * u, env), fo = Math.min(0.24, (0.028 + 0.034 * (1 - u)) * o.dens).toFixed(3);
+      // live: each layer carries its own blur inside its moving group, so the layer is rasterised blurred once
+      body += o.live ? sway(`<path class="hb" d="${d}" fill-opacity="${fo}" filter="${bf}"/>`, 10 + i * 1.7, i * 0.2, i % 2) : `<path class="hb" d="${d}" fill-opacity="${fo}"/>`;
     }
     const PER = 4;
     let fil = '', grads = '', i = 0;
     for (let bd = 0; bd < o.bands; bd++) {
       const u = (bd + 1) / 3;
+      let band = '';
       for (let s = 0; s < PER; s++, i++) {
         const off = (s - (PER - 1) / 2) * (1.1 + 0.5 * u) + (rnd() - 0.5) * 0.8;
         const r = R0 + 2.2 + (RF - R0 - 2.2) * (0.06 + 0.86 * u) * (0.12 + 0.88 * o.f) + off;
@@ -404,17 +411,19 @@
           // a growth ring drawn as far as it has grown: from a ragged root to a ragged front (the longer, the fainter)
           const st = (rnd() - 0.3) * 0.22, lag = (rnd() - 0.25) * 0.55 + (1 - u) * 0.12;
           const span = Math.max(0.3, Math.min(TAU - 0.05, o.sweep * TAU - lag - st));
-          fil += `<path class="hm hp" d="${arc(r, fieldAt(u, own), a0 + st, span)}" stroke-opacity="${Math.min(0.7, o1 * (1.9 - 0.5 * lag)).toFixed(3)}"/>`;
+          band += `<path class="hm hp" d="${arc(r, fieldAt(u, own), a0 + st, span)}" stroke-opacity="${Math.min(0.7, o1 * (1.9 - 0.5 * lag)).toFixed(3)}"/>`;
           continue;
         }
-        const [d, an] = anim(r, fieldAt(u, own), dx * u, dy * u, 12 + i * 1.3, 0.3 + i * 0.07);
+        const d = shape(r, fieldAt(u, own), dx * u, dy * u);
         const ga = ang + Math.PI + (rnd() - 0.5) * 2.2;     // where the strand is strongest (mostly away from the drift)
         const gx = Math.cos(ga) * r, gy = Math.sin(ga) * r;
         grads += `<linearGradient id="${uid}-f${i}" gradientUnits="userSpaceOnUse" x1="${r1(gx)}" y1="${r1(gy)}" x2="${r1(-gx)}" y2="${r1(-gy)}"><stop offset="0" class="hs" stop-opacity="${o1.toFixed(3)}"/><stop offset=".62" class="hs" stop-opacity="${(o1 * (o.even || 0.3)).toFixed(3)}"/><stop offset="1" class="hs" stop-opacity="${(o.floor || 0).toFixed(3)}"/></linearGradient>`;
-        fil += `<path class="hm" d="${d}" stroke="url(#${uid}-f${i})">${an}</path>`;
+        band += `<path class="hm" d="${d}" stroke="url(#${uid}-f${i})"/>`;
       }
+      // a ring of strands drifts as one, against its neighbours: they cross, part and merge (braided, not grooved)
+      fil += o.live && !sweep ? sway(band, 12 + bd * 3.9, 0.3 + bd * 0.28, !(bd % 2)) : band;
     }
-    return `${grads}<g filter="url(#g-blur-${String(blur).replace('.', '_')})">${body}</g>${o.spin ? `<g class="spin spin-slow">${fil}</g>` : fil}`;
+    return `${grads}${o.live ? body : `<g filter="${bf}">${body}</g>`}${o.spin ? `<g class="spin spin-slow">${fil}</g>` : fil}`;
   }
   // a thin, slightly irregular ring at q·R (the done membrane, the up-next orbit, the orbits of "now")
   const ring = (n, q, k, amp, cls) => `<path class="${cls}" d="${contour(n.R * q, harmonics(hash(n.id) + k, amp), 0, 0, 0, 24)}"/>`;
@@ -432,12 +441,9 @@
       for (let k = 9; k <= 16; k++) H.push({ k, a: amp * (0.35 + rnd() * 0.65) * Math.sqrt(9 / k), p: rnd() * TAU, s: 1 });
       return contour(rq, H, 0, 0, 0, 72);
     };
-    const edge = (rq, cls) => {
-      const d0 = frame(0, rq);
-      if (!live) return `<path class="${cls}" d="${d0}"/>`;
-      return `<path class="${cls}" d="${d0}"><animate attributeName="d" dur="${(0.95 - 0.5 * a.level).toFixed(2)}s" repeatCount="indefinite" values="${[d0, frame(1, rq), frame(2, rq), frame(3, rq), d0].join(';')}"/></path>`;
-    };
-    return `<g class="trem tk-${esc(a.kind)}${live ? ' is-live' : ''}">${edge(q, 'htr')}${edge(q * 0.84, 'htr htr-2')}</g>`;
+    // live: the four frames stacked, cross-faded in turn by opacity alone (compositor-driven; no per-frame path redraw)
+    const edge = (rq, cls) => (live ? [0, 1, 2, 3].map((f) => `<path class="${cls} trf" style="--k:${f}" d="${frame(f, rq)}"/>`).join('') : `<path class="${cls}" d="${frame(0, rq)}"/>`);
+    return `<g class="trem tk-${esc(a.kind)}${live ? ' is-live' : ''}"${live ? ` style="--td:${(0.95 - 0.5 * a.level).toFixed(2)}s;${clockVar()}"` : ''}>${edge(q, 'htr')}${edge(q * 0.84, 'htr htr-2')}</g>`;
   }
   // waiting for you: three concentric organic ripples, each growing outwards and fading (still under reduced motion)
   const ripples = (n) => `<g class="rips">${[0, 1, 2].map((i) => `<g class="rip" style="--i:${i}">${ring(n, 1.6, 40 + i, 0.07, 'hrip')}</g>`).join('')}</g>`;
@@ -457,7 +463,9 @@
     } else if (v === 'waiting') g = cloud(n, uid, { f: 0.62, amp: 0.1, drift: 0.2, dens: 2.3, bands: 2, strand: 1.3, spin }) + ripples(n);
     else if (v === 'next') g = orbit(n);
     else return '';
-    return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}">${g}</g>`;
+    // --t: the shared clock at the moment this markup is made (= inserted): every halo animation subtracts it from its
+    // delay, so a redrawn halo (a state poll, a camera move) continues its cycle where the old one was, never restarts
+    return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}" style="${clockVar()}">${g}</g>`;
   }
   /* A phase body — the header's planets and the map's steps are one drawing (app.js draws the header with it). It grows
    * with the pipeline, and every layer says what that phase added; each phase keeps the earlier layers:
@@ -492,7 +500,7 @@
     if (level >= 5) orn += C('pl-orn pl-orn-fine', k * PR.rim1) + C('pl-orn pl-orn-fine', k * PR.rim2);   // 06 sealed
     let body;
     if (kind === 'done') body = C('pl pl-done', r);
-    else if (kind === 'current') body = `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
+    else if (kind === 'current') body = `<g class="nd-live" style="${clockVar()}">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
     else if (kind === 'blocked') body = C('pl-ring', r + 3) + C('pl pl-wait', r * 1.05);
     else if (kind === 'next') body = C('pl-orbit', r + 3.2) + C('pl pl-next', r * 0.82);
     else if (kind === 'missing') body = C('pl pl-skip pl-missing', r * 0.85);
@@ -1844,6 +1852,26 @@
   // the step right next to it along the flow line is not a line of its own: that stretch of the line is re-inked in
   // the relation's style. At most REL_MAX other lines; the rest stay lit (rings) and are named in the tooltip.
   const REL_MAX = 5;
+  /* What the oval's router (helix.js ovalRoutes) is given for one hover on a flat oval layout P at zoom k: the steps
+   * (body + ornaments as their clearance, phase as their region), the lines, the names as drawn at this zoom (the
+   * layout keeps room for them at their largest; each grows about its own origin as style.css scales it: --ls names,
+   * --ps phases and notes) and the sizes on screen (stub, arrowhead, junction dot, the stubs' minimum spacing). */
+  function ovalRouteInput(P, lines, k) {
+    const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+    const ls = Math.min(LS_MAX, Math.max(1, 0.8 / k)) / LS_MAX, ps = Math.min(PS_MAX, Math.max(1, 0.85 / k)) / PS_MAX;
+    const at = (b, ox, oy, f) => ({ x0: ox + (b.x0 - ox) * f, y0: oy + (b.y0 - oy) * f, x1: ox + (b.x1 - ox) * f, y1: oy + (b.y1 - oy) * f });
+    const dot = cl(2 / k, 1.9, 4.6), ends = new Set(lines.flatMap((l) => [l.a.id, l.b.id]));
+    return {
+      K: P.K, centre: { x: 720 * P.sx, y: 370 }, wrap: true,
+      nodes: P.stages.map((n) => ({ id: n.id, x: n.x, y: n.y, s: n.s, idx: n.idx, r: ornOut(n) + 3 })),
+      rels: lines.map((l) => ({ a: l.a.id, b: l.b.id, cls: l.cls })),
+      // lit: the names of the steps these lines join (full strength while pointing); the rest recede (style.css is-hl)
+      labels: P.stages.map((n) => Object.assign(at(n.lab, n.lab.ox ?? n.lab.x0, n.lab.oy ?? n.lab.y0, ls), { lit: ends.has(n.id), id: n.id }))
+        .concat(P.regions.map((r) => Object.assign(at(r.box, r.ox ?? r.box.x0, r.oy ?? r.box.y0, ps), { lit: false })))
+        .concat(P.edges.filter((e) => e.labelBox).map((e) => Object.assign(at(e.labelBox, e.ox ?? e.labelBox.x0, e.oy ?? e.labelBox.y0, ps), { lit: false }))),
+      // h (how far a curve's controls reach along its end directions) is kept within 18–160 px on screen
+      Z: { head: cl(5.2 / k, 4.5, 13), gap: Math.max(11 / k, 2 * dot + 6 / k), clr: 6 / k, hMin: 18 / k, hMax: 160 / k } };
+  }
   function relLinesOf(G, m) {
     if (G.plain) return structRelOf(G, m);
     const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
@@ -2174,6 +2202,7 @@
       svg.style.setProperty('--ls', Math.min(isHelix() ? 2.4 : LS_MAX, Math.max(1, (isHelix() ? 1 : 0.8) / view.k)).toFixed(3));
       svg.style.setProperty('--ps', Math.min(isHelix() ? 2.2 : PS_MAX, Math.max(1, (isHelix() ? 1 : 0.85) / view.k)).toFixed(3));
       svg.style.setProperty('--hw', Math.min(0.75, Math.max(0.4, 0.62 * view.k)).toFixed(2));   // halo strands: finer when far away
+      svg.style.setProperty('--vk', (Math.round(view.k * 1000) / 1000).toString());   // halo hairlines: px on screen (style.css)
       if (relFor && zoomStep() !== relStep && G.byId.get(relFor)) highlight(relFor);
       if (G && warmStep !== null && zoomStep() !== warmStep) warm();
       if (tipFor) placeTip(tipFor);
@@ -2293,7 +2322,12 @@
     }
 
     // ── render ──
+    let camMoved = false;      // set by a camera turn (3D): render keeps an open cell on its step and turns its satellites
     function render() {
+      const turned = camMoved;
+      try { renderNow(); } finally { if (turned) camMoved = false; }
+    }
+    function renderNow() {
       if (lens && lensFrom) lens.refresh();
       const data = api.data();
       const code = isCode();
@@ -2342,7 +2376,12 @@
       } else if (cellId) {
         const n = G.byId.get(cellId);
         if (!n) closeCell({ instant: true, focus: false });
-        else {
+        else if (camMoved && cellGeo && cellGeo.three) {
+          // the camera turned with the cell open: the step stays where the cell is, its satellites turn round it
+          if (anim) { cancelAnimationFrame(anim); anim = null; }
+          view = { k: view.k, x: cellGeo.cx - n.x * view.k, y: cellGeo.cy - n.y * view.k };
+          orbitCell(n); markCell(cellId); highlight(cellId);
+        } else {
           const inCard = cellCard.contains(document.activeElement), sc = cellCard.scrollTop;
           fillCell(n); markCell(cellId); highlight(cellId); cellCard.scrollTop = sc;
           if (inCard) { const t = cellCard.querySelector('#g-cell-title'); if (t) t.focus({ preventScroll: true }); }
@@ -2914,13 +2953,50 @@
       warmStep = zoomStep();
       const list = G.plain ? G.nodes.filter((n) => (n.kind === 'sfile' && !n.lone) || n.landmark) : G.nodes.filter((n) => n.kind === 'stage' || (n.readers && n.readers.length));
       let i = 0;
-      const step = () => {
+      // in idle time only, and not while the tab is hidden (the work waits for it to come back)
+      const later = (f, ms) => { warmTimer = setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 1500 }) : f()), ms); };
+      const step = (idle) => {
         if (zoomStep() !== warmStep) return;
-        const t0 = performance.now();
-        while (i < list.length && performance.now() - t0 < 10) { const n = list[i++]; relSvg(n, related(n)); }
-        if (i < list.length) warmTimer = setTimeout(step, 40);
+        if (document.hidden) { later(step, 1000); return; }
+        const t0 = performance.now(), budget = idle && idle.timeRemaining ? Math.max(4, Math.min(10, idle.timeRemaining())) : 8;
+        while (i < list.length && performance.now() - t0 < budget) { const n = list[i++]; relSvg(n, related(n)); }
+        if (i < list.length) later(step, 40);
       };
-      warmTimer = setTimeout(step, 600);
+      later(step, 600);
+    }
+    /* The oval's relations (2D and 3D): helix.js ovalRoutes plans them on the flat oval — one cubic per relation, rim
+     * to rim, its ends fanned into the interior by where their other ends lie. 2D draws each as that one cubic; 3D
+     * draws the very same curve lifted into the helix (each point keeps its place in plan, its height runs linearly
+     * from the origin step's to the target step's), projected by the camera and lighter the further back. The
+     * arrowhead sits on the target's rim; the lit rings as everywhere else. */
+    let planMemo = null;
+    // the flat oval a 3D view's lines are planned on: the 2D layout of the same steps at the same stretch (cached)
+    function ovalPlan() {
+      if (G.layout === 'organic') return G;
+      const key = G.sx + '|' + G.stages.map((n) => `${n.id}:${n.vis}:${n.s}:${n.level}`).join(',');
+      if (!planMemo || planMemo.key !== key) planMemo = { key, G: buildGraph(api.data(), 'organic', null, null, G.sx) };
+      return planMemo.G;
+    }
+    function ovalRelSvg(src, rel, lines, Z) {
+      const HG = window.ItineraryHelix, P = ovalPlan();
+      const R = HG.ovalRoutes(ovalRouteInput(P, lines, Math.exp(zoomStep() / 8)));
+      if (G.layout === 'organic') {
+        // one cubic per relation, rim to rim; the arrowhead lands on the target's rim ('both': on both rims)
+        return R.routes.map((r) => `<path class="rc rc-${r.cls}" data-from="${esc(r.a)}" data-to="${esc(r.b)}" d="${r.d}"/>`
+          + headSvg(r.B.pt, -r.B.u[0], -r.B.u[1], Z.head, r.cls) + (r.cls === 'both' ? headSvg(r.A.pt, -r.A.u[0], -r.A.u[1], Z.head, r.cls) : '')).join('');
+      }
+      // 3D: the same curve sampled in plan, its height running linearly from the origin step's to the target's, projected
+      const S = G.scene, L = P.K.L, o3 = { sx: G.sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 };
+      const timeOf = (id) => S.current + P.byId.get(id).s / L;
+      const pt = (p) => `${r1(p.x)} ${r1(p.y)}`;
+      const dir = (p, q) => { const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+      return R.routes.map((r) => {
+        const Q = HG.liftRoute(r, timeOf(r.a), timeOf(r.b), o3), n = Q.length;
+        const depth = Q.reduce((a, q) => a + q.depth, 0) / n, op = 0.42 + 0.58 * (depth + 1) / 2;
+        const uB = dir(Q[n - 2], Q[n - 1]), uA = dir(Q[1], Q[0]);
+        return `<g opacity="${op.toFixed(2)}"><path class="rc rc-${r.cls}" data-from="${esc(r.a)}" data-to="${esc(r.b)}" d="M${Q.map(pt).join(' L')}"/>`
+          + headSvg(Q[n - 1], uB[0], uB[1], Z.head, r.cls) + (r.cls === 'both' ? headSvg(Q[0], uA[0], uA[1], Z.head, r.cls) : '') + '</g>';
+      }).join('');
     }
     function relSvg(m, rel) {
       const memo = m.id + '@' + zoomStep(), Z = relSizes();
@@ -2941,17 +3017,8 @@
         return lo;
       }
       const { src, near, far } = relLines(m);
-      if (G.layout === 'helix') {
-        const obstacles = G.stages.map((n) => ({ id: n.id, x: n.x, y: n.y, radius: ornOut(n) }));
-        const labels = G.labs.concat(G.regions.map((r) => r.box), G.edges.filter((e) => e.labelBox).map((e) => e.labelBox));
-        for (const edge of [...near, ...far]) {
-          const c = window.ItineraryHelix.connector(edge.a, edge.b, coreR(edge.a.vis, edge.a.R) + 7,
-            coreR(edge.b.vis, edge.b.R) + 7, obstacles, labels, 5 / view.k);
-          o += `<path class="rc rc-${edge.cls}" data-from="${esc(edge.a.id)}" data-to="${esc(edge.b.id)}" d="${c.d}"/>`
-            + headSvg(c.end, c.to[0], c.to[1], Z.head, edge.cls)
-            + (edge.cls === 'both' ? headSvg(c.start, -c.from[0], -c.from[1], Z.head, edge.cls) : '');
-        }
-        const out = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="projected connections">${o}</g>`;
+      if (G.layout === 'helix' || G.layout === 'organic') {
+        const out = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="${G.layout === 'helix' ? 'interior chords, lifted into the helix' : 'interior chords'}">${o}${src ? ovalRelSvg(src, rel, near.concat(far), Z) : ''}</g>`;
         relMemo.set(memo, out);
         return out;
       }
@@ -2962,12 +3029,10 @@
       if (src) {
         o += near.map((r) => stretchSvg(r, Z)).join('');
         if (far.length) {
-          const oval = G.layout === 'organic' && !!window.ItineraryHelix;
           // a line keeps to one side of the stroke at both its ends (a bridge, never an S across it): first the
           // exterior, unless the other side faces the two steps clearly better; then each line in turn tries the other
           // side, and keeps it when the whole picture gets cheaper (fewer crossings, more clearance)
           const pref = far.map((r) => {
-            if (oval) return -1; // clockwise oval: its left side is the empty interior
             const face = (sg) => [[r.a, r.b], [r.b, r.a]].reduce((t, [q, p]) => {
               const oo = G.K.right(q.s), dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1;
               return t + sg * (oo[0] * dx + oo[1] * dy) / l;
@@ -2997,8 +3062,8 @@
           const typed = (sIn) => far.map((r) => (r.cls === 'out' ? -sIn : sIn));
           let sides = pref.slice(), best = run(sides);
           // (the code map has no stroke to keep to one side of: its stubs aim freely, one routing is enough)
-          if (!G.plain && !oval && far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
-          for (let i = 0; i < (G.plain || oval ? 0 : far.length); i++) {
+          if (!G.plain && far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
+          for (let i = 0; i < (G.plain ? 0 : far.length); i++) {
             const t = sides.slice(); t[i] = -t[i];
             const r = run(t);
             if (r.cost < best.cost) { best = r; sides = t; }
@@ -3185,7 +3250,7 @@
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       pts.set(e.pointerId, local(e));
       moved = false;
-      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, tilt, relation: relFor, rotate: isHelix() && !e.shiftKey && !cellId && !lensFrom };
+      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, tilt, relation: relFor, rotate: isHelix() && !e.shiftKey && !cellPhase && !lensFrom };
       else if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k, v: Object.assign({}, view), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
@@ -3212,7 +3277,7 @@
       if (drag.rotate) {
         rotation = drag.angle + dx / Math.max(160, W) * TAU;
         tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * 1.4);
-        fitSnap = null;
+        fitSnap = null; camMoved = true;
         if (!rotationFrame) rotationFrame = requestAnimationFrame(() => { rotationFrame = null; render(); });
         return;
       }
@@ -3299,8 +3364,8 @@
       if (e.key === '+' || e.key === '=') zoomAt(c.x, c.y, 1.3, true);
       else if (e.key === '-' || e.key === '_') zoomAt(c.x, c.y, 1 / 1.3, true);
       else if (e.key === '0') resetFit();
-      else if (isHelix() && !e.shiftKey && !cellId && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * 0.18; fitSnap = null; render(); }
-      else if (isHelix() && !e.shiftKey && !cellId && !lensFrom && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { tilt = window.ItineraryHelix.clampTilt(tilt + (e.key === 'ArrowUp' ? 1 : -1) * 0.08); fitSnap = null; render(); }
+      else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * 0.18; fitSnap = null; camMoved = true; render(); }
+      else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { tilt = window.ItineraryHelix.clampTilt(tilt + (e.key === 'ArrowUp' ? 1 : -1) * 0.08); fitSnap = null; camMoved = true; render(); }
       else if (e.key === 'ArrowLeft') animateTo({ k: view.k, x: view.x + step, y: view.y }, 160);
       else if (e.key === 'ArrowRight') animateTo({ k: view.k, x: view.x - step, y: view.y }, 160);
       else if (e.key === 'ArrowUp') animateTo({ k: view.k, x: view.x, y: view.y + step }, 160);
@@ -3329,7 +3394,7 @@
       });
     }
     function resetFit() {
-      if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; tilt = window.ItineraryHelix.DEFAULT_TILT; fitted = false; fitSnap = null; render(); }
+      if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; tilt = window.ItineraryHelix.DEFAULT_TILT; fitted = false; fitSnap = null; camMoved = !!(cellId && !cellPhase); render(); }
       else refit();
     }
     function setLayout(l) {
@@ -3506,9 +3571,19 @@
       const Rh = Math.max(RB * reach(n), Rmax * 0.85);   // the satellites keep their orbit even round a small halo (a finished step's ring)
       const Rs = Rh + 14;
       const k = Math.min(2.2, Math.max(1.1, (Rs + 72) / P));
-      if (narrow) {
+      // 3D: the files sit on a sphere round the step and turn with the helix, so they pass on every side — the card
+      // moves right of the whole sphere and its names (too little room for that: the narrow arrangement, card below)
+      if (isHelix() && !narrow) {
+        const lab = Math.min(194, Math.max(0, ...G.nodes.filter((m) => m.owner === n.sid).map(satW))) + 20;
+        const cx = Rs + lab + 12, left = cx + Rs + lab, width = Math.min(430, w - left - 16);
+        if (width >= 280) {
+          const cy = Math.max(Rs + 12, Math.min(h * 0.46, h - Rs - 8)), top = 12;
+          return { three: true, narrow, RB, Rh, Rs, k, cx, cy, card: { left, top, width, maxH: H - PADB - top - 4 } };
+        }
+      }
+      if (narrow || isHelix()) {
         const cy = Rs + 14, top = cy + Rs + 14;
-        return { narrow, RB, Rh, Rs, k, cx: w / 2, cy, card: { left: 12, top, width: w - 24, maxH: Math.max(160, H - PADB - top - 4) } };
+        return { three: isHelix(), narrow: true, RB, Rh, Rs, k, cx: w / 2, cy, card: { left: 12, top, width: w - 24, maxH: Math.max(160, H - PADB - top - 4) } };
       }
       const cx = Math.max(Rs + 200, w * 0.36);
       const cy = Math.max(Rs + 12, Math.min(h * 0.42, h - Rs - 8));
@@ -3530,6 +3605,14 @@
       // satellites: the step's files and folders — wide: two arcs on the left, above and below the flow line;
       // narrow: an arc over the top (names on hover / focus)
       const items = G.nodes.filter((m) => m.owner === n.sid);
+      if (L.three) {
+        const O = orbitOf(n, L, items), ln = satLines(O, L);
+        const sat3 = items.map((it, i) => `<button type="button" class="g-sat is-3d side-${O[i].side} ${it.exists ? 'is-real' : 'is-plan'}${it.kind === 'folder' ? ' is-folder' : ''}" data-sat="${esc(it.id)}" data-el="${esc(elRef(it))}" style="${satStyle(O[i])}" aria-label="${esc(api.aria(it))}" title="${esc(it.path)}">
+          <span class="g-sat-dot" aria-hidden="true"></span><span class="g-sat-label">${esc(it.label)}</span></button>`).join('');
+        return `<svg class="g-cellsvg" width="${2 * S}" height="${2 * S}" viewBox="${-S} ${-S} ${2 * S} ${2 * S}" style="left:${-S}px;top:${-S}px" aria-hidden="true">
+          <g class="g-cellgrow gs v-${esc(n.vis)}">${lens}${halo}<g class="g-satln is-back">${ln.back}</g>${core}<g class="g-satln is-front">${ln.front}</g></g></svg>
+        <div class="g-sats" role="group" aria-label="Files and folders of this step">${sat3}</div>`;
+      }
       const m = items.length;
       const deg = Math.PI / 180;
       const sat = items.map((it, i) => {
@@ -3550,6 +3633,36 @@
       return `<svg class="g-cellsvg" width="${2 * S}" height="${2 * S}" viewBox="${-S} ${-S} ${2 * S} ${2 * S}" style="left:${-S}px;top:${-S}px" aria-hidden="true">
           <g class="g-cellgrow gs v-${esc(n.vis)}">${lens}${halo}${core}</g></svg>
         <div class="g-sats" role="group" aria-label="Files and folders of this step">${sat}</div>`;
+    }
+    /* The 3D cell (helix.js cellOrbit): the satellites' places for the camera now; their connectors run from the
+     * body's rim to each dot, the ones behind the step drawn under its body, the front ones over it, both lighter
+     * the further back. orbitCell moves them in place as the camera turns (no rebuild; the veil follows shortly). */
+    const satW = (it) => Math.min(190, measure(it.label || '', `400 11.5px ${FONT()}`)) + 4;
+    const satBody = (n, L) => ornOut(Object.assign({}, n, { R: L.RB })) + 4;
+    const orbitOf = (n, L, items) => window.ItineraryHelix.cellOrbit(items.map((it) => ({ w: L.narrow ? 0 : satW(it) })),
+      { radius: L.Rs, body: satBody(n, L), angle: rotation, tilt, labels: !L.narrow });
+    const satStyle = (p) => `left:${r1(p.x)}px;top:${r1(p.y)}px;z-index:${p.z};--so:${p.opacity.toFixed(2)};--ds:${p.scale.toFixed(2)};--ly:${p.ly}px`;
+    function satLines(O, L) {
+      const rb = L.RB * 1.2 + 3;
+      const one = (p) => { const d = Math.hypot(p.x, p.y) || 1, a = Math.min(rb, d - 6); return `<path d="M${r1(p.x / d * a)} ${r1(p.y / d * a)} L${r1(p.x)} ${r1(p.y)}" stroke-opacity="${(p.opacity * 0.9).toFixed(2)}"/>`; };
+      return { back: O.filter((p) => p.depth < 0).map(one).join(''), front: O.filter((p) => p.depth >= 0).map(one).join('') };
+    }
+    let veilTimer = null;
+    function orbitCell(n) {
+      const L = cellGeo;
+      if (!L || !L.three) return;
+      const items = G.nodes.filter((m) => m.owner === n.sid), O = orbitOf(n, L, items), ln = satLines(O, L);
+      items.forEach((it, i) => {
+        const b = cellBody.querySelector(`[data-sat="${CSS.escape(it.id)}"]`);
+        if (!b) return;
+        b.setAttribute('style', satStyle(O[i]));
+        b.classList.toggle('side-l', O[i].side === 'l'); b.classList.toggle('side-r', O[i].side === 'r');
+      });
+      const back = cellBody.querySelector('.g-satln.is-back'), front = cellBody.querySelector('.g-satln.is-front');
+      if (back) back.innerHTML = ln.back;
+      if (front) front.innerHTML = ln.front;
+      clearTimeout(veilTimer);
+      veilTimer = setTimeout(() => { if (cellId && !cellPhase && G && G.byId.get(cellId)) buildVeil(G.byId.get(cellId)); }, 140);
     }
     // follow the node on screen (every apply); the card keeps its place relative to the cell
     function placeCell() {
@@ -4009,5 +4122,5 @@
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph };
+  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph, relLinesOf, ovalRouteInput };
 })();

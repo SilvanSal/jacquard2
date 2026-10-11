@@ -672,24 +672,35 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
 .hk-now { --h: var(--g-now); }
 .hk-wait { --h: var(--g-wait); }
 .halo .hb { fill: var(--h); }
-.halo .hm { fill: none; stroke-width: var(--hw, .7); vector-effect: non-scaling-stroke; }
-.halo .hp { stroke: var(--h); stroke-linecap: round; stroke-width: calc(var(--hw, .7) * 1.45); }
+/* Halo strokes are hairlines on screen. They are not vector-effect: non-scaling-stroke (an animated SVG group with such
+   a stroke inside cannot run on the compositor — every frame was repainted on the main thread); the map divides by its
+   zoom instead (--vk, set by graph.js apply(); 1 in the cell and in icons). */
+.halo .hm { fill: none; stroke-width: calc(var(--hw, .7) * 1px / var(--vk, 1)); }
+.halo .hp { stroke: var(--h); stroke-linecap: round; stroke-width: calc(var(--hw, .7) * 1.45px / var(--vk, 1)); }
 .halo .hs { stop-color: var(--h); }
 /* done — "hard baked": no cloud, no motion; a crisp concentric ring round the solid disc and a fine white kiln line
    inside it (a fired ceramic stamp: settled and final) */
 .baked .bk-ring { fill: none; stroke: var(--g-ink); stroke-width: 1.3; vector-effect: non-scaling-stroke; }
 .gs .bk-in { fill: none; stroke: var(--g-bg); stroke-width: .95; vector-effect: non-scaling-stroke; }
-.halo .horb { fill: none; stroke: var(--node-orbit); stroke-width: .85; stroke-opacity: .6; vector-effect: non-scaling-stroke; }        /* up next: a faint orbit */
-.halo .hnow { fill: none; stroke: var(--h); stroke-width: .9; stroke-opacity: .55; vector-effect: non-scaling-stroke; }      /* now: a fine double orbit */
+.halo .horb { fill: none; stroke: var(--node-orbit); stroke-width: calc(.85px / var(--vk, 1)); stroke-opacity: .6; }        /* up next: a faint orbit */
+.halo .hnow { fill: none; stroke: var(--h); stroke-width: calc(.9px / var(--vk, 1)); stroke-opacity: .55; }      /* now: a fine double orbit */
 .halo .hnow-2 { stroke-opacity: .28; stroke-dasharray: 1 3.2; stroke-linecap: round; }
-.halo .hrip { fill: none; stroke: var(--h); stroke-width: 1.15; vector-effect: non-scaling-stroke; }
+.halo .hrip { fill: none; stroke: var(--h); stroke-width: calc(.85px / var(--vk, 1)); }   /* thinner: it scales with its ripple now */
 /* waiting for you: concentric ripples running outwards; with reduced motion they stand still at 1 / 1.55 / 2.1 */
+/* Every halo motion is transform or opacity only (compositor-driven), on one easing curve (--g-ease), and continues
+   from the shared clock (--t, graph.js haloSvg): a redrawn halo picks up its cycle where the old one was. */
+.halo, .trem, .nd-live { --g-ease: cubic-bezier(.45, 0, .55, 1); }
 .halo .rip { transform-origin: 0 0; transform: scale(calc(1 + var(--i) * .55)); opacity: calc(.8 - var(--i) * .24);
-  animation: g-ripple 4.2s cubic-bezier(.25, .55, .4, 1) infinite; animation-delay: calc(var(--i) * -1.4s); }
+  animation: g-ripple 4.2s var(--g-ease) infinite; animation-delay: calc(var(--i) * -1.4s - var(--t, 0) * 1s); }
 @keyframes g-ripple { 0% { transform: scale(1); opacity: .85; } 100% { transform: scale(2.45); opacity: 0; } }
-.halo.is-live { transform-origin: 0 0; animation: g-breathe 7.5s ease-in-out infinite; }
+.halo.is-live { transform-origin: 0 0; animation: g-breathe 7.5s var(--g-ease) infinite; animation-delay: calc(var(--t, 0) * -1s); }
+/* the living cloud: each blurred layer and each ring of strands turns and swells a little on its own period */
+.halo .hl { transform-origin: 0 0; animation: g-sway var(--hd, 12s) var(--g-ease) infinite alternate; animation-delay: calc(var(--hp, 0s) - var(--t, 0) * 1s); }
+.halo .hl-r { animation-name: g-sway-r; }
+@keyframes g-sway { from { transform: rotate(-2.6deg) scale(.975); } to { transform: rotate(2.6deg) scale(1.03); } }
+@keyframes g-sway-r { from { transform: rotate(2.2deg) scale(1.025); } to { transform: rotate(-2.2deg) scale(.98); } }
 /* turn: something in motion around it (the up-next orbit and its satellite; strands where helpers run in parallel) */
-.halo .spin { transform-origin: 0 0; animation: g-spin 48s linear infinite; }
+.halo .spin { transform-origin: 0 0; animation: g-spin 48s linear infinite; animation-delay: calc(var(--t, 0) * -1s); }
 .halo .spin-slow { animation-duration: 90s; }
 @keyframes g-spin { to { transform: rotate(360deg); } }
 .halo .hsat { fill: var(--node-orbit); }
@@ -697,8 +708,11 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
    with reduced motion it is not drawn live and stays a still, jagged edge) */
 .trem { --tr: var(--g-warn); pointer-events: none; }
 .trem.tk-wait { --tr: var(--g-wait); }
-.trem .htr { fill: none; stroke: var(--tr); stroke-width: .95; stroke-opacity: .75; vector-effect: non-scaling-stroke; }
+.trem .htr { fill: none; stroke: var(--tr); stroke-width: calc(.95px / var(--vk, 1)); stroke-opacity: .75; }
 .trem .htr-2 { stroke-opacity: .38; }
+/* live: four jitter frames cross-faded in turn (two adjacent frames always sum to full strength) */
+.trem.is-live .trf { opacity: 0; animation: g-flick var(--td, .7s) linear infinite; animation-delay: calc(var(--k) * var(--td, .7s) * -.25 - var(--t, 0) * 1s); }
+@keyframes g-flick { 0% { opacity: 0; } 25% { opacity: 1; } 50%, 100% { opacity: 0; } }
 .g-tip .g-tip-alert { color: var(--warn); font-weight: 600; }
 .g-tip .g-tip-alert.tk-wait { color: var(--wait); }
 @keyframes g-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
@@ -781,7 +795,8 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
 .g-svg.is-hl .gs:not(.on) > :not(.sl) { opacity: .15; }
 .g-svg.is-hl .gs:not(.on) > .sl { opacity: .22; }
 .g-svg.is-hl:not(.is-cellmode) .gs:not(.on) > :is(.hk-ink, .hk-now, .hk-wait, .trem) { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s; }
-.g-svg.is-hl .gs:not(.on) :is(.spin, .rip, .halo) { animation-play-state: paused; }
+/* (the receded halos keep running, hidden: compositor-only motion costs nothing there, and pausing would put them out
+   of step with the shared clock — a visible jump at the next redraw) */
 .g-svg.is-hl .gs:not(.on) .slabel { font-weight: 500; }
 .g-svg.is-hl .gs.rel:not(.v-waiting) .slabel { fill: var(--g-ink); }
 .g-svg.is-hl .gs.rel .slabel { font-weight: 600; }
@@ -928,6 +943,13 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
   font-size: 11.5px; line-height: 16px; color: var(--g-ink-2); white-space: nowrap; transform: translate(-11px, -50%); }
 .g-sat.side-l { flex-direction: row-reverse; transform: translate(calc(-100% + 11px), -50%); }
 .g-sat.side-m { flex-direction: column-reverse; gap: 2px; transform: translate(-50%, calc(-100% + 11px)); }
+/* 3D (the helix): on a sphere round the step — further back: smaller dot, lighter; a name may sit a line above or below
+   its dot (helix.js cellOrbit keeps the names apart); connectors from the body's rim, the back ones under the body */
+.g-sat.is-3d { opacity: var(--so, 1); width: max-content; }   /* (its name keeps its measured width wherever the dot is) */
+.g-sat.is-3d .g-sat-dot { transform: scale(var(--ds, 1)); }
+.g-sat.is-3d .g-sat-label { transform: translateY(var(--ly, 0px)); }
+.g-sat.is-3d:hover, .g-sat.is-3d:focus-visible { opacity: 1; z-index: 200 !important; }
+.g-satln path { fill: none; stroke: #b9bdc4; stroke-width: 1; stroke-linecap: round; }
 .g-sat:hover, .g-sat:focus-visible { background: #f2f3f5; color: var(--g-ink); }
 .g-sat:focus-visible { outline-offset: 0; }
 .g-sat-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3d4148; box-shadow: 0 0 0 2.5px #fff; }
@@ -1084,7 +1106,7 @@ html:has(.app) .toast, .app {
 .nd-wait { fill: var(--wait-node); }
 .nd-ring { fill: none; stroke: var(--wait-node); stroke-width: .9; }
 .nd-live { transform-box: fill-box; transform-origin: center; }
-@media (prefers-reduced-motion: no-preference) { .nd-live { animation: nd-breathe 4.8s ease-in-out infinite; } }
+@media (prefers-reduced-motion: no-preference) { .nd-live { animation: nd-breathe 4.8s var(--g-ease) infinite; animation-delay: calc(var(--t, 0) * -1s); } }
 @keyframes nd-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.18); opacity: .75; } }
 /* pointing at a rib (or focusing a phase): a tiny tooltip "Step name · state" over it */
 .rib-tip { position: absolute; z-index: 5; padding: 1px 7px; border-radius: 6px; background: var(--surface, #fff); border: 1px solid var(--border);

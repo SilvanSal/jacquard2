@@ -101,22 +101,138 @@ test('tilting moves the track, planes and coils together and stays bounded', () 
   }
 });
 
-test('projected connectors stay attached to the source and destination after yaw and tilt', () => {
-  const d = pipelineData();
-  for (const yaw of [-1, .3, 2.5]) for (const tilt of [-.5, HG.DEFAULT_TILT, .6]) {
-    const G = GX.pipelineLayout(d, 'organic', null, null, 1, HG.scene(d, 1, yaw, tilt));
-    const a = G.stages[0], b = G.stages[7];
-    const c = HG.connector(a, b, 12, 17, [], G.labs);
-    assert.ok(Math.abs(Math.hypot(c.start.x-a.x,c.start.y-a.y)-12) < 1e-6);
-    assert.ok(Math.abs(Math.hypot(c.end.x-b.x,c.end.y-b.y)-17) < 1e-6);
-    assert.ok((b.x-c.end.x)*c.to[0]+(b.y-c.end.y)*c.to[1] > 0);
-    assert.ok(!/NaN|Infinity/.test(c.d));
-    assert.equal(c.d, HG.connector(a,b,12,17,[],G.labs).d);
+// the oval's relations for every step of a layout (helix.js ovalRoutes, with what graph.js gives it at zoom k)
+function ovalHovers(G, k, naive = false) {
+  return G.stages.map((m) => {
+    const L = GX.relLinesOf(G, m), input = GX.ovalRouteInput(G, L.near.concat(L.far), k);
+    return { m, input, R: HG.ovalRoutes(naive ? { ...input, naive } : input) };
+  });
+}
+// the fitted views: 600 px (sx 0.5, k ≈ 0.5), 1280 px (sx 1, k ≈ 0.65), 2560 px (sx 2.5, k ≈ 1.2)
+const FITTED = [[0.5, 0.5], [1, 0.65], [2.5, 1.2]];
+
+test('oval relations: one cubic each, leaving inwards along its fanned end direction, clear of bodies and names', () => {
+  const report = [];
+  for (const file of ['./demo/state.json', './state.json']) for (const [sx, k] of FITTED) {
+    const G = GX.pipelineLayout(pipelineData(file), 'organic', null, null, sx);
+    let lines = 0, foreign = 0;
+    for (const { m, input, R } of ovalHovers(G, k)) {
+      assert.equal(JSON.stringify(R), JSON.stringify(HG.ovalRoutes(input)), `deterministic for ${m.sid}`);
+      const ends = new Map();
+      for (const r of R.routes) {
+        lines++;
+        // one path command per relation: a single "M … C …", no stub, no dot, no corner
+        assert.match(r.d, /^M-?[\d.]+ -?[\d.]+ C-?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+$/, `${r.a} > ${r.b}: ${r.d}`);
+        // tangent continuity with the end directions: P1 = A + dirA·h, P2 = B + dirB·h (h within its bounds)
+        for (const [e, c] of [[r.A, r.c1], [r.B, r.c2]]) {
+          const dx = c.x - e.pt.x, dy = c.y - e.pt.y;
+          assert.ok(Math.abs(dx * e.u[1] - dy * e.u[0]) < 1e-6 && dx * e.u[0] + dy * e.u[1] > 0, 'leaves along its end direction');
+          assert.ok(Math.abs(Math.hypot(dx, dy) - r.h) < 1e-6 && r.h >= input.Z.hMin - 1e-9 && r.h <= input.Z.hMax + 1e-9);
+        }
+        const P = HG.routePath(r);
+        for (let i = 1; i < P.length - 1; i++) {
+          const t0 = Math.atan2(P[i].y - P[i - 1].y, P[i].x - P[i - 1].x), t1 = Math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x);
+          assert.ok(Math.abs(((t1 - t0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) < 0.6, `${r.a} > ${r.b}: no sharp bend`);
+        }
+        for (const p of P.slice(1, -1)) for (const n of input.nodes) if (n.id !== r.a && n.id !== r.b) assert.ok(Math.hypot(p.x - n.x, p.y - n.y) >= n.r - 3, `${m.sid}: ${r.a} > ${r.b} crosses the body of ${n.id} (${file}, ${sx})`);
+        // names: the lit names of the other steps (those this hover shows at full strength)
+        const own = new Set([G.byId.get(r.a).lab, G.byId.get(r.b).lab].map((b) => input.labels[G.stages.indexOf(G.stages.find((n) => n.lab === b))]));
+        if (P.some((p) => input.labels.some((b) => b.lit && !own.has(b) && p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1))) foreign++;
+        [['A', r.a], ['B', r.b]].forEach(([e, id]) => {
+          const q = input.nodes.find((n) => n.id === id), end = r[e], F = G.K.at(q.s), f = [Math.cos(F.th), Math.sin(F.th)];
+          let nrm = [-f[1], f[0]];
+          if (nrm[0] * (input.centre.x - q.x) + nrm[1] * (input.centre.y - q.y) < 0) nrm = [-nrm[0], -nrm[1]];
+          // inwards: within 72° of straight into the oval, and on the step's rim
+          assert.ok(end.u[0] * nrm[0] + end.u[1] * nrm[1] > Math.cos(Math.PI * 0.4) - 1e-9, `${id} end points inwards`);
+          assert.ok(Math.abs(Math.hypot(end.pt.x - q.x, end.pt.y - q.y) - q.r) < 1e-6);
+          if (!ends.has(id)) ends.set(id, []);
+          ends.get(id).push(Math.atan2(end.u[1], end.u[0]));
+        });
+      }
+      // the ends at one step stay apart (the fan's minimum gap at hMin past the rim) where its room allows
+      ends.forEach((angles, id) => {
+        const q = input.nodes.find((n) => n.id === id), reach = q.r + input.Z.hMin, need = 2 * Math.asin(Math.min(1, input.Z.gap / (2 * reach)));
+        const a = angles.slice().sort((x, y) => x - y);
+        if ((a.length - 1) * need > Math.PI * 0.8 * 0.5) return;       // a crowded fan spreads evenly instead
+        for (let i = 1; i < a.length; i++) assert.ok(a[i] - a[i - 1] >= need - Math.PI / 180 - 1e-9 || a[i] - a[i - 1] > Math.PI, `${m.sid}: ends at ${id} too close`);
+      });
+    }
+    // a single cubic can only bow and turn its ends: where a lit name sits right on the track between two steps a few
+    // lines still touch it — kept rare (≤ 10 %, reported; none crosses a body; the names sit over the lines with their white halo)
+    assert.ok(foreign <= Math.ceil(lines * 0.1), `${foreign} of ${lines} lines through another step's lit name (${file}, ${sx})`);
+    report.push(`${file} ${sx}: ${foreign}/${lines}`);
   }
-  // A label directly between the nodes must bend the connection away.
-  const a = {id:'a',x:0,y:0}, b = {id:'b',x:300,y:0};
-  const clear = HG.connector(a,b,10,10), routed = HG.connector(a,b,10,10,[],[{x0:100,x1:200,y0:-20,y1:20}]);
-  assert.equal(clear.c1.y, 0); assert.notEqual(routed.c1.y, 0); assert.equal(routed.cost < 1000, true);
+  console.log('# lines touching another lit name:', report.join(' · '));
+});
+
+test('ordering each step\'s stubs by where their lines lead crosses fewer lines than the naive order', () => {
+  for (const [sx, k] of FITTED) {
+    const G = GX.pipelineLayout(pipelineData(), 'organic', null, null, sx);
+    const ordered = ovalHovers(G, k).reduce((a, h) => a + h.R.crossings, 0), naive = ovalHovers(G, k, true).reduce((a, h) => a + h.R.crossings, 0);
+    assert.ok(ordered < naive, `ordered ${ordered} vs naive ${naive} at ${sx}`);
+  }
+});
+
+test('3D lines are the 2D lines lifted: the same plan, height monotonic between the two steps', () => {
+  const d = pipelineData();
+  for (const [angle, tilt] of [[HG.DEFAULT_ANGLE, HG.DEFAULT_TILT], [1.3, 0.6], [3.4, -0.5]]) for (const sx of [0.5, 1.4]) {
+    const S = HG.scene(d, sx, angle, tilt), G3 = GX.pipelineLayout(d, 'organic', null, null, sx, S), G2 = GX.pipelineLayout(d, 'organic', null, null, sx);
+    // the 3D steps stand over the 2D steps (same place on the track)
+    G3.stages.forEach((n) => { const p = G2.K.at(n.s), q = G2.byId.get(n.id); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 1e-6); });
+    const o = { sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 }, e = HG.clampTilt(tilt);
+    for (const { R } of ovalHovers(G2, 0.65).slice(0, 8)) for (const r of R.routes) {
+      const tA = S.current + G2.byId.get(r.a).s / G2.K.L, tB = S.current + G2.byId.get(r.b).s / G2.K.L;
+      const Q = HG.liftRoute(r, tA, tB, o), P = HG.routePath(r);
+      assert.equal(Q.length, P.length);
+      let prev = null;
+      Q.forEach((q, i) => {
+        // undo the camera: plan point and height
+        const X = q.x / sx - 720, Zw = q.depth * 560;
+        const time = o.pivot + (580 - o.pivot * 1100 + Zw * Math.sin(e) - q.y) / (1100 * Math.cos(e) / Math.cos(HG.DEFAULT_TILT));
+        const xp = X * Math.cos(o.angle) + Zw * Math.sin(o.angle), zp = -X * Math.sin(o.angle) + Zw * Math.cos(o.angle);
+        assert.ok(Math.abs(xp * sx + 720 * sx - P[i].x) < 1e-6 && Math.abs(zp * 330 / 560 + 370 - P[i].y) < 1e-6, 'plan view = the 2D line');
+        if (prev != null) assert.ok(tB >= tA ? time >= prev - 1e-9 : time <= prev + 1e-9, 'height runs one way');
+        prev = time;
+      });
+      const first = Q[0], last = Q[Q.length - 1];
+      const tOf = (q) => o.pivot + (580 - o.pivot * 1100 + q.depth * 560 * Math.sin(e) - q.y) / (1100 * Math.cos(e) / Math.cos(HG.DEFAULT_TILT));
+      assert.ok(Math.abs(tOf(first) - tA) < 1e-6 && Math.abs(tOf(last) - tB) < 1e-6, 'from the origin step\'s height to the target\'s');
+    }
+  }
+});
+
+test('3D cell: the files sit on a sphere that turns with the camera; names clear of each other and of the body', () => {
+  const widths = [64, 120, 38, 150, 90, 72, 180, 55, 110, 140, 47, 96, 130, 60];
+  for (const m of [1, 4, 9, 14]) for (const angle of [HG.DEFAULT_ANGLE, 0.5, 1.7, 3.1, 4.4]) for (const tilt of [-0.65, HG.DEFAULT_TILT, 0.75]) {
+    const items = widths.slice(0, m).map((w) => ({ w })), o = { radius: 160, body: 60, angle, tilt };
+    const P = HG.cellOrbit(items, o);
+    assert.equal(JSON.stringify(P), JSON.stringify(HG.cellOrbit(items, o)), 'deterministic');
+    assert.deepEqual(P.map((p) => [p.x, p.y].map((v) => Math.round(v * 1e6))), HG.cellOrbit(items, { ...o, angle: angle + 2 * Math.PI }).map((p) => [p.x, p.y].map((v) => Math.round(v * 1e6))), 'a full turn is the same');
+    P.forEach((p, i) => {
+      assert.ok(Math.hypot(p.x, p.y) >= o.body + 10 - 1e-6, 'dots clear of the body');
+      const b = p.box, near = Math.hypot(Math.max(b.x0, 0, -b.x1), Math.max(b.y0, 0, -b.y1));
+      assert.ok(near >= o.body + 6 - 1e-6, `name ${i} clear of the body (${m}, ${angle}, ${tilt})`);
+      P.slice(i + 1).forEach((q, j) => assert.ok(!overlap(b, q.box), `names ${i} and ${i + j + 1} (${m}, ${angle}, ${tilt})`));
+      P.forEach((q) => { if (p.depth > q.depth) assert.ok(p.opacity >= q.opacity && p.scale >= q.scale && p.z >= q.z, 'nearer: stronger, larger, on top'); });
+    });
+    // before the screen clearances, a point of the sphere: x² + y² + depth² = 1 (orthographic, same camera as the helix)
+    for (let i = 0; i < m; i++) { const q = HG.orbitPoint(i, m, angle - HG.DEFAULT_ANGLE, HG.clampTilt(tilt)); assert.ok(Math.abs(q.x * q.x + q.y * q.y + q.depth * q.depth - 1) < 1e-9); }
+  }
+  // turning the camera turns them
+  const items = widths.slice(0, 6).map((w) => ({ w }));
+  const a = HG.cellOrbit(items, { radius: 160, body: 60, angle: 0, tilt: HG.DEFAULT_TILT }), b = HG.cellOrbit(items, { radius: 160, body: 60, angle: 0.8, tilt: HG.DEFAULT_TILT });
+  assert.ok(a.some((p, i) => Math.abs(p.x - b[i].x) > 5));
+  const c = HG.cellOrbit(items, { radius: 160, body: 60, angle: 0, tilt: 0.6 });
+  assert.ok(a.some((p, i) => Math.abs(p.y - c[i].y) > 5));
+});
+
+test('halos move by transform and opacity only, continuing from the shared clock (no SMIL)', () => {
+  const now = GX.stateIcon({ id: 'n', vis: 'current', R: 6 });
+  assert.ok(!/<animate/.test(now) && /class="halo hv-current is-live" style="--t:[\d.]+"/.test(now) && /class="hl/.test(now));
+  const shaky = GX.stateIcon({ id: 'w', vis: 'partial', frac: 0.5, R: 6, alert: { kind: 'block', level: 0.75, live: true } });
+  assert.ok(!/<animate/.test(shaky) && (shaky.match(/class="htr[^"]* trf"/g) || []).length === 8 && /--td:[\d.]+s/.test(shaky));
+  const still = GX.stateIcon({ id: 'q', vis: 'partial', frac: 0.5, R: 6, alert: { kind: 'block', level: 0.75, live: false } });
+  assert.ok(!/trf/.test(still));
 });
 
 test('pipeline labels clear other labels and stage bodies at narrow and wide widths', () => {

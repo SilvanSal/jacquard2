@@ -79,3 +79,20 @@ Browser checks cover mouse tilt, keyboard yaw/tilt, connection redraw, reset cle
 and the menu/feedback controls at 600 and 1280 px, including an occupied basket. Browser errors: none observed.
 Proof screenshots: `grex-3d-fixes-600.png` and `grex-3d-fixes-1280.png` in the Codex visualization folder above.
 No Python files changed; the preceding full Python run passed all 310 tests.
+
+### Follow-up: 3D step detail, oval relations, smooth halos — 2026-10-11
+
+- **Step detail in 3D.** In the helix, a step's files sit on a small sphere round it (helix.js `cellOrbit`), in the
+  helix's own yaw/tilt camera: dragging or the arrow keys turn them with the helix while the detail is open (the step
+  stays where the detail is). Further back: smaller, lighter, connectors drawn under the body. Names are billboarded and
+  placed clear of each other and of the body; the card moves right of the sphere (narrow panes: below it). 2D unchanged.
+- **Relations on the oval.** The S-curve router is gone for the oval: each relation is one cubic Bézier, rim to rim,
+  leaving and arriving along its step's fanned end direction (inward half-plane, ordered by where the other end lies,
+  evenly spaced); a longer h or end angles turned within the fan slot get round bodies and names — no waypoints, stubs
+  or dots. 3D draws the same curve lifted into the helix (plan kept, height linear from origin to target step) — the
+  separate 3D connector is removed. The code map keeps its own router; linear keeps its lanes. A few lines (≤ 10 %
+  at the tightest fit, reported by the test) still touch another lit name where it sits right on the track.
+- **Halos.** All halo motion is transform/opacity on the compositor (no SMIL; no `non-scaling-stroke` inside animated
+  groups — that blocked compositing); each blurred layer is rasterised once; a shared clock (`--t`) keeps the phase
+  across redraws. Measured (headless Chrome, demo, 5 s): main-thread paint 104–196 → 0.1–0.7 ms/s, blur re-raster
+  10–13 → ≈0 ms/s, main-thread frames missed ~600 → 0.
