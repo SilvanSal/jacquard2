@@ -67,7 +67,9 @@ not built with it has no phases to be "in", so `build-state.py` decides the **mo
 The structure (`state.json` `structure`, emitted in both modes; in plain mode it is also the model — see MODEL.md):
 **regions** are the top-level folders (a container such as `src/` or `packages/` is split one level deeper: `src/core`);
 the **files** inside them (`contains`); and **`imports` / `calls`** between files, read by the fact extractor
-(`facts/extract.py`: Python, JS/TS, SQL), each with the file and line it was read from. Hidden folders,
+(`facts/extract.py`: Python, JS/TS, SQL), each with the file and line it was read from; and **`references`**: a
+text file naming another file of the project (a Markdown link or `[[wikilink]]`, a path in backticks or plain text, a
+YAML / JSON path value, an HTML `src` / `href`) that resolves to a file that exists, with its line. Hidden folders,
 `node_modules`, virtual environments, build output, media/binary files, lock files, the root `.gitignore`'s common
 patterns and the viewer's own folder are left out. Every file and region has `centrality` (distinct neighbours) and a
 `recent` flag (last change — the commit time from the one `git log`, else the file time — within `RECENT_DAYS`, 14).
@@ -77,9 +79,22 @@ lines per connection) and every cut is reported in `structure.truncated` — nev
 On the page, plain mode means: the header keeps the wordmark, the project, Problems, List | Graph and the live note,
 but no phase bar; its line says "plain repository · last change 3 h ago". The list shows the regions (files, last
 change, a halo when it changed recently); a region's page shows the regions it is connected with and its files, each
-with what it imports and calls and what imports and calls it (every name opens the file in the reader, which shows
-code with line numbers). The graph view says honestly that the structure map comes next, instead of drawing an empty
-pipeline.
+with what it imports, calls and names and what imports, calls and names it (every name opens the file in the reader,
+which shows code with line numbers).
+
+**The code map** (the graph view of a plain project; on a Jacquard project the map menu's "pipeline · code" switch,
+`?map=code`, the trail then reads "map › code", and Escape or the "map" crumb returns to the pipeline). Overview: every
+region a landmark (its planet, its name in spaced capitals, its most connected files as satellites), placed by how
+the regions link (a deterministic stress layout), with one aggregated link per connected pair whose stroke follows
+the evidence behind it. Click a region: its files as a network — linked files laid out together, the unlinked ones in
+a quiet block — with their own links drawn faint, a short stub from each file towards every other region it links
+with, and those regions as landmarks round it (click one to go there). Names on demand: the most connected files are
+named where a name fits, every other file shows its name while pointed at or lit as a neighbour. Pointing at a file
+draws its links with the map's even-angle fan-out; clicking it opens the lens (imports, calls and references, each with
+its lines; "Read here" opens the reader). The "now" halo marks only the latest working session: files changed within
+24 h of the newest change (at most 10), and the regions holding them; the region of the newest change breathes. The
+trail reads "map › REGION › connections"; Escape, Back and the crumbs go up one level at a time. The window's width
+spreads the map sideways only (sizes and heights stay). `test_structure_map.cjs` checks the layout without a browser.
 
 ## Graph view
 

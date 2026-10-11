@@ -185,7 +185,7 @@
     regions.forEach((r) => r.files.sort((a, b) => a.path.localeCompare(b.path)));
     const out = new Map(), inn = new Map();
     rels.forEach((r) => {
-      if (r.type !== 'imports' && r.type !== 'calls') return;
+      if (r.type !== 'imports' && r.type !== 'calls' && r.type !== 'references') return;
       if (!out.has(r.from)) out.set(r.from, []); out.get(r.from).push(r);
       if (!inn.has(r.to)) inn.set(r.to, []); inn.get(r.to).push(r);
     });
@@ -301,7 +301,7 @@
     // Problems & their views (problems-ui.js): one header control; a view row only while a problem is active
     if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []),
       // a view on the sheet covers the map: whatever was open on the map closes under it
-      navChange: () => { if (problemView() && graphMode() && GRAPH) { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); } navSoon(); },
+      navChange: () => { if (problemView() && graphMode() && GRAPH) { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); GRAPH.closeRegion({ instant: true, focus: false }); } navSoon(); },
       up: () => up(), deeper: () => stack.length > 0 && !autoSel });
     await Promise.all([poll(), loadConfig()]);
     // the testing-feedback panel (feedback-ui.js): only when the page server runs with --testing, else nothing at all
@@ -310,6 +310,7 @@
       navigation: () => JSON.parse(JSON.stringify(stack))});
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens'), qr = params.get('region');
     if (qr && plainMode() && structIndex().region.has(qr) && !graphMode()) { stack = [{ sel: { type: 'region', id: qr } }]; autoSel = false; }
+    else if (qr && graphMode() && (plainMode() || params.get('map') === 'code') && structIndex().region.has(qr)) pendingMapOpen = { type: 'region', id: qr };
     else if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
       // ?lens=<project path>: the Document lens on that file (on the map, or in the list view's pane)
       if (graphMode()) pendingMapOpen = { type: 'lens', id: ql };
@@ -443,9 +444,10 @@
     const was = app.dataset.view;
     app.dataset.mode = graphMode() ? 'graph' : 'list';
     app.dataset.view = viewName();
-    // plain mode: no pipeline map; the map area says so until the structure map exists
-    $('graph').hidden = !graphMode() || plainMode();
-    if ($('plain-map')) $('plain-map').hidden = !(graphMode() && plainMode());
+    // plain mode: the code map (graph.js buildStructure); the placeholder only says why when there is no structure
+    const noMap = plainMode() && !structIndex().regions.length;
+    $('graph').hidden = !graphMode() || noMap;
+    if ($('plain-map')) $('plain-map').hidden = !(graphMode() && noMap);
     $('steps').hidden = graphMode();
     $('steps').setAttribute('aria-label', plainMode() ? 'Regions' : 'Phases');
     $('master-foot').hidden = graphMode();
@@ -462,7 +464,7 @@
   function setMode(m) {
     if (m === MODE || (m === 'graph' && !window.ItineraryGraph)) return;
     // the map's cell and lens close with it (they are levels of the map)
-    if (GRAPH && MODE === 'graph') { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); }
+    if (GRAPH && MODE === 'graph') { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); GRAPH.closeRegion({ instant: true, focus: false }); }
     MODE = m;
     FX = null; CELLS = [];
     try { localStorage.setItem(VIEW_KEY, m); } catch (e) { /* not remembered: fine */ }
@@ -483,24 +485,24 @@
   let pendingMapOpen = null;   // a ?phase= / ?stage= link into the graph: opened on the map once it is drawn
   function renderGraph() {
     if (!graphMode() || !M) return;      // not before the view model exists (statuses would be wrong, and cached)
-    if (plainMode()) { renderPlainMap(); return; }
+    if (plainMode() && !structIndex().regions.length) { renderPlainMap(); return; }
     if (!GRAPH) GRAPH = window.ItineraryGraph.create($('graph'), graphApi);
     // (redrawn at most every 10 min while nothing changes, so a long wait trembles harder as it goes on)
     const key = stateKey + '|' + (CAT ? CAT.version : '') + '|' + Math.floor(Date.now() / 600000);
     if (key !== graphKey) { graphKey = key; GRAPH.render(); }
     else GRAPH.refreshLens();
     // (what a link opens is where the page starts: no history entry of its own, as in the list)
-    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => { navBoot = true; if (o.type === 'phase') GRAPH.openPhase(o.id); else if (o.type === 'lens') GRAPH.openLens(o.id, { kind: 'map' }); else GRAPH.openStep(o.id); }); }
+    if (pendingMapOpen) { const o = pendingMapOpen; pendingMapOpen = null; requestAnimationFrame(() => { navBoot = true; if (o.type === 'phase') GRAPH.openPhase(o.id); else if (o.type === 'region') GRAPH.openRegion(o.id); else if (o.type === 'lens') GRAPH.openLens(o.id, { kind: 'map' }); else GRAPH.openStep(o.id); }); }
     const t = viewedSel();
     GRAPH.select(viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null);
   }
-  // plain mode's map area: an honest empty state (the pipeline map would be an empty S-curve here)
+  // plain mode's map area when the structure is empty: says why instead of drawing an empty map
   function renderPlainMap() {
     const el = $('plain-map');
     if (!el) return;
-    const st = (STATE && STATE.structure && STATE.structure.stats) || {};
-    const html = `<div class="plain-empty"><p class="plain-empty-h">the structure map comes next</p>
-      <p>${esc(projectName())} was not built with the Jacquard pipeline, so there is no pipeline to draw. A map of its own structure${st.regions ? ` (${plural(st.regions, 'region')}, ${plural(st.files || 0, 'file')} and how they connect)` : ''} is on its way. Use the list for now.</p>
+    const S = (STATE && STATE.structure) || {};
+    const html = `<div class="plain-empty"><p class="plain-empty-h">nothing to map yet</p>
+      <p>${esc(S.error ? `Could not read the structure of ${projectName()} (${S.error}).` : `No project files were found in ${projectName()}.`)}</p>
       <button type="button" class="act" data-viewmode="list">${ICON.list}<span class="act-label">Show the list</span></button></div>`;
     if (el._html !== html) { el._html = html; el.innerHTML = html; }
   }
@@ -610,7 +612,7 @@
     if (!e) return false;
     const key = String(id).slice(String(id).indexOf(':') + 1);
     if (e.kind === 'region') {
-      if (graphMode()) setMode('list');
+      if (graphMode() && GRAPH) { if (stack.length) { stack = []; afterNav(false); } return GRAPH.openRegion(key) !== false; }
       openFromList({ type: 'region', id: key }, null);
       return true;
     }
@@ -651,12 +653,26 @@
       stageFiles: (id) => stState(id).files || [],
       decisions: (id) => stState(id).decisions || [],
       alerts: stageAlerts(),
+      structure: (STATE && STATE.structure) || null,
       running: (id) => allRuns().filter((r) => r.status === 'running' && r.stage === id).length,
     }),
     phaseStatus: (id) => { const p = M && M.phases.find((x) => x.ph.id === id); return p ? markKey(p.view) : 'later'; },
     currentStage: () => STATE && STATE.current && STATE.current.stage,
     selected: () => { const t = viewedSel(); return viewName() === 'gdetail' && t && t.type === 'stage' ? t.id : null; },
     keepFit: () => !STATE,
+    // the code map (graph.js buildStructure): the project's mode, and words for its nodes
+    mode: () => (plainMode() ? 'plain' : 'jacquard'),
+    structWhen: (e) => {
+      const t = e && e.time && e.time.finished;
+      return valid(t) ? (e.recent ? `changed ${ago(t)}` : `last change ${fmtShortDay(t)}`) : '';
+    },
+    structAria: (n) => {
+      const when = graphApi.structWhen(n.el);
+      if (n.kind === 'rtitle') return `Region ${n.label}: ${plural(n.count, 'file')}.${when ? ' ' + cap(when) + '.' : ''}`;
+      if (n.kind === 'region') return `Region ${n.label}: ${plural(n.count, 'file')}${n.landmark ? `, ${plural(n.links, 'connection')} with this region` : ''}.${when ? ' ' + cap(when) + '.' : ''} Opens the region.`;
+      return `File ${n.path}.${when ? ' ' + cap(when) + '.' : ''} ${structLang(n.path) ? 'Opens its imports and calls.' : 'Opens its connections.'}`;
+    },
+    mapChange: () => navSoon(),
     pieceState: (id) => { const s = pieceStatusOf(id); return s === 'blocked' ? 'waiting' : s === 'current' ? 'current' : s === 'done' ? 'done' : 'future'; },
     aria: (n) => {
       if (n.kind === 'stage') return `${n.stage.title}: ${graphStatus(n)}. Phase ${CAT.phases.indexOf(n.phase) + 1}, ${n.phase.title}. Opens the step.`;
@@ -876,10 +892,12 @@
   function writeUrl() {
     const p = new URLSearchParams(location.search);
     p.delete('stage'); p.delete('piece'); p.delete('phase'); p.delete('region');
+    // the code map on a Jacquard project (graph.js reads ?map=code when it starts)
+    if (GRAPH && graphMode() && !plainMode() && GRAPH.mapKind === 'code') p.set('map', 'code'); else if (GRAPH || plainMode()) p.delete('map');
     const t = stack.find((e) => e.sel) && [...stack].reverse().find((e) => e.sel && !e.file);
     const c = graphMode() && CELLS[CELLS.length - 1];
     if (t && !(autoSel && stack.length === 1)) p.set(['piece', 'phase', 'region'].includes(t.sel.type) ? t.sel.type : 'stage', t.sel.id);
-    else if (c && !stack.length) p.set(c.stage ? 'stage' : 'phase', c.stage || c.phase);
+    else if (c && !stack.length) p.set(c.region != null ? 'region' : c.stage ? 'stage' : 'phase', c.region != null ? c.region : c.stage || c.phase);
     const q = p.toString().replace(/%2F/gi, '/');
     history.replaceState(history.state, '', location.pathname + (q ? '?' + q : '') + location.hash);
   }
@@ -976,7 +994,8 @@
       if (P.view) L.push({ label: P.view, up: () => window.ItineraryProblems.closeView() });
     }
     if (graphMode() && GRAPH && !(P && P.view)) {
-      CELLS.forEach((c, i) => L.push(c.stage
+      if (GRAPH.mapKind === 'code' && !plainMode()) L.push({ label: 'Code', up: () => GRAPH.setMap('pipeline') });
+      CELLS.forEach((c, i) => L.push(c.region ? { label: regionLabel(c.region), up: () => GRAPH.closeRegion() } : c.stage
         ? { label: (stageById(c.stage) || {}).title || c.stage, up: () => (i ? GRAPH.openPhase(CELLS[0].phase) : GRAPH.closeCell()) }
         : { label: phaseCrumb(c.phase), up: () => GRAPH.closeCell() }));
       const f = GRAPH.lensFrom;
@@ -1462,33 +1481,8 @@
   const PKIND = (p) => (p.status === 'done' ? 'done' : p.status === 'current' ? 'current' : p.status === 'blocked' ? 'blocked' : p.status === 'missing' ? 'missing' : p.view === 'next' ? 'next' : 'later');
   // Each phase has its own body, more elaborate the further the pipeline goes (01 a bare dot … 06 rings, ticks and a
   // double rim); the state still speaks through colour and halo, so a finished bar still reads 01 → 06.
-  function planetSvg(kind, x, y, r, level = 0) {
-    const C = (cls, rr) => `<circle class="${cls}" cx="${f3(x)}" cy="${f3(y)}" r="${f3(rr)}"/>`;
-    const solid = kind === 'done' || kind === 'current' || kind === 'blocked';
-    const k = r * (kind === 'later' ? 0.7 : kind === 'next' ? 0.82 : 1);   // ornaments scale with the body
-    let orn = '';
-    if (level >= 1) orn += C('pl-orn', k * 1.45);
-    if (level >= 3) orn += C('pl-orn pl-orn-fine', k * 1.8);
-    if (level >= 4) {
-      const n = level >= 5 ? 12 : 8, a0 = k * (level >= 5 ? 1.6 : 1.62), a1 = k * (level >= 5 ? 1.95 : 2);
-      let d = '';
-      for (let i = 0; i < n; i++) {
-        const t = (i / n) * Math.PI * 2;
-        d += `M${f3(x + Math.cos(t) * a0)} ${f3(y + Math.sin(t) * a0)}L${f3(x + Math.cos(t) * a1)} ${f3(y + Math.sin(t) * a1)}`;
-      }
-      orn += `<path class="pl-orn pl-orn-tick" d="${d}"/>`;
-    }
-    if (level >= 5) orn += C('pl-orn pl-orn-fine', k * 2.2) + C('pl-orn pl-orn-fine', k * 2.4);
-    const kiln = level >= 2 && solid ? C('pl-kiln', r * 0.5) : '';
-    let body;
-    if (kind === 'done') body = C('pl pl-done', r);
-    else if (kind === 'current') body = `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
-    else if (kind === 'blocked') body = C('pl-ring', r + 3) + C('pl pl-wait', r * 1.05);
-    else if (kind === 'next') body = C('pl-orbit', r + 3.2) + C('pl pl-next', r * 0.82);
-    else if (kind === 'missing') body = C('pl pl-skip pl-missing', r * 0.85);
-    else body = C('pl pl-later', r * 0.7);
-    return `<g class="pl-body pk-${kind}">${body}${kiln}${orn}</g>`;
-  }
+  // a phase body: the map's step drawing (graph.js planetSvg) - the header's planets and the map's steps are one form
+  const planetSvg = (kind, x, y, r, level = 0) => (window.ItineraryGraph ? window.ItineraryGraph.planetSvg(kind, x, y, r, level) : '');
   // a step's time and sequence, from state.json only (no relations, files or decision text)
   // durations, compact (the bar is narrow): 7 min · 4h 18m · 2d 3h
   const durS = (ms) => {
@@ -2400,8 +2394,10 @@
       const conn = [
         linkList('imports', outs.filter((x) => x.type === 'imports').map((x) => x.to)),
         linkList('calls', outs.filter((x) => x.type === 'calls').map((x) => x.to)),
+        linkList('names', outs.filter((x) => x.type === 'references').map((x) => x.to)),
         linkList('imported by', ins.filter((x) => x.type === 'imports').map((x) => x.from)),
         linkList('called by', ins.filter((x) => x.type === 'calls').map((x) => x.from)),
+        linkList('named by', ins.filter((x) => x.type === 'references').map((x) => x.from)),
       ].filter(Boolean);
       const title = key === '.' ? f.path : f.path.slice(key.length + 1);
       const fl = f.time && f.time.finished;

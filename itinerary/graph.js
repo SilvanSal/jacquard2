@@ -445,8 +445,8 @@
     const v = n.vis;
     let g;
     const spin = !!n.parallel;
-    // done — finished for sure, "hard baked": no cloud, no motion, nothing organic — one crisp concentric ring
-    // around the solid disc (with the white kiln line inside it, see coreSvg), like a fired ceramic stamp
+    // done — finished for sure, "hard baked": one crisp concentric ring (kept for reference: the map and its key draw
+    // a finished step as its solid planet body alone, stepHalo)
     if (v === 'done') return `<g class="baked"><circle class="bk-ring" r="${r1(n.R + Math.max(2.6, n.R * 0.36))}"/></g>`;
     if (v === 'partial') g = cloud(n, uid, { f: 0.85, amp: 0.08, drift: 0, dens: 3.4, bands: 3, sweep: n.frac, spin }) + (n.upNext ? orbit(n) : '');
     else if (v === 'current') {
@@ -459,35 +459,53 @@
     else return '';
     return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}">${g}</g>`;
   }
-  // the circle itself; a finished step also carries a fine white kiln line inside its disc (the stamp's mark)
-  const coreSvg = (v, R) => `<circle class="core" r="${r1(coreR(v, R))}"/>` + (v === 'done' ? `<circle class="bk-in" r="${r1(R * 0.52)}"/>` : '');
-  /* The phase's elaboration, in the header planets' vocabulary (app.js planetSvg): the further on its phase, the
-   * richer a step's body — 01 bare · 02 + a ring · 03 + a hollow core (solid circles only; it stands in for a finished
-   * step's kiln line) · 04 + a fine outer ring · 05 + 8 ticks · 06 12 ticks and a double fine rim. On the map it is
-   * pressed into a thin band just outside the circle (≤ 10 world px, so the names keep their places; they clear its
-   * outer edge); a finished step's baked ring is its first ring. Thin non-scaling strokes in the state's colour. */
-  const SOLID = new Set(['done', 'partial', 'current', 'waiting', 'next']);
-  const ORN_OUT = [0, 0.38, 0.38, 0.7, 0.85, 1.08];
-  const ornLv = (n) => Math.max(0, Math.min(5, n.level || 0));
-  const ornBand = (n) => Math.min(coreR(n.vis, n.R) * 1.1, 10);
-  const ornOut = (n) => coreR(n.vis, n.R) + ornBand(n) * ORN_OUT[ornLv(n)];
-  function ornSvg(n) {
-    const lv = ornLv(n), cr = coreR(n.vis, n.R), B = ornBand(n), C = (cls, r) => `<circle class="${cls}" r="${r1(r)}"/>`;
-    if (!lv) return '';
-    let o = n.vis === 'done' ? '' : C('orn', cr + 0.38 * B);
-    if (lv >= 3) o += C('orn orn-fine', cr + 0.7 * B);
-    if (lv >= 4) {
-      const k = lv >= 5 ? 12 : 8, a0 = cr + 0.5 * B, a1 = cr + 0.85 * B;
+  /* A phase body — the header's planets and the map's steps are one drawing (app.js draws the header with it): by its
+   * phase's level 01 a bare dot · 02 + a ring (1.45 r) · 03 + a hollow core (0.5 r, solid bodies) · 04 + a fine ring
+   * (1.8 r) · 05 + 8 ticks (1.62 → 2 r) · 06 12 ticks and a double fine rim (2.2 / 2.4 r); coloured by its state:
+   * done ink · current accent with a soft halo · blocked (waiting for you) warm with a ring · next grey with an orbit ·
+   * later a small grey dot · missing / skipped a dashed outline. The ornaments scale with the body. */
+  const f2 = (v) => Math.round(v * 100) / 100;
+  function planetSvg(kind, x, y, r, level = 0) {
+    const C = (cls, rr) => `<circle class="${cls}" cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}"/>`;
+    const solid = kind === 'done' || kind === 'current' || kind === 'blocked';
+    const k = r * (kind === 'later' || kind === 'skipped' ? 0.7 : kind === 'next' ? 0.82 : 1);   // ornaments scale with the body
+    let orn = '';
+    if (level >= 1) orn += C('pl-orn', k * 1.45);
+    if (level >= 3) orn += C('pl-orn pl-orn-fine', k * 1.8);
+    if (level >= 4) {
+      const n = level >= 5 ? 12 : 8, a0 = k * (level >= 5 ? 1.6 : 1.62), a1 = k * (level >= 5 ? 1.95 : 2);
       let d = '';
-      for (let i = 0; i < k; i++) { const t = (i / k) * TAU, c = Math.cos(t), sn = Math.sin(t); d += `M${r1(c * a0)} ${r1(sn * a0)}L${r1(c * a1)} ${r1(sn * a1)}`; }
-      o += `<path class="orn orn-tick" d="${d}"/>`;
+      for (let i = 0; i < n; i++) {
+        const t = (i / n) * Math.PI * 2;
+        d += `M${f2(x + Math.cos(t) * a0)} ${f2(y + Math.sin(t) * a0)}L${f2(x + Math.cos(t) * a1)} ${f2(y + Math.sin(t) * a1)}`;
+      }
+      orn += `<path class="pl-orn pl-orn-tick" d="${d}"/>`;
     }
-    if (lv >= 5) o += C('orn orn-fine', cr + 0.95 * B) + C('orn orn-fine', cr + 1.08 * B);
-    return `<g class="orns" aria-hidden="true">${o}</g>`;
+    if (level >= 5) orn += C('pl-orn pl-orn-fine', k * 2.2) + C('pl-orn pl-orn-fine', k * 2.4);
+    const kiln = level >= 2 && solid ? C('pl-kiln', r * 0.5) : '';
+    let body;
+    if (kind === 'done') body = C('pl pl-done', r);
+    else if (kind === 'current') body = `<g class="nd-live">${C('pl-halo', r * 2.1)}</g>` + C('pl pl-now', r * 1.12);
+    else if (kind === 'blocked') body = C('pl-ring', r + 3) + C('pl pl-wait', r * 1.05);
+    else if (kind === 'next') body = C('pl-orbit', r + 3.2) + C('pl pl-next', r * 0.82);
+    else if (kind === 'missing') body = C('pl pl-skip pl-missing', r * 0.85);
+    else if (kind === 'skipped') body = C('pl pl-skip', r * 0.7);
+    else body = C('pl pl-later', r * 0.7);
+    return `<g class="pl-body pk-${kind}">${body}${kiln}${orn}</g>`;
   }
-  // the circle with its phase's hollow core (from the third phase on), else coreSvg
-  const stepCoreSvg = (n) => (ornLv(n) >= 2 && SOLID.has(n.vis)
-    ? `<circle class="core" r="${r1(coreR(n.vis, n.R))}"/><circle class="orn-kiln" r="${r1(coreR(n.vis, n.R) * 0.5)}"/>` : coreSvg(n.vis, n.R));
+  // the map's states → the planet's kinds (partly done is a solid body: its growing halo says how far)
+  const PK = { done: 'done', partial: 'done', current: 'current', waiting: 'blocked', next: 'next', future: 'later', skipped: 'skipped', missing: 'missing' };
+  const ornLv = (n) => Math.max(0, Math.min(5, n.level || 0));
+  // how far a step's body reaches (its ornaments, its ring or orbit): the names keep clear of it
+  const ornOut = (n) => {
+    const kind = PK[n.vis] || 'later', lv = ornLv(n), k = n.R * (kind === 'later' || kind === 'skipped' ? 0.7 : kind === 'next' ? 0.82 : 1);
+    return Math.max(coreR(n.vis, n.R), lv >= 5 ? k * 2.4 : lv >= 4 ? k * 2 : lv >= 3 ? k * 1.8 : lv >= 1 ? k * 1.45 : 0,
+      kind === 'next' ? n.R + 3.2 : kind === 'blocked' ? n.R + 3 : 0);
+  };
+  // a step's body on the map: its planet; the halo (haloSvg) carries the map's own motion — done needs none (the
+  // solid body says it), up next keeps its turning orbit
+  const stepBody = (n, R = n.R) => planetSvg(PK[n.vis] || 'later', 0, 0, R, ornLv(n));
+  const stepHalo = (n, uid, live) => (n.vis === 'done' ? '' : haloSvg(n, uid, live));
   const BLURS = () => { const s = []; for (let b = 1.5; b <= 8; b += 0.5) s.push(b); for (let b = 9; b <= 24; b++) s.push(b); return s; };
 
   /* The veil as a reusable drawing (the Document lens lays it under its own content, in its own SVG): organic white
@@ -770,7 +788,7 @@
       if (cur.length) rowsPh.push(cur);
       const loopPh = phases.find((ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice));
       // per step: how far its name sits from the circle (clear of its halo's rings), its name's and its tree's size
-      // (and of its phase's elaboration, ornSvg)
+      // (and of its phase's body, planetSvg)
       const ringR = (a) => { const R = a.R, v = a.vis; return Math.max(ornOut({ vis: v, R, level: phases.findIndex((ph) => ph.id === a.s.phase) }), v === 'current' ? 4.6 * R : v === 'waiting' ? 3.1 * R : a.status === 'next' ? 2.85 * R : v === 'partial' ? 2.5 * R : v === 'done' ? 1.45 * R : coreR(v, R)); };
       const capW = (t) => measure(t.toUpperCase(), PF) + t.length * 1.6;
       const info = seq.map((q, i) => {
@@ -1055,7 +1073,7 @@
       const outer = n.part === 'loop';
       [[1, outer ? 12 : 0, [0, 12, 26]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
         const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
-        const dd = Math.max(cr, ornOut(n) - 3) + 7 + far;   // clear of its phase's elaboration (ornSvg)
+        const dd = Math.max(cr, ornOut(n) - 3) + 7 + far;   // clear of its phase's body (planetSvg: ornaments, ring, orbit)
         if (sgn < 0) far = fi * 12;
         const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, LS_MAX, n.x);
         let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, n.id);
@@ -1205,17 +1223,526 @@
     return { layout: 'organic', sx, vfit: { y0: SB.y0 - 100, y1: SB.y1 + 84 }, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
   }
 
+  // ───────── the structure map: the project's code (plain mode; the "Code" map of a Jacquard project) ─────────
+  /* Drawn from state.json `structure` (MODEL.md §5): regions (top-level folders), their files, and the evidenced imports,
+   * calls and references (a document naming another file) between files. A network, not a list — two levels, depth on
+   * demand:
+   *  overview  every region a landmark: a circle (larger the more regions it is connected with), its name in spaced
+   *            capitals above it (the phase names' style) with its file count, its most connected files (≤ 22) as
+   *            satellites on two rings round it; between regions one aggregated link each, always drawn, its stroke by
+   *            the evidence behind it. Where the regions sit follows how they connect: a stress layout of the region
+   *            graph (linked regions near, at a distance by their link's weight), turned to lie wide.
+   *  region    one region opened: all its files as a network — the files it links laid out the same way (each
+   *            connected group on its own, packed side by side), the unconnected ones in a quiet block below — their
+   *            own links always drawn faint, a short stub from each file towards every other region it links with, and
+   *            those regions as landmarks round the network, each where its files pull it. Names on demand: the most
+   *            connected files are named where a name fits; the rest show theirs while pointed at or lit as a neighbour.
+   * The window rule: the layout is made at one width; the window's width stretches it sideways (x × sx, then any
+   * overlap is pushed apart sideways only) — heights and sizes never follow it.
+   * "Now": only the files of the latest working session (changed within 24 h of the newest change; at most 10) wear the
+   * accent halo; a region wears it when it holds one, and the region of the newest change breathes.
+   * Deterministic: sorted inputs, fixed starts and iteration counts, no randomness. */
+  const SM = { n1: 8, n2: 14, frame: 560, relMax: 8, edge: 58, labels: 24, nowCap: 10, nowSpan: 24 * 3600000 };
+  const REL_TYPES = new Set(['imports', 'calls', 'references']);
+  const regionOrder = (a, b) => ((a === '.') - (b === '.')) || (a < b ? -1 : a > b ? 1 : 0);
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const finOf = (e) => { const t = Date.parse((e && e.time && e.time.finished) || ''); return isNaN(t) ? -Infinity : t; };
+  const SIDX = new WeakMap();
+  // the structure, indexed: regions in order (top level last) with their files, the links per file both ways, "now"
+  function structIndexOf(S) {
+    if (S && SIDX.has(S)) return SIDX.get(S);
+    const els = Array.isArray(S && S.elements) ? S.elements : [], rels = Array.isArray(S && S.relations) ? S.relations : [];
+    const key = (id) => String(id).slice(String(id).indexOf(':') + 1);
+    const region = new Map(), fileReg = new Map(), byId = new Map(), out = new Map(), inn = new Map();
+    els.forEach((e) => { if (e.kind === 'region') region.set(key(e.id), { key: key(e.id), el: e, files: [] }); });
+    els.forEach((e) => {
+      if (e.kind !== 'file') return;
+      byId.set(e.id, e);
+      const k = e.parent ? key(e.parent) : null;
+      if (k != null && region.has(k)) { region.get(k).files.push(e); fileReg.set(e.id, k); }
+    });
+    const push = (m, k, r) => { if (!m.has(k)) m.set(k, []); m.get(k).push(r); };
+    rels.forEach((r) => {
+      if (!REL_TYPES.has(r.type) || r.from === r.to || !fileReg.has(r.from) || !fileReg.has(r.to)) return;
+      push(out, r.from, r); push(inn, r.to, r);
+    });
+    const regions = [...region.values()].sort((a, b) => regionOrder(a.key, b.key));
+    regions.forEach((r) => r.files.sort(byPath));
+    // the latest working session: changed within SM.nowSpan of the newest change, the newest SM.nowCap
+    const timed = [...byId.values()].filter((e) => finOf(e) > -Infinity).sort((a, b) => finOf(b) - finOf(a) || byPath(a, b));
+    const newest = timed.length ? finOf(timed[0]) : null;
+    const now = new Set(timed.filter((e) => finOf(e) >= newest - SM.nowSpan).slice(0, SM.nowCap).map((e) => e.id));
+    const nowRegions = new Set([...now].map((id) => fileReg.get(id)));
+    const X = { regions, region, byId, fileReg, out, inn, now, nowRegions, latest: timed.length ? fileReg.get(timed[0].id) : null };
+    if (S && typeof S === 'object') SIDX.set(S, X);
+    return X;
+  }
+  // ── layout helpers (deterministic) ──
+  // stress majorization, one node at a time: each moves to where its target distances to the others are best kept
+  function stressLayout(P, D, iters) {
+    const n = P.length;
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < n; i++) {
+        let ax = 0, ay = 0, sw = 0;
+        for (let j = 0; j < n; j++) {
+          const d = D[i][j];
+          if (i === j || !(d > 0) || d === Infinity) continue;
+          let dx = P[i][0] - P[j][0], dy = P[i][1] - P[j][1], l = Math.hypot(dx, dy);
+          if (l < 1e-6) { dx = 1e-3 * (i - j); dy = 1e-3; l = Math.hypot(dx, dy); }
+          const w = 1 / (d * d);
+          ax += w * (P[j][0] + d * dx / l); ay += w * (P[j][1] + d * dy / l); sw += w;
+        }
+        if (sw) P[i] = [ax / sw, ay / sw];
+      }
+    }
+    return P;
+  }
+  // turn a point set so its long axis lies level (a map is wider than tall); the first point stays on the left
+  function levelOut(P) {
+    const n = P.length;
+    if (n < 2) return P;
+    const mx = P.reduce((t, p) => t + p[0], 0) / n, my = P.reduce((t, p) => t + p[1], 0) / n;
+    let sxx = 0, syy = 0, sxy = 0;
+    P.forEach(([x, y]) => { sxx += (x - mx) ** 2; syy += (y - my) ** 2; sxy += (x - mx) * (y - my); });
+    const a = -0.5 * Math.atan2(2 * sxy, sxx - syy), c = Math.cos(a), s = Math.sin(a);
+    let Q = P.map(([x, y]) => [(x - mx) * c - (y - my) * s, (x - mx) * s + (y - my) * c]);
+    if (Q[0][0] > 0) Q = Q.map(([x, y]) => [-x, -y]);
+    return Q;
+  }
+  // push overlapping discs apart (all directions, or `sideways` only: heights stay)
+  function separate(items, gap, sideways, rounds = 60) {
+    for (let it = 0; it < rounds; it++) {
+      let moved = false;
+      for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+        const a = items[i], b = items[j];
+        if (sideways) {
+          if (Math.abs(a.y - b.y) >= a.hh + b.hh + gap) continue;
+          const need = a.hw + b.hw + gap - Math.abs(a.x - b.x);
+          if (need <= 0.01) continue;
+          const sg = a.x < b.x || (a.x === b.x && i < j) ? -1 : 1;
+          a.x += sg * need / 2; b.x -= sg * need / 2; moved = true;
+        } else {
+          let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+          const need = a.r + b.r + gap - d;
+          if (need <= 0.01) continue;
+          if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
+          a.x -= dx / d * need / 2; a.y -= dy / d * need / 2; b.x += dx / d * need / 2; b.y += dy / d * need / 2; moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+  }
+  // connected groups (each a list of indices, in index order), the largest first
+  function groupsOf(n, adj) {
+    const seen = new Array(n).fill(false), out = [];
+    for (let s = 0; s < n; s++) {
+      if (seen[s]) continue;
+      const g = [s]; seen[s] = true;
+      for (let k = 0; k < g.length; k++) adj[g[k]].forEach((j) => { if (!seen[j]) { seen[j] = true; g.push(j); } });
+      out.push(g.sort((a, b) => a - b));
+    }
+    return out.sort((a, b) => b.length - a.length || a[0] - b[0]);
+  }
+  // shortest distances from every node of a group (edge lengths len(i, j))
+  function distances(g, adj, len) {
+    const idx = new Map(g.map((v, k) => [v, k])), D = g.map(() => new Array(g.length).fill(Infinity));
+    g.forEach((s, si) => {
+      const d = D[si]; d[si] = 0;
+      const done = new Array(g.length).fill(false);
+      for (;;) {
+        let u = -1;
+        for (let k = 0; k < g.length; k++) if (!done[k] && d[k] < Infinity && (u < 0 || d[k] < d[u])) u = k;
+        if (u < 0) break;
+        done[u] = true;
+        adj[g[u]].forEach((j) => { const k = idx.get(j); if (k != null && d[u] + len(g[u], j) < d[k]) d[k] = d[u] + len(g[u], j); });
+      }
+    });
+    return D;
+  }
+  // groups laid out on their own, then packed in rows (largest first) about as wide as `aspect` × tall
+  function packGroups(blocks, gap, aspect) {
+    const area = blocks.reduce((t, b) => t + (b.w + gap) * (b.h + gap), 0);
+    const W = Math.max(...blocks.map((b) => b.w), Math.sqrt(area * aspect));
+    let x = 0, y = 0, rowH = 0;
+    blocks.forEach((b) => {
+      if (x > 0 && x + b.w > W) { x = 0; y += rowH + gap; rowH = 0; }
+      b.ox = x; b.oy = y; x += b.w + gap; rowH = Math.max(rowH, b.h);
+    });
+    return { w: W, h: y + rowH };
+  }
+  /* The layout (pure: the same structure, stretch and level → the same map). `open`: a region's key (its own level),
+   * else the overview. Returns the map in the shape the view uses for the pipeline map (nodes, byId, bounds, extent,
+   * vfit, labs …) plus `K.right` — each node's free side, where its connection stubs prefer to leave (a file: away from
+   * the middle of its group; a region: down, away from its name) — so the hover lines are routed by the same code. */
+  function buildStructure(d, sx = 1, open = null) {
+    const X = structIndexOf((d && d.structure) || {}), font = FONT();
+    const PF = `600 10px ${font}`, TF = `600 13px ${font}`, AF = `400 10.5px ${font}`;
+    const capW = (t, f = PF, px = 10) => measure(String(t).toUpperCase(), f) + 0.14 * px * String(t).length;
+    const nodes = [], byId = new Map(), labs = [], edges = [], normals = [], notes = [];
+    const add = (n, nx, ny) => { const l = Math.hypot(nx, ny) || 1; n.s = nodes.length / 1000; normals.push([nx / l, ny / l]); nodes.push(n); byId.set(n.id, n); return n; };
+    const files = [...X.byId.values()];
+    const cmaxF = Math.max(3, ...files.map((e) => e.centrality || 0)), cmaxR = Math.max(2, ...X.regions.map((r) => r.el.centrality || 0));
+    const fileR = (e) => r1(2.4 + 3 * Math.sqrt(Math.min(1, (e.centrality || 0) / cmaxF)));
+    const regR = (e) => r1(7.5 + 4 * Math.sqrt(Math.min(1, (e.centrality || 0) / cmaxR)));
+    const byRank = (a, b) => (b.centrality || 0) - (a.centrality || 0) || (X.now.has(b.id) ? 1 : 0) - (X.now.has(a.id) ? 1 : 0) || byPath(a, b);
+    const regionNode = (r, x, y, extra) => add(Object.assign({ id: 'r:' + r.key, kind: 'region', key: r.key, el: r.el, label: r.el.label, x, y, R: regR(r.el),
+      vis: X.nowRegions.has(r.key) ? 'current' : 'quiet', live: X.latest === r.key, count: r.el.file_count || r.files.length }, extra), 0, 1);
+    const fileNode = (e, x, y, nx, ny, extra) => add(Object.assign({ id: 'f:' + e.path, kind: 'sfile', path: e.path, el: e, region: X.fileReg.get(e.id), label: e.label || baseName(e.path),
+      x, y, R: fileR(e), vis: X.now.has(e.id) ? 'current' : 'quiet', lone: !(e.centrality > 0) }, extra), nx, ny);
+    const capLabel = (n, text, count, f, px, gapY) => {
+      const w = capW(text, f, px) + (count != null ? 7 + measure(String(count), PF) : 0);
+      const y = n.y - gapY;
+      n.lab = { x: n.x, y, w, anchor: 'middle' };
+      labs.push({ id: n.id, x0: n.x - w / 2 - 3, x1: n.x + w / 2 + 3, y0: y - px - 1, y1: y + 3 });
+    };
+    // a halo reaches about 4.7 R: the name above keeps clear of it
+    const haloTop = (R, now) => (now ? R * 4.7 + 2 : R + 9);
+    let level = 'overview', title = null;
+    const keepBounds = [];       // what the frame must hold besides nodes and names (not the links: their bow follows sx)
+    if (!open || !X.region.has(open)) {
+      open = null;
+      // ── the overview: the regions where their links pull them ──
+      const cl = X.regions.map((r) => {
+        const R = regR(r.el), fs = r.files.slice().sort(byRank).slice(0, SM.n1 + SM.n2);
+        const mf = Math.max(0, ...fs.map(fileR));
+        const ra = R + 24, rb = ra + 27;
+        const cr = (fs.length > SM.n1 ? rb : fs.length ? ra : R) + mf + 3;
+        const lw = capW(r.el.label) + 7 + measure(String(r.el.file_count || r.files.length), PF);
+        return { r, R, fs, ra, rb, cr, lw, top: Math.max(cr + 12, haloTop(R, X.nowRegions.has(r.key)) + 12) };
+      });
+      const K = cl.length, at = new Map(cl.map((c, i) => [c.r.key, i]));
+      const agg = new Map();
+      X.out.forEach((list) => list.forEach((rl) => {
+        const a = X.fileReg.get(rl.from), b = X.fileReg.get(rl.to);
+        if (a === b) return;
+        const [p, q] = regionOrder(a, b) < 0 ? [a, b] : [b, a], k = p + '\u0000' + q;
+        if (!agg.has(k)) agg.set(k, { a: p, b: q, w: 0, ab: 0, ba: 0 });
+        const g = agg.get(k);
+        g.w += rl.weight || 1;
+        if (a === p) g.ab += 1; else g.ba += 1;
+      }));
+      const links = [...agg.values()].sort((g, h) => regionOrder(g.a, h.a) || regionOrder(g.b, h.b));
+      const adj = cl.map(() => []), wOf = new Map();
+      links.forEach((g) => { const i = at.get(g.a), j = at.get(g.b); adj[i].push(j); adj[j].push(i); wOf.set(i + ',' + j, g.w); wOf.set(j + ',' + i, g.w); });
+      // a link's length: the two clusters' reach plus a gap that shrinks with its weight
+      const span = (i, j) => cl[i].cr + cl[j].cr + 46 + 150 / Math.sqrt(wOf.get(i + ',' + j) || 1);
+      const blocks = groupsOf(K, adj).map((g) => {
+        const D = distances(g, adj, span);
+        const P = g.map((v, k) => { const a = (k / g.length) * TAU - Math.PI / 2, rr = 60 + 40 * g.length; return [Math.cos(a) * rr, Math.sin(a) * rr]; });
+        stressLayout(P, D, g.length > 1 ? 300 : 0);
+        const Q = levelOut(P);
+        const it = g.map((v, k) => ({ v, x: Q[k][0], y: Q[k][1], r: Math.max(cl[v].cr, cl[v].lw / 2) + 8 }));
+        separate(it, 26, false);
+        const x0 = Math.min(...it.map((p) => p.x - Math.max(cl[p.v].cr, cl[p.v].lw / 2))), x1 = Math.max(...it.map((p) => p.x + Math.max(cl[p.v].cr, cl[p.v].lw / 2)));
+        const y0 = Math.min(...it.map((p) => p.y - cl[p.v].top - 12)), y1 = Math.max(...it.map((p) => p.y + cl[p.v].cr));
+        return { it, w: x1 - x0, h: y1 - y0, x0, y0 };
+      });
+      packGroups(blocks, 60, 2.2);
+      // the window's width: sideways only
+      const pos = [];
+      blocks.forEach((b) => b.it.forEach((p) => pos.push({ v: p.v, x: (b.ox + p.x - b.x0) * sx, y: b.oy + p.y - b.y0, hw: Math.max(cl[p.v].cr, cl[p.v].lw / 2) + 10, hh: (cl[p.v].top + 12 + cl[p.v].cr) / 2 })));
+      pos.forEach((p) => { p.cy = p.y; p.y = p.cy + (cl[p.v].cr - cl[p.v].top - 12) / 2; });       // the box's middle
+      separate(pos.sort((a, b) => a.v - b.v), 18, true);
+      pos.forEach((p) => { cl[p.v].x = p.x; cl[p.v].y = p.cy; });
+      cl.forEach((c) => {
+        const rn = regionNode(c.r, c.x, c.y, { cr: c.cr, drawn: c.fs.length, count: c.r.el.file_count || c.r.files.length });
+        capLabel(rn, rn.label, rn.count, PF, 10, c.top);
+        // the rings share the files by their lengths (the most connected inside); no file right under the name
+        const nf = c.fs.length, n1 = nf <= SM.n1 ? nf : Math.min(SM.n1, Math.max(1, Math.round(nf * c.ra / (c.ra + c.rb))));
+        c.fs.forEach((e, i) => {
+          const inner = i < n1, m = inner ? n1 : nf - n1, j = inner ? i : i - n1;
+          const a = -Math.PI / 2 + ((j + 0.5) / m) * TAU, rad = inner ? c.ra : c.rb;
+          fileNode(e, c.x + Math.cos(a) * rad, c.y + Math.sin(a) * rad, Math.cos(a), Math.sin(a));
+        });
+      });
+      // one link per pair of connected regions, always drawn, its stroke by its weight; it bows round the clusters
+      // between (the bow that passes fewest of them, the straighter the better)
+      const regs = nodes.filter((m) => m.kind === 'region');
+      links.forEach((g) => {
+        const A = byId.get('r:' + g.a), B = byId.get('r:' + g.b);
+        if (!A || !B) return;
+        const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+        const geom = (f) => {
+          const cx = (A.x + B.x) / 2 + nx * f * len, cy = (A.y + B.y) / 2 + ny * f * len;
+          const to = (P, ox, oy) => { const l = Math.hypot(ox - P.x, oy - P.y) || 1; return [P.x + (ox - P.x) / l * P.cr, P.y + (oy - P.y) / l * P.cr]; };
+          return { cx, cy, a: to(A, cx, cy), b: to(B, cx, cy) };
+        };
+        let best = null;
+        [0, 0.12, -0.12, 0.25, -0.25, 0.4, -0.4].forEach((f) => {
+          const q = geom(f);
+          let c = Math.abs(f) * 2;
+          for (let k = 1; k < 16; k++) {
+            const t = k / 16, u = 1 - t, x = u * u * q.a[0] + 2 * u * t * q.cx + t * t * q.b[0], y = u * u * q.a[1] + 2 * u * t * q.cy + t * t * q.b[1];
+            regs.forEach((o) => { if (o !== A && o !== B && Math.hypot(o.x - x, o.y - y) < o.cr + 4) c += 3; });
+            labs.forEach((L) => { if (L.id !== A.id && L.id !== B.id && x > L.x0 && x < L.x1 && y > L.y0 && y < L.y1) c += 2; });
+          }
+          if (!best || c < best.c - 1e-9) best = { c, q };
+        });
+        const { q } = best;
+        edges.push({ cls: 'e-rl', a: A.id, b: B.id, w: g.w, ab: g.ab, ba: g.ba, d: `M${r1(q.a[0])} ${r1(q.a[1])} Q${r1(q.cx)} ${r1(q.cy)} ${r1(q.b[0])} ${r1(q.b[1])}`,
+          sw: r1(Math.min(4.4, 0.8 + 0.55 * Math.sqrt(g.w))) });
+      });
+    } else {
+      // ── one region: its files as a network ──
+      level = 'region';
+      const R0 = X.region.get(open), all = R0.files, n = all.length, idx = new Map(all.map((e, i) => [e.id, i]));
+      const adj = all.map(() => []), ext = new Map();      // ext: file index → Map(other region → links)
+      const pair = new Set(), inner = [];
+      all.forEach((f, i) => [...(X.out.get(f.id) || []), ...(X.inn.get(f.id) || [])].forEach((rl) => {
+        const o = rl.from === f.id ? rl.to : rl.from, j = idx.get(o);
+        if (j != null) {
+          const k = Math.min(i, j) + ',' + Math.max(i, j);
+          if (!pair.has(k)) { pair.add(k); adj[i].push(j); adj[j].push(i); inner.push([Math.min(i, j), Math.max(i, j)]); }
+        } else {
+          const rk = X.fileReg.get(o);
+          if (!ext.has(i)) ext.set(i, new Map());
+          ext.get(i).set(rk, (ext.get(i).get(rk) || 0) + 1);
+        }
+      }));
+      adj.forEach((l) => l.sort((a, b) => a - b));
+      inner.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+      const pos = all.map(() => ({ x: 0, y: 0 }));
+      const groups = groupsOf(n, adj), linked = groups.filter((g) => g.length > 1), loose = groups.filter((g) => g.length === 1).map((g) => g[0]);
+      const blocks = linked.map((g) => {
+        const D = distances(g, adj, () => SM.edge);
+        const order = g.slice().sort((a, b) => byRank(all[a], all[b]));
+        const rank = new Map(order.map((v, k) => [v, k]));
+        const P = g.map((v) => { const k = rank.get(v), a = k * 2.39996, rr = SM.edge * 0.55 * Math.sqrt(k + 0.5); return [Math.cos(a) * rr, Math.sin(a) * rr]; });
+        stressLayout(P, D, g.length > 140 ? 90 : g.length > 60 ? 140 : 220);
+        const Q = levelOut(P);
+        const it = g.map((v, k) => ({ v, x: Q[k][0], y: Q[k][1], r: fileR(all[v]) + 7 }));
+        separate(it, 6, false);
+        const x0 = Math.min(...it.map((p) => p.x - p.r)), x1 = Math.max(...it.map((p) => p.x + p.r)), y0 = Math.min(...it.map((p) => p.y - p.r)), y1 = Math.max(...it.map((p) => p.y + p.r));
+        return { it, w: x1 - x0, h: y1 - y0, x0, y0 };
+      });
+      if (loose.length) {
+        // the files it links with nothing here: a quiet block, in path order
+        const cols = Math.max(1, Math.ceil(Math.sqrt(loose.length * 3))), PX = 30, PY = 26;
+        const it = loose.map((v, k) => ({ v, x: (k % cols) * PX, y: Math.floor(k / cols) * PY, r: fileR(all[v]) + 7 }));
+        blocks.push({ it, w: (Math.min(cols, loose.length) - 1) * PX + 20, h: (Math.ceil(loose.length / cols) - 1) * PY + 20, x0: -10, y0: -10, loose: true });
+      }
+      packGroups(blocks, 46, 2.0);
+      blocks.forEach((b) => b.it.forEach((p) => { pos[p.v] = { x: b.ox + p.x - b.x0, y: b.oy + p.y - b.y0 }; }));
+      // the regions it links with: landmarks round the network, each in the direction of the files that link it
+      const cx = pos.reduce((t, p) => t + p.x, 0) / Math.max(1, n), cy = pos.reduce((t, p) => t + p.y, 0) / Math.max(1, n);
+      const bx0 = Math.min(...pos.map((p) => p.x)) - 92, bx1 = Math.max(...pos.map((p) => p.x)) + 92;
+      const by0 = Math.min(...pos.map((p) => p.y)) - 84, by1 = Math.max(...pos.map((p) => p.y)) + 70;
+      const lmw = new Map();
+      ext.forEach((m, i) => m.forEach((c, rk) => {
+        if (!lmw.has(rk)) lmw.set(rk, { n: 0, x: 0, y: 0 });
+        const g = lmw.get(rk); g.n += c; g.x += (pos[i].x - cx) * c; g.y += (pos[i].y - cy) * c;
+      }));
+      // round a frame about the network (never on top of a file), in the order of the directions their files pull
+      // them, evenly spread: the turn of the even spacing that keeps each nearest its own direction
+      const fx = (bx0 + bx1) / 2, fy = (by0 + by1) / 2;
+      const want = [...lmw.keys()].sort(regionOrder).map((rk) => {
+        const g = lmw.get(rk), ux = g.x / g.n + cx - fx, uy = g.y / g.n + cy - fy;
+        return { rk, g, a: Math.hypot(ux, uy) < 1e-6 ? -Math.PI / 2 : Math.atan2(uy, ux) };
+      }).sort((p, q) => p.a - q.a || regionOrder(p.rk, q.rk));
+      const m = want.length, wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+      let a0 = 0, bestC = Infinity;
+      want.forEach((w, k) => {
+        const s0 = w.a - (k / m) * TAU;
+        const c = want.reduce((t, v, j) => t + Math.abs(wrap(s0 + (j / m) * TAU - v.a)), 0);
+        if (c < bestC - 1e-9) { bestC = c; a0 = s0; }
+      });
+      const lms = want.map((w, k) => {
+        const r = X.region.get(w.rk), a = a0 + (k / m) * TAU, ux = Math.cos(a), uy = Math.sin(a);
+        const t = Math.min(ux > 1e-9 ? (bx1 - fx) / ux : ux < -1e-9 ? (bx0 - fx) / ux : Infinity, uy > 1e-9 ? (by1 - fy) / uy : uy < -1e-9 ? (by0 - fy) / uy : Infinity);
+        const lw = capW(r.el.label) + 7 + measure(String(w.g.n), PF), R = regR(r.el);
+        return { r, links: w.g.n, x: fx + ux * t, y: fy + uy * t, R, rr: Math.max(lw / 2, R) + 14 };
+      });
+      const lmIt = lms.map((l) => ({ x: l.x, y: l.y, r: l.rr }));
+      separate(lmIt, 10, false);
+      lmIt.forEach((p, k) => { lms[k].x = p.x; lms[k].y = p.y; });
+      // the window's width: sideways only (files and landmarks together)
+      const items = all.map((e, i) => ({ i, x: pos[i].x * sx, y: pos[i].y, hw: fileR(e) + 6, hh: fileR(e) + 6 }))
+        .concat(lms.map((l, k) => ({ lm: k, x: l.x * sx, y: l.y, hw: l.rr, hh: haloTop(l.R, X.nowRegions.has(l.r.key)) / 2 + l.R + 8 })));
+      separate(items, 4, true);
+      items.forEach((p) => { if (p.lm != null) lms[p.lm].x = p.x; else { pos[p.i].x = p.x; } });
+      const ccx = cx * sx;
+      all.forEach((e, i) => fileNode(e, pos[i].x, pos[i].y, pos[i].x - ccx || 1e-3, pos[i].y - cy));
+      const lmNodes = lms.map((l) => {
+        const ln = regionNode(l.r, l.x, l.y, { landmark: true, links: l.links });
+        capLabel(ln, ln.label, ln.links, PF, 10, haloTop(ln.R, ln.vis === 'current'));
+        return ln;
+      });
+      // names on demand: the most connected files are named where the name fits (right, else left of the dot)
+      const fnodes = nodes.filter((m) => m.kind === 'sfile');
+      const hitsCircle = (b, self) => fnodes.some((q) => q !== self && q.x + q.R > b.x0 && q.x - q.R < b.x1 && q.y + q.R > b.y0 && q.y - q.R < b.y1)
+        || lmNodes.some((q) => Math.hypot(Math.max(b.x0 - q.x, 0, q.x - b.x1), Math.max(b.y0 - q.y, 0, q.y - b.y1)) < q.R + 3);
+      const clash = (b) => labs.some((L) => L.x0 < b.x1 && b.x0 < L.x1 && L.y0 < b.y1 && b.y0 < L.y1);
+      let named = 0;
+      fnodes.slice().sort((a, b) => byRank(a.el, b.el)).forEach((m) => {
+        const text = shorten(m.label, ALW, AF), w = measure(text, AF);
+        const right = { x0: m.x + m.R + 3, x1: m.x + m.R + 5 + w, y0: m.y - 7, y1: m.y + 6 };
+        const left = { x0: m.x - m.R - 5 - w, x1: m.x - m.R - 3, y0: m.y - 7, y1: m.y + 6 };
+        let side = null;
+        if (named < SM.labels && !(m.lone && named >= SM.labels / 2)) side = [right, left].find((b) => !hitsCircle(b, m) && !clash(b)) || null;
+        m.lab = { x: side === left ? -(m.R + 4) : m.R + 4, anchor: side === left ? 'end' : 'start', text, w, shown: !!side };
+        if (side) { named++; labs.push(Object.assign({ id: m.id }, side)); }
+      });
+      // the lines between its own files (faint), and a stub from a file towards each other region it links with
+      inner.forEach(([i, j]) => {
+        const A = byId.get('f:' + all[i].path), B = byId.get('f:' + all[j].path);
+        const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1;
+        edges.push({ cls: 'e-fl', a: A.id, b: B.id, d: `M${r1(A.x + dx / len * (A.R + 2))} ${r1(A.y + dy / len * (A.R + 2))} L${r1(B.x - dx / len * (B.R + 2))} ${r1(B.y - dy / len * (B.R + 2))}` });
+      });
+      [...ext.keys()].sort((a, b) => a - b).forEach((i) => [...ext.get(i).keys()].sort(regionOrder).forEach((rk) => {
+        const A = byId.get('f:' + all[i].path), L = byId.get('r:' + rk);
+        const dx = L.x - A.x, dy = L.y - A.y, len = Math.hypot(dx, dy) || 1, s0 = A.R + 2, s1 = A.R + 2 + Math.min(16, len / 3);
+        edges.push({ cls: 'e-stub', a: A.id, b: L.id, d: `M${r1(A.x + dx / len * s0)} ${r1(A.y + dy / len * s0)} L${r1(A.x + dx / len * s1)} ${r1(A.y + dy / len * s1)}` });
+      }));
+      // the region's own name over its network (in the basket like any region)
+      const tw = capW(R0.el.label, TF, 13) + 9 + measure(String(all.length), PF);
+      const topY = Math.min(...nodes.map((m) => m.y - (m.vis === 'current' ? m.R * 4.7 : m.R)), ...labs.map((L) => L.y0));
+      const leftX = Math.min(...nodes.map((m) => m.x - m.R), ...labs.map((L) => L.x0));
+      title = { id: 'rt:' + open, kind: 'rtitle', key: open, el: R0.el, label: R0.el.label, count: all.length, x: leftX, y: topY - 22, w: tw };
+      nodes.push(title); byId.set(title.id, title);
+      labs.push({ id: title.id, x0: title.x - 3, x1: title.x + tw + 3, y0: title.y - 14, y1: title.y + 4 });
+      if (loose.length && linked.length) {
+        const lb = blocks.find((b) => b.loose), lx = Math.min(...lb.it.map((p) => byId.get('f:' + all[p.v].path).x)), ly = Math.min(...lb.it.map((p) => byId.get('f:' + all[p.v].path).y));
+        const text = `${loose.length} not linked with others here`, w = measure(text, AF), nb = { x0: lx - 4, x1: lx - 4 + w, y0: ly - 24, y1: ly - 10 };
+        // (only where it is clear of every name and circle)
+        if (!labs.some((L) => L.x0 < nb.x1 && nb.x0 < L.x1 && L.y0 < nb.y1 && nb.y0 < L.y1) && !nodes.some((q) => q.R && q.x + q.R > nb.x0 && q.x - q.R < nb.x1 && q.y + q.R > nb.y0 && q.y - q.R < nb.y1)) {
+          notes.push({ x: nb.x0, y: ly - 14, text }); labs.push(Object.assign({ id: 'note' }, nb));
+        }
+      }
+    }
+    // the frame: everything drawn, at least SM.frame tall (the fitted scale, and with it every size on screen, is the
+    // same for a small project as for a large one)
+    const circ = nodes.filter((m) => m.R);
+    const xs = [], ys = [];
+    circ.forEach((m) => { const h = m.vis === 'current' ? m.R * 2.6 : m.R + 3; xs.push(m.x - h, m.x + h); ys.push(m.y - h, m.y + h); });
+    labs.forEach((b) => { xs.push(b.x0, b.x1); ys.push(b.y0, b.y1); });
+    keepBounds.forEach((b) => { xs.push(b.x0, b.x1); ys.push(b.y0, b.y1); });
+    notes.forEach((t) => { xs.push(t.x, t.x + measure(t.text, AF)); ys.push(t.y - 10, t.y + 4); });
+    if (!xs.length) { xs.push(-100, 100); ys.push(-60, 60); }
+    const x0 = Math.min(...xs) - 10, x1 = Math.max(...xs) + 10, y0 = Math.min(...ys) - 10, y1 = Math.max(...ys) + 10;
+    const bounds = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const mid = (y0 + y1) / 2, fh = Math.max(SM.frame, y1 - y0);
+    const extent = { x: x0 - 160, y: Math.min(y0, mid - fh / 2) - 120, w: x1 - x0 + 320, h: Math.max(y1 - y0, fh) + 240 };
+    const K = { right: (s) => normals[Math.round(s * 1000)] || [0, 1] };
+    const latest = X.latest != null ? byId.get('r:' + X.latest) : null;
+    return { layout: 'structure', plain: true, level, open, sx, X, nodes, byId, edges, labs, notes, title, K, normals,
+      stages: circ, tlabs: [], strokePts: [], trailEnd: -1e9, regions: [], bounds, extent, vfit: { y0: mid - fh / 2, y1: mid + fh / 2 },
+      stageNode: new Map(), now: latest || circ.find((m) => m.vis === 'current') || circ[0] || null,
+      centre: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } };
+  }
+  /* What pointing at a structure node draws and lights (relLinesOf's counterpart): a file — what it imports and calls
+   * (`in`: solid, the arrow at the file, as a step's reads) and what imports and calls it (`out`: dotted, the arrow at
+   * that file), each to the file's own node, or to its region's landmark where the file itself is not drawn; a landmark
+   * — the open region's files it is connected with; a region in the overview — the regions it is linked with (lit, its
+   * aggregated links darken; no routed lines). The nearest SM.relMax are lines, the rest are lit and named. */
+  function structRelOf(G, m) {
+    if (!G.relCache) G.relCache = new Map();
+    if (G.relCache.has(m.id)) return G.relCache.get(m.id);
+    const X = G.X, rows = new Map();
+    const put = (q, dir, n = 1) => {
+      if (!q || q === m) return;
+      if (!rows.has(q.id)) rows.set(q.id, { q, reads: 0, readBy: 0 });
+      rows.get(q.id)[dir] += n;
+    };
+    // a file → its node, else its region's node (the overview: not its own region; a region level: a landmark)
+    const proxy = (fid) => {
+      const e = X.byId.get(fid);
+      if (!e) return null;
+      const f = G.byId.get('f:' + e.path);
+      if (f) return f;
+      const rk = X.fileReg.get(fid);
+      if (G.open ? rk === G.open : m.kind === 'sfile' && rk === m.region) return null;
+      return G.byId.get('r:' + rk) || null;
+    };
+    let hidden = 0;
+    if (m.kind === 'sfile') {
+      (X.out.get(m.el.id) || []).forEach((r) => { const q = proxy(r.to); if (q) put(q, 'reads'); else hidden++; });
+      (X.inn.get(m.el.id) || []).forEach((r) => { const q = proxy(r.from); if (q) put(q, 'readBy'); else hidden++; });
+    } else if (m.kind === 'region' && G.open) {
+      X.region.get(G.open).files.forEach((f) => {
+        (X.out.get(f.id) || []).forEach((r) => { if (X.fileReg.get(r.to) === m.key) { const q = G.byId.get('f:' + f.path); if (q) put(q, 'readBy'); else hidden++; } });
+        (X.inn.get(f.id) || []).forEach((r) => { if (X.fileReg.get(r.from) === m.key) { const q = G.byId.get('f:' + f.path); if (q) put(q, 'reads'); else hidden++; } });
+      });
+    } else if (m.kind === 'region') {
+      G.edges.forEach((e) => {
+        if (e.cls !== 'e-rl' || (e.a !== m.id && e.b !== m.id)) return;
+        const mine = e.a === m.id, q = G.byId.get(mine ? e.b : e.a);
+        if (mine ? e.ab : e.ba) put(q, 'reads', mine ? e.ab : e.ba);
+        if (mine ? e.ba : e.ab) put(q, 'readBy', mine ? e.ba : e.ab);
+      });
+    }
+    const list = [...rows.values()].map((r) => ({ q: r.q, reads: r.reads, readBy: r.readBy, cls: r.reads && r.readBy ? 'both' : r.reads ? 'in' : 'out', d: Math.hypot(r.q.x - m.x, r.q.y - m.y) }))
+      .sort((a, b) => a.d - b.d || (a.q.id < b.q.id ? -1 : 1));
+    const lines = m.kind === 'sfile' || (m.kind === 'region' && G.open) ? list.slice(0, SM.relMax) : [];
+    const far = lines.map((r) => (r.cls === 'out' ? { a: m, b: r.q, cls: 'out' } : { a: r.q, b: m, cls: r.cls }));
+    const out = { src: m, near: [], far, more: lines.length ? list.slice(lines.length).map((r) => r.q) : [], list, hidden };
+    G.relCache.set(m.id, out);
+    return out;
+  }
+  // the structure's counts behind a node (the tooltip, aria): a file's imports / calls both ways; a region's files
+  function structCounts(G, m) {
+    const X = G.X;
+    if (m.kind === 'sfile') {
+      const o = X.out.get(m.el.id) || [], i = X.inn.get(m.el.id) || [];
+      const c = (l, t) => l.filter((r) => r.type === t).length;
+      return [['in', 'imports', c(o, 'imports')], ['in', 'calls', c(o, 'calls')], ['in', 'names', c(o, 'references')],
+        ['out', 'imported by', c(i, 'imports')], ['out', 'called by', c(i, 'calls')], ['out', 'named by', c(i, 'references')]].filter((x) => x[2]);
+    }
+    const r = X.region.get(m.key);
+    if (!r) return [];
+    const res = [];
+    if (m.kind === 'region' && G.open) {
+      const l = structRelOf(G, m).list;
+      const a = l.reduce((t, x) => t + x.readBy, 0), b = l.reduce((t, x) => t + x.reads, 0);
+      if (a) res.push(['out', `drawn on by ${l.filter((x) => x.readBy).length} files here`, a]);
+      if (b) res.push(['in', `draws on ${l.filter((x) => x.reads).length} files here`, b]);
+      return res;
+    }
+    const l = structRelOf(G, m).list;
+    const reads = l.filter((x) => x.reads).length, by = l.filter((x) => x.readBy).length;
+    if (reads) res.push(['in', 'draws on', reads, 'region']);
+    if (by) res.push(['out', 'drawn on by', by, 'region']);
+    return res;
+  }
+  // a structure node: a region (its planet: accent and the living halo when it changed recently, else ink), a file (a
+  // bare planet sized by how connected it is; grey when connected with nothing), the open region's title
+  function structSvg(n, api) {
+    const aria = esc(api.structAria ? api.structAria(n) : n.label);
+    if (n.kind === 'rtitle') {
+      return `<g class="gn gt" data-id="${esc(n.id)}" data-el="${esc(n.el.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${aria}">
+        <rect class="hit" x="-4" y="-16" width="${r1(n.w + 8)}" height="22" rx="5"/><rect class="fr" x="-5" y="-17" width="${r1(n.w + 10)}" height="24" rx="6"/>
+        <text class="plabel st-title" x="0" y="0">${esc(n.label)}<tspan class="pnum" dx="9">${n.count}</tspan></text></g>`;
+    }
+    if (n.kind === 'region') {
+      const hs = n.vis === 'current' ? haloSvg(Object.assign({}, n, { vis: 'current' }), 'hr-' + hash(n.id), n.live && !reduced()) : '';
+      const L = n.lab, ly = r1(L.y - n.y), lx0 = r1(-L.w / 2);
+      return `<g class="gn gs gr v-${n.vis}${n.landmark ? ' is-landmark' : ''}" data-id="${esc(n.id)}" data-el="${esc(n.el.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${aria}">
+        ${hs ? `<g class="hk-now">${hs}</g>` : ''}<rect class="hit" x="${r1(-n.R - 5)}" y="${r1(-n.R - 5)}" width="${r1(2 * n.R + 10)}" height="${r1(2 * n.R + 10)}" rx="8"/><rect class="hit" x="${r1(lx0 - 3)}" y="${r1(ly - 12)}" width="${r1(L.w + 6)}" height="16" rx="4"/>
+        <circle class="fr" r="${r1(n.R + 4.5)}"/>${planetSvg(n.vis === 'current' ? 'current' : 'done', 0, 0, n.R, 0)}
+        <text class="plabel" x="0" y="${ly}" text-anchor="middle" style="transform-origin:0px ${r1(ly - 4)}px">${esc(n.label)}<tspan class="pnum" dx="7">${esc(n.landmark ? n.links : n.count)}</tspan></text></g>`;
+    }
+    const kind = n.vis === 'current' ? 'current' : n.lone ? 'later' : 'done';
+    // a name: shown where it fits (the most connected), else on demand (pointed at, focused, lit as a neighbour)
+    const L = n.lab, left = L && L.anchor === 'end';
+    const lab = L ? `<text class="alabel${L.shown ? '' : ' lab-opt'}" x="${r1(L.x)}" y="3.6"${left ? ' text-anchor="end"' : ''}>${esc(L.text)}</text>` : '';
+    const box = L && L.shown ? (left ? [L.x - L.w - 2, n.R + 4] : [-n.R - 4, L.x + L.w + 4]) : [-n.R - 4, n.R + 4];
+    return `<g class="gn gs gf v-${n.vis}${n.lone ? ' is-lone' : ''}" data-id="${esc(n.id)}" data-el="${esc(n.el.id)}" transform="translate(${r1(n.x)} ${r1(n.y)})" tabindex="0" role="button" aria-label="${aria}">
+      <rect class="hit" x="${r1(box[0])}" y="-9" width="${r1(box[1] - box[0])}" height="18" rx="5"/>${L && L.shown ? `<rect class="fr" x="${r1(box[0] - 1)}" y="-9.5" width="${r1(box[1] - box[0] + 2)}" height="19" rx="6"/>` : `<circle class="fr" r="${r1(n.R + 4)}"/>`}
+      ${planetSvg(kind, 0, 0, n.R, 0)}${lab}</g>`;
+  }
+  // the always-drawn lines: region links (stroke by weight) or the open region's own file lines
+  const structEdgesSvg = (G) => G.edges.map((e) => `<g class="ge ${e.cls}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"><path d="${e.d}"${e.sw ? ` style="stroke-width:${e.sw}px"` : ''}/></g>`).join('')
+    + G.notes.map((t) => `<text class="st-note" x="${r1(t.x)}" y="${r1(t.y)}">${esc(t.text)}</text>`).join('');
+
   // ───────── drawing ─────────
   const HK = { current: 'hk-now', waiting: 'hk-wait' };
   function stageSvg(n, api) {
     const R = n.R, v = n.vis;
     const live = v === 'current' && !reduced();
     const uid = 'h-' + String(n.sid).replace(/[^\w-]/g, '_');
-    const hs = haloSvg(n, uid, live);
+    const hs = stepHalo(n, uid, live);
     const halo = (hs ? `<g class="${HK[v] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(n, n.alert.live && !reduced()) : '');
-    // not started: a smaller grey circle; skipped: a dashed outline; now: a larger one; otherwise solid black — with
-    // its phase's elaboration (ornSvg)
-    const core = stepCoreSvg(n) + ornSvg(n);
+    // its phase's body, the header's planet at the map's size (planetSvg)
+    const core = stepBody(n);
     // a decision of yours at this step: a tiny mark at the circle's upper right
     let mark = '';
     if (n.gate) {
@@ -1270,16 +1797,16 @@
       <text class="alabel" x="${r1(L ? -(r + 5) : r + 5)}" y="3.6"${L ? ' text-anchor="end"' : ''}>${esc(n.label)}</text></g>`;
   }
 
-  const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : artSvg(n, api));
+  const nodeSvg = (n, api) => (n.kind === 'stage' ? stageSvg(n, api) : n.el ? structSvg(n, api) : artSvg(n, api));
   // what a node is in the model, for the context basket (actions-ui.js maps it to a model id; a folder maps to nothing)
   const elRef = (n) => (n.kind === 'stage' ? 'stage:' + n.sid : n.piece ? 'piece:' + n.piece : 'file:' + n.path);
   // a step's state as a tiny drawing (the legend, the phase card): the same forms as on the map, small
   let iconSeq = 0;
   function stateIcon(n, R = 3) {
     const m = { id: 'ic-' + (n.sid || n.id || n.vis), vis: n.vis, frac: n.frac, upNext: n.upNext, alert: n.alert, parallel: n.parallel, R };
-    const hs = haloSvg(m, 'ic' + (iconSeq++), m.vis === 'current' && !reduced());
+    const hs = stepHalo(m, 'ic' + (iconSeq++), m.vis === 'current' && !reduced());
     const tr = m.alert ? tremSvg(m, m.alert.live && !reduced()) : '';
-    return `<svg class="g-ic" viewBox="-13 -13 26 26" aria-hidden="true"><g class="gs v-${esc(m.vis)}">${hs ? `<g class="${HK[m.vis] || 'hk-ink'}">${hs}</g>` : ''}${tr}${coreSvg(m.vis, R)}</g></svg>`;
+    return `<svg class="g-ic" viewBox="-13 -13 26 26" aria-hidden="true"><g class="gs v-${esc(m.vis)}">${hs ? `<g class="${HK[m.vis] || 'hk-ink'}">${hs}</g>` : ''}${tr}${stepBody(m, R)}</g></svg>`;
   }
 
   // the relations a hover shows: what it reads and the ways back, then who reads it (nearest first). A relation with
@@ -1287,6 +1814,7 @@
   // the relation's style. At most REL_MAX other lines; the rest stay lit (rings) and are named in the tooltip.
   const REL_MAX = 5;
   function relLinesOf(G, m) {
+    if (G.plain) return structRelOf(G, m);
     const src = m.kind === 'stage' ? m : G.stageNode.get(m.owner);
     const ins = m.kind === 'stage' ? m.ins : [], backs = m.kind === 'stage' ? m.backs : [];
     const outs = (m.kind === 'stage' ? m.outs : (m.readers || [])).slice().sort((p, q) => Math.abs(p.s - src.s) - Math.abs(q.s - src.s));
@@ -1480,6 +2008,13 @@
     let saved = null;          // the view before the panel opened
     let anim = null;
     let layout = layoutPref();
+    /* Which map: the pipeline (time) or the code (the project's structure, buildStructure). A Jacquard project shows
+     * the pipeline unless ?map=code; a plain project has only the code. regionKey: the region open on the code map. */
+    let mapKind = new URLSearchParams(location.search).get('map') === 'code' ? 'code' : 'pipeline';
+    let regionKey = null, regionSaved = null;
+    const plainOnly = () => !!(api.mode && api.mode() === 'plain');
+    const isCode = () => plainOnly() || mapKind === 'code';
+    const sxable = (g) => !!g && (g.layout === 'organic' || !!g.plain);
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -1487,11 +2022,6 @@
       + [30, 44].map((b) => `<filter id="g-v${b}" x="-40%" y="-40%" width="180%" height="180%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${b}"/></filter>`).join('');
 
     const layBtn = (m, label, title) => `<button type="button" class="vt" data-maplayout="${m}" aria-pressed="${layout === m}" title="${title}">${label}</button>`;
-    // appearance: one level deeper than the map's own settings (theme.js owns the themes; app.js handles the clicks)
-    const TH = window.ItineraryTheme;
-    const lookSection = TH ? `<div class="mv-sec"><button type="button" class="mv-disc" aria-expanded="false" aria-controls="g-mv-look">Appearance<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
-      <div id="g-mv-look" hidden><div class="looks" role="group" aria-label="Look of this page">${TH.list.map((t) => `<button type="button" class="look" data-look="${t.id}" aria-pressed="${t.id === TH.get()}" title="${t.hint}"><span class="look-sw" aria-hidden="true"></span>${t.name}</button>`).join('')}</div>
-      <p class="mv-note">Changes the list and the step panels; the map stays a white sheet.</p></div></div>` : '';
     host.innerHTML = `<svg class="g-svg" xmlns="http://www.w3.org/2000/svg" aria-labelledby="g-title" role="group">
         <title id="g-title">The pipeline as a map: steps and the files they make</title>
         <defs>
@@ -1507,11 +2037,13 @@
       <div class="g-pop" id="g-pop" role="dialog" aria-label="File or folder" hidden></div>
       <div class="g-dock">
         <div class="g-mv">
-          <button type="button" class="g-mv-b" aria-haspopup="true" aria-expanded="false" aria-controls="g-mv-panel" aria-label="Map view: ${layout === 'linear' ? 'Linear' : 'Organic'} layout" title="Map view: layout, key, appearance"><span class="g-mv-t">${layout === 'linear' ? 'Linear' : 'Organic'}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
+          <button type="button" class="g-mv-b" aria-haspopup="true" aria-expanded="false" aria-controls="g-mv-panel" aria-label="Map view: ${layout === 'linear' ? 'Linear' : 'Organic'} layout" title="Map view: map, layout, key"><span class="g-mv-t">${layout === 'linear' ? 'Linear' : 'Organic'}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
           <div class="g-mv-panel" id="g-mv-panel" role="group" aria-label="Map view" hidden>
-            <div class="mv-sec"><span class="mv-h" id="g-mv-lh">Layout</span>
+            <div class="mv-sec g-mv-kind" hidden><span class="mv-h" id="g-mv-kh">Map</span>
+              <div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-kh"><button type="button" class="vt" data-mapkind="pipeline" aria-pressed="true" title="The pipeline: its phases and steps">Pipeline</button><button type="button" class="vt" data-mapkind="code" aria-pressed="false" title="The code: its regions, files, imports and calls">Code</button></div></div>
+            <div class="mv-sec g-mv-lay"><span class="mv-h" id="g-mv-lh">Layout</span>
               <div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-lh">${layBtn('organic', 'Organic', 'The hand-drawn line')}${layBtn('linear', 'Linear', 'Rows and right angles')}</div></div>
-            <button type="button" class="mv-item" data-mv="now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg>Centre on current work</button>
+            <button type="button" class="mv-item" data-mv="now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg><span class="mv-now-t">Centre on current work</span></button>
             <div class="mv-sec"><button type="button" class="mv-disc" aria-expanded="false" aria-controls="g-mv-key">Key<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
               <div class="g-key" id="g-mv-key" hidden>
           <div class="lg-row">
@@ -1538,8 +2070,21 @@
             <span class="lg-br"></span>
             <span class="lg-files">${LEG('<path class="lg-tree" d="M-7 -8 V5 H-2"/><circle class="dot" cx="1" cy="5" r="2.2"/><path class="lg-tree" d="M-7 -1 H-2"/><circle class="dot" cx="1" cy="-1" r="2.2"/>')}Files and folders (zoom in, or point at a step)</span>
                 </div>
+          <div class="lg-row lg-code" hidden>
+            <span>${LEG(planetSvg('done', 0, 0, 5))}Region</span>
+            <span>${LEG(planetSvg('done', -4, 0, 2.4) + planetSvg('done', 5, 0, 4.2))}File · larger, more connected</span>
+            <span>${LEG(planetSvg('current', 0, 0, 3.6))}Changed recently</span>
+            <span>${LEG(planetSvg('later', 0, 0, 3.4))}Connected with nothing</span>
+          </div>
+          <div class="lg-more lg-code" hidden>
+            <span class="lg-mo lg-mo-k">Point at a file</span>
+            <span class="lg-mo lg-rel">${LEG('<circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-in" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}what it imports and calls <i>(arrow at the file)</i></span>
+            <span class="lg-mo lg-rel">${LEG('<circle class="lg-c" cx="-8" cy="8" r="2.2"/><circle class="lg-c" cx="8" cy="8" r="2.2"/><path class="lg-stub" d="M-8 5 V-2"/><path class="lg-stub" d="M8 5 V-2"/><path class="lg-out" d="M-6 -2 H5.6" marker-end="url(#g-arr)"/><circle class="lg-j" cx="-8" cy="-2" r="1.3"/><circle class="lg-j" cx="8" cy="-2" r="1.3"/>', '-14 -6 28 17')}what imports and calls it</span>
+            <span class="lg-br"></span>
+            <span class="lg-mo">${LEG('<path class="lg-rl" d="M-12 2 Q0 9 12 2"/>', '-14 -4 28 14')}between regions · thicker, more evidence</span>
+            <span class="lg-mo">Open a region: its files by name</span>
+          </div>
               </div></div>
-            ${lookSection}
           </div>
         </div>
         <button type="button" class="g-fit" aria-label="Fit the whole map" title="Fit the whole map (0)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="1.5"/><path d="M6.6 6.6 4.2 4.2M4.2 6.4V4.2h2.2M9.4 6.6l2.4-2.4M9.6 4.2h2.2v2.2M6.6 9.4l-2.4 2.4M4.2 9.6v2.2h2.2M9.4 9.4l2.4 2.4M11.8 9.6v2.2H9.6"/></svg></button>
@@ -1550,6 +2095,8 @@
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
     const cellWrap = host.querySelector('.g-cellwrap'), cellBody = host.querySelector('.g-cellbody'), cellCard = host.querySelector('.g-cellcard'), cellLink = host.querySelector('.g-cell-link');
     const lensWrap = host.querySelector('.g-lenswrap'), lensHost = host.querySelector('.g-lenshost');
+    const svgTitle = host.querySelector('#g-title');
+    const PIPE_TITLE = svgTitle.textContent, CODE_TITLE = 'The code as a map: its regions, their files and the imports and calls between them';
 
     // ── view transform ──
     // a docked composer (Ask / Brief / Change) takes the right edge while a cell or the lens is open: they lay out in the rest
@@ -1637,23 +2184,24 @@
     const fitWOf = (g) => g.bounds.w * Math.min(K_MAX, (H - PADT - bandB()) / vFrame(g).h);
     const goalW = () => (visW() - PADX * 2) * 0.985;
     function wantSx() {
-      if (!G || G.layout !== 'organic' || !W || !H) return sxCur;
+      if (!sxable(G) || !W || !H) return sxCur;
       return sxClamp(G.sx * goalW() / fitWOf(G));
     }
     // the stretch for this window, from the unstretched map every time (the same window → the same map): a first
     // guess in proportion, then the line through the two (the names do not stretch, so the width is not quite
     // proportional to it)
     function stretch(data) {
-      const g1 = G.sx === 1 ? G : buildGraph(data, layout, null, null, 1), w1 = fitWOf(g1);
+      const buildAt = (sx) => (G.plain ? buildStructure(data, sx, regionKey) : buildGraph(data, layout, null, null, sx));
+      const g1 = G.sx === 1 ? G : buildAt(1), w1 = fitWOf(g1);
       const s1 = sxClamp(goalW() / w1);
-      let sx = s1, g = s1 === 1 ? g1 : buildGraph(data, layout, null, null, s1);
+      let sx = s1, g = s1 === 1 ? g1 : buildAt(s1);
       if (Math.abs(s1 - 1) > 0.01) { const w2 = fitWOf(g); if (Math.abs(w2 - w1) > 1) sx = sxClamp(1 + (goalW() - w1) * (s1 - 1) / (w2 - w1)); }
-      if (sx !== s1) g = sx === 1 ? g1 : buildGraph(data, layout, null, null, sx);
+      if (sx !== s1) g = sx === 1 ? g1 : buildAt(sx);
       sxCur = sx; G = g;
     }
     // fit: stretched to the window again (rebuilt when that changes it), the whole map in view
     function refit(ms) {
-      if (G && G.layout === 'organic' && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) { fitted = false; fitSnap = null; render(); return; }
+      if (sxable(G) && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) { fitted = false; fitSnap = null; render(); return; }
       animateTo(fitView(), ms);
     }
     function fitView() {
@@ -1671,6 +2219,7 @@
       return { k: v.k, x: ax(w - (b.x + b.w) * v.k, -b.x * v.k, v.x), y: ax(h - (b.y + b.h) * v.k, -b.y * v.k, v.y) };
     }
     const nowNode = () => {
+      if (G && G.plain) return G.now;
       const c = api.currentStage();
       return (c && G && G.stageNode.get(c)) || (G && G.nodes[0]);
     };
@@ -1696,7 +2245,15 @@
     function render() {
       if (lens && lensFrom) lens.refresh();
       const data = api.data();
-      if (layout === 'linear') {
+      const code = isCode();
+      if (code) {
+        // the code map: the overview or one region (a region gone from the structure closes)
+        if (regionKey && !structIndexOf(data.structure || {}).region.has(regionKey)) { regionKey = null; regionSaved = null; if (api.cellFocus) api.cellFocus(null); }
+        G = buildStructure(data, sxCur, regionKey);
+        if ((!fitted || untouched()) && W && H && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) stretch(data);
+        const g = G;
+        g.adj = { get: (id) => (g.byId.has(id) ? new Set(related(g.byId.get(id)).keys()) : undefined) };
+      } else if (layout === 'linear') {
         // the gutters are made as tall as the most lanes any hover needs (routing depends only on the x layout); the
         // lanes are sized for the scale the map will be fitted at (two rounds: the fit depends a little on them)
         let kd = G && G.layout === 'linear' ? G.kd : 0.45;
@@ -1712,13 +2269,16 @@
         // as fitted: stretched to the window (rebuilt only when the window asks for a clearly different stretch)
         if ((!fitted || untouched()) && W && H && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) stretch(data);
       }
-      svg.dataset.layout = layout;
+      svg.dataset.layout = code ? 'structure' : layout;
+      svg.classList.toggle('is-code', code);
+      if (svgTitle.textContent !== (code ? CODE_TITLE : PIPE_TITLE)) { svgTitle.textContent = code ? CODE_TITLE : PIPE_TITLE; host.setAttribute('aria-label', code ? 'Map of the code' : 'Map of the pipeline'); }
+      syncMenu();
       relMemo = new Map(); strokeGrid = null; warmStep = null;
-      gR.innerHTML = G.regions.map((r) => {
+      if (code) { gR.innerHTML = ''; gE.innerHTML = structEdgesSvg(G); } else gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
         return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.lines[0])}</tspan>${r.lines[1] ? `<tspan x="${r1(r.anchor === 'end' ? r.lx : r.lx + r.numW)}" dy="13">${esc(r.lines[1])}</tspan>` : ''}</text></g>`;
       }).join('');
-      gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${esc(e.label)}</text>` : ''}</g>`).join('');
+      if (!code) gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${esc(e.label)}</text>` : ''}</g>`).join('');
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
@@ -1758,6 +2318,7 @@
     // pointing at a step: it, what it reads, who reads it and the ways back (a file: its step and the steps that read it)
     function related(n) {
       const r = new Map([[n.id, 'src']]);
+      if (G.plain) { structRelOf(G, n).list.forEach((x) => r.set(x.q.id, x.reads ? 'in' : 'out')); return r; }
       const put = (q, role) => { if (q && !r.has(q.id)) r.set(q.id, role); };
       if (n.kind === 'stage') {
         n.ins.forEach((q) => put(q, 'in'));
@@ -1806,9 +2367,12 @@
     const zoomStep = () => Math.round(Math.log(view.k) * 8);
     function relSizes() {
       const k = Math.exp(zoomStep() / 8), cl = (v, a, b) => Math.max(a, Math.min(b, v));
+      // the code map's files sit closer together than steps: shorter stubs (still clear of their own circle)
+      if (G && G.plain) return { stub: cl(20 / k, 18, 56), head: cl(5.2 / k, 4.5, 13), dot: cl(2 / k, 1.9, 4.6) };
       return { stub: cl(26 / k, 30, 70), head: cl(5.2 / k, 4.5, 13), dot: cl(2 / k, 1.9, 4.6) };
     }
     let relMemo = new Map(), strokeGrid = null, relFor = null, relStep = null, OBS = [];
+    let PT = null;     // the code map: every stub tip placed so far in one hover (tips of different files keep apart too)
     // the nearest stroke sample within r of (x, y) (its distance and the stroke's direction there), or null
     function nearStroke(x, y, r) {
       if (!strokeGrid) {
@@ -1966,7 +2530,9 @@
     }
     function fanOf(q, ends, Z, clr, memo, hub) {
       const key = q.id + ':' + ends.map((x) => x.other.id + (x.ch.side > 0 ? '+' : '-')).join(',');
-      if (memo && memo.has(key)) { memo.get(key).forEach((t, i) => { ends[i].tip = t; }); return; }
+      // (the code map keeps every tip of a hover apart from the others' (PT): its tips are not memoised, its masks are)
+      const tipMemo = G.plain ? null : memo;
+      if (tipMemo && tipMemo.has(key)) { tipMemo.get(key).forEach((t, i) => { ends[i].tip = t; }); return; }
       const ext = G.K.right(q.s), e = coreR(q.vis, q.R) + 2.5;
       const SEP = Math.max(0.32, (10 / view.k) / Z.stub);
       ends.forEach((x) => {
@@ -1991,7 +2557,8 @@
       });
       // the pointed step shares out its room (hubFan); what finds none there fans out as below
       const rest = hub ? hubFan(q, ends, Z, clr, memo) : ends;
-      if (!rest.length) { if (memo) memo.set(key, ends.map((x) => x.tip)); return; }
+      if (G.plain && PT) ends.forEach((x) => { if (!rest.includes(x)) PT.push(x.tip.b); });
+      if (!rest.length) { if (tipMemo) tipMemo.set(key, ends.map((x) => x.tip)); return; }
       [1, -1].forEach((sd) => {
         const raw = (x) => { const dx = x.other.x - q.x, dy = x.other.y - q.y; return Math.atan2(x.o[0] * dy - x.o[1] * dx, x.o[0] * dx + x.o[1] * dy); };
         // in the order of where they lead; ties (straight out): the side they lead to, then nested — on each side the
@@ -2027,9 +2594,11 @@
           if (obs.some((Lb) => inBox(x, y, Lb, 3 + (i === n ? Z.dot + 2 : 1)))) return false;
         }
         if (strict && nearStroke(b.x, b.y, Math.min(clr, Z.stub * 0.85))) return false;
+        // the code map's files sit close: a stub must not pass over another circle on its way either
+        if (G.plain && circ.some((w) => segDist(w.x, w.y, a, b) < coreR(w.vis, w.R) + 2)) return false;
         return !circ.some((w) => Math.hypot(w.x - b.x, w.y - b.y) < coreR(w.vis, w.R) + 8);
       };
-      const taken = ends.filter((x) => !rest.includes(x)).map((x) => x.tip.b);
+      const taken = ends.filter((x) => !rest.includes(x)).map((x) => x.tip.b).concat(G.plain && PT ? PT : []);
       rest.forEach((x) => {
         let S = null;
         const rot = (a) => [x.o[0] * Math.cos(a) - x.o[1] * Math.sin(a), x.o[0] * Math.sin(a) + x.o[1] * Math.cos(a)];
@@ -2039,14 +2608,30 @@
         [[true, 1], [false, 1], [true, -1], [false, -1]].forEach(([strict, sg]) => turns.forEach((a) => {
           if (S || Math.abs(a) > MAXA + 0.45) return;
           const u0 = rot(a), u = [u0[0] * sg, u0[1] * sg], A = { x: q.x + u[0] * e, y: q.y + u[1] * e };
-          for (let l = Z.stub; l >= 26 && !S; l -= 5) { const b = { x: q.x + u[0] * l, y: q.y + u[1] * l }; if (free(b) && clear(A, b, strict)) S = { a: A, b, u }; }
+          for (let l = Z.stub; l >= (G.plain ? Math.min(Z.stub, e + 8) : 26) && !S; l -= G.plain ? 3 : 5) { const b = { x: q.x + u[0] * l, y: q.y + u[1] * l }; if (free(b) && clear(A, b, strict)) S = { a: A, b, u }; }
         }));
+        // the code map: nowhere clear — the least crowded of all directions round the circle (facing its line if a tie)
+        if (!S && G.plain) {
+          let best = null;
+          for (let i = 0; i < 48; i++) {
+            const t = (i / 48) * TAU, u = [Math.cos(t), Math.sin(t)], A = { x: q.x + u[0] * e, y: q.y + u[1] * e }, b = { x: q.x + u[0] * Z.stub, y: q.y + u[1] * Z.stub };
+            let c = 0;
+            circ.forEach((w) => { const d = segDist(w.x, w.y, A, b) - coreR(w.vis, w.R); if (d < 6) c += (6 - d) * 10; });
+            obs.forEach((Lb) => { if (inBox(b.x, b.y, Lb, 3)) c += 40; });
+            taken.forEach((tk) => { const d = Math.hypot(tk.x - b.x, tk.y - b.y), m = 9 / view.k; if (d < m) c += (m - d) * 8; });
+            const dx = x.other.x - q.x, dy = x.other.y - q.y;
+            c += (1 - (u[0] * dx + u[1] * dy) / (Math.hypot(dx, dy) || 1)) * 4;
+            if (!best || c < best.c) best = { c, S: { a: A, b, u, bad: c > 8 ? 2 : 1 } };
+          }
+          S = best.S;
+        }
         if (!S) { const u = rot(x.a); S = { a: { x: q.x + u[0] * e, y: q.y + u[1] * e }, b: { x: q.x + u[0] * 26, y: q.y + u[1] * 26 }, u, bad: 2 }; }
         else if (nearStroke(S.b.x, S.b.y, Math.min(clr, Z.stub * 0.85))) S.bad = 1;
         taken.push(S.b);
+        if (G.plain && PT) PT.push(S.b);
         x.tip = S;
       });
-      if (memo) memo.set(key, ends.map((x) => x.tip));
+      if (tipMemo) tipMemo.set(key, ends.map((x) => x.tip));
     }
     const relLines = (m) => relLinesOf(G, m);
     // segment intersection (proper): the sine of its angle, or 0
@@ -2205,7 +2790,7 @@
       clearTimeout(warmTimer);
       if (!G) return;
       warmStep = zoomStep();
-      const list = G.nodes.filter((n) => n.kind === 'stage' || (n.readers && n.readers.length));
+      const list = G.plain ? G.nodes.filter((n) => (n.kind === 'sfile' && !n.lone) || n.landmark) : G.nodes.filter((n) => n.kind === 'stage' || (n.readers && n.readers.length));
       let i = 0;
       const step = () => {
         if (zoomStep() !== warmStep) return;
@@ -2223,8 +2808,8 @@
       let o = '';
       rel.forEach((role, id) => {
         const q = G.byId.get(id);
-        if (!q) return;
-        const r = q.kind === 'stage' ? coreR(q.vis, q.R) + (role === 'src' ? 6 : 5.2) : (q.pk === 'piece' ? 8.6 : 6.4);
+        if (!q || (G.plain && !q.R)) return;
+        const r = q.kind === 'stage' || G.plain ? coreR(q.vis, q.R) + (role === 'src' ? 6 : 5.2) : (q.pk === 'piece' ? 8.6 : 6.4);
         o += `<circle class="rr${role === 'src' ? ' rr-src' : ''}" cx="${r1(q.x)}" cy="${r1(q.y)}" r="${r1(r)}"/>`;
       });
       if (G.layout === 'linear') {
@@ -2258,7 +2843,11 @@
             const end = (q, other, ch, k) => { if (!ends.has(q)) ends.set(q, []); ends.get(q).push({ ch, k, other }); };
             chs.forEach((ch) => { end(ch.a, ch.b, ch, 'SA'); end(ch.b, ch.a, ch, 'SB'); });
             let bad = 0;
-            ends.forEach((list, q) => { fanOf(q, list, Z, clr, fanMemo, q === src); list.forEach((x) => { x.ch[x.k] = x.tip; bad += x.tip.bad || 0; }); });
+            // (the code map: the pointed file first, and every file's tips keep apart from the others' — no memo)
+            if (G.plain) PT = [];
+            const order = G.plain ? [...ends].sort((p, r) => (p[0] === src ? -1 : r[0] === src ? 1 : 0)) : [...ends];
+            order.forEach(([q, list]) => { fanOf(q, list, Z, clr, fanMemo, q === src); list.forEach((x) => { x.ch[x.k] = x.tip; bad += x.tip.bad || 0; }); });
+            PT = null;
             // more than three curves on one side crowd it: the others are better off across
             const nExt = sides.filter((sd) => sd > 0).length, nInt = sides.length - nExt;
             const crowd = (Math.max(0, nExt - 3) + Math.max(0, nInt - 3)) * 90;
@@ -2269,8 +2858,9 @@
           // who reads it on the other) — the cheapest is then improved line by line
           const typed = (sIn) => far.map((r) => (r.cls === 'out' ? -sIn : sIn));
           let sides = pref.slice(), best = run(sides);
-          if (far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
-          for (let i = 0; i < far.length; i++) {
+          // (the code map has no stroke to keep to one side of: its stubs aim freely, one routing is enough)
+          if (!G.plain && far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
+          for (let i = 0; i < (G.plain ? 0 : far.length); i++) {
             const t = sides.slice(); t[i] = -t[i];
             const r = run(t);
             if (r.cost < best.cost) { best = r; sides = t; }
@@ -2288,7 +2878,7 @@
           o += st + chs.map((ch) => chordSvg(ch, Z)).join('') + dots;
         }
       }
-      const out = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="${relSides}">${o}</g>`;
+      const out = `<g class="rels${m.kind === 'stage' || G.plain ? '' : ' is-file'}" data-sides="${relSides}">${o}</g>`;
       relMemo.set(memo, out);
       return out;
     }
@@ -2296,7 +2886,22 @@
     /* The tooltip is a slim chip — name · state on one line, the relations as counts on a second ("Reads 3 · Feeds 5",
      * each with a tiny sample of its line) — in a corner of the map (top left first), never over what the pointing
      * lights up; the details are a click away (the cell). */
+    // the code map's chip: name · where and when, then the imports and calls behind it (counts), what is lit but not drawn
+    function structChip(n) {
+      const kindT = n.kind === 'sfile' ? (G.X.region.get(n.region) || { el: { label: n.region } }).el.label : n.kind === 'rtitle' ? 'this region' : n.landmark ? 'connected region' : 'region';
+      const when = api.structWhen ? api.structWhen(n.el) : '';
+      const unit = (v, u) => `${v} ${u}${v === 1 ? '' : 's'}`;
+      const rel = structCounts(G, n).map(([k, t, v, u]) => `<span class="tc-r tc-${k}"><i aria-hidden="true"></i>${esc(u ? `${t} ${unit(v, u)}` : `${t} ${v}`)}</span>`);
+      if (n.kind === 'region' && !G.open && n.drawn < n.count) rel.push(`<span class="tc-x">${esc(`${n.drawn} of ${n.count} files drawn · open it for all`)}</span>`);
+      const R = n.kind === 'rtitle' ? null : structRelOf(G, n);
+      const more = R ? R.more : [];
+      return `<span class="tc-1"><strong>${esc(n.label)}</strong><span class="tc-st${n.el.recent ? ' st-current' : ''}">${esc([kindT, when].filter(Boolean).join(' · '))}</span></span>`
+        + (rel.length ? `<span class="tc-2">${rel.join('<span class="tc-sep" aria-hidden="true">·</span>')}</span>` : '')
+        + (more.length ? `<span class="tc-3">Not drawn, lit: ${esc(names(more.map((q) => q.label), 3))}</span>` : '')
+        + (R && R.hidden ? `<span class="tc-3">${esc(`${unit(R.hidden, 'more connection')} in this region, not drawn here`)}</span>` : '');
+    }
     function chipHtml(n) {
+      if (G.plain) return structChip(n);
       const t = document.createElement('div');
       t.innerHTML = api.tipHtml(n);
       const name = n.kind === 'stage' ? n.stage.title : ((t.querySelector('strong') || {}).textContent || n.label || '');
@@ -2343,7 +2948,7 @@
     function litShapes() {
       const hr = host.getBoundingClientRect();
       const rect = (b) => ({ x0: b.left - hr.left, y0: b.top - hr.top, x1: b.right - hr.left, y1: b.bottom - hr.top });
-      const boxes = [...gL.querySelectorAll('.rr'), ...gN.querySelectorAll('.gs.rel .sl, .gs.rel-src .sl, .gs.rel .core, .gs.rel-src .core, .ga.rel-src .dot, .ga.rel-src .alabel')]
+      const boxes = [...gL.querySelectorAll('.rr'), ...gN.querySelectorAll('.gs.rel .sl, .gs.rel-src .sl, .gs.rel .pl-body, .gs.rel-src .pl-body, .ga.rel-src .dot, .ga.rel-src .alabel')]
         .map((el) => rect(el.getBoundingClientRect()));
       const pts = [];
       gL.querySelectorAll('.rs, .rc').forEach((el) => {
@@ -2420,6 +3025,12 @@
       const n = G && G.byId.get(id);
       if (!n) return;
       hideTip();
+      // the code map: a region opens (its own level), a file opens the lens (its imports and calls, with the lines)
+      if (G.plain) {
+        if (n.kind === 'region') openRegion(n.key);
+        else if (n.kind === 'sfile') openLens(n.path, { kind: 'map', nodeId: id });
+        return;
+      }
       if (n.kind === 'stage') { closePop(); openCell(id); return; }
       // an existing file opens the Document lens (what it draws on, what builds on it); right-click keeps the card
       if (how !== 'menu' && n.kind === 'file' && n.exists && openLens(n.path, { kind: 'map', nodeId: id })) return;
@@ -2531,7 +3142,7 @@
       const inPop = e.target.closest && e.target.closest('.g-pop');
       if (e.key === 'Escape' && (popId || !tip.hidden)) { e.preventDefault(); e.stopPropagation(); const sat = popAnchor, pop1 = !!popId; closePop(!sat); hideTip(); if (!pop1) clearHighlight(); if (sat && sat.isConnected) sat.focus({ preventScroll: true }); return; }
       // up one level the page's way (Back and the trail do the same); the last Escape clears the pointed node's highlight
-      if (e.key === 'Escape' && (lensFrom || cellId)) { e.preventDefault(); e.stopPropagation(); goUp(); return; }
+      if (e.key === 'Escape' && (lensFrom || cellId || regionKey)) { e.preventDefault(); e.stopPropagation(); goUp(); return; }
       if (e.key === 'Escape' && clearHighlight()) { e.preventDefault(); e.stopPropagation(); return; }
       if (inPop || (e.target.closest && e.target.closest('.g-cellwrap, .g-lenswrap'))) return;
       const g = e.target.closest && e.target.closest('.gn');
@@ -2598,11 +3209,82 @@
         closePop(); hideTip();
       } else if (refocus) mvB.focus({ preventScroll: true });
     };
-    function syncMv() {   // the button names the layout in use
+    // the button names the map in use (a Jacquard project: both maps, the one shown emphasised — so the way back to
+    // the pipeline is in sight on the code map), and the menu holds the rest
+    function syncMv() {
+      const t = mvB.querySelector('.g-mv-t'), code = isCode();
       const name = layout === 'linear' ? 'Linear' : 'Organic';
-      mvB.querySelector('.g-mv-t').textContent = name;
-      mvB.setAttribute('aria-label', `Map view: ${name} layout`);
+      if (plainOnly()) { t.textContent = 'code'; mvB.setAttribute('aria-label', 'Map view: the code map'); return; }
+      t.innerHTML = `<span class="mv-k${code ? '' : ' on'}">pipeline</span><span class="mv-dot" aria-hidden="true"> · </span><span class="mv-k${code ? ' on' : ''}">code</span>`;
+      mvB.setAttribute('aria-label', code ? 'Map view: the code map (the pipeline map is one click away)' : `Map view: the pipeline map, ${name} layout (the code map is one click away)`);
     }
+    // the menu follows the map in use: Pipeline | Code (a Jacquard project only), the layout and key of that map
+    function syncMenu() {
+      const code = isCode();
+      mvP.querySelector('.g-mv-kind').hidden = plainOnly();
+      mvP.querySelectorAll('[data-mapkind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mapkind === (code ? 'code' : 'pipeline'))));
+      mvP.querySelector('.g-mv-lay').hidden = code;
+      mvP.querySelectorAll('#g-mv-key > *').forEach((el) => { const want = el.classList.contains('lg-code') ? !code : code; if (el.hidden !== want) el.hidden = want; });
+      mvP.querySelector('.mv-now-t').textContent = code ? 'Centre on the latest change' : 'Centre on current work';
+      syncMv();
+    }
+    /* Pipeline | Code: the other map, after the same short cross-fade as a layout switch. On a Jacquard project the
+     * code map is one level above the pipeline map (app.js: the trail says "Code", Escape and Back return); what is
+     * open on the map (a cell, the lens, a region) closes first. */
+    function setMap(k, opts = {}) {
+      if (plainOnly() || (k !== 'code' && k !== 'pipeline') || k === mapKind) return;
+      if (anim) { cancelAnimationFrame(anim); anim = null; }
+      clearTimeout(cellTimer);
+      closeLens({ silent: true });
+      if (cellId) closeCell({ instant: true, focus: false, restore: false });
+      if (regionKey) { regionKey = null; regionSaved = null; if (api.cellFocus) api.cellFocus(null); }
+      closePop(); hideTip(); hoverId = null;
+      mapKind = k;
+      syncMenu();
+      const go = () => { fitted = false; fitSnap = null; saved = null; render(); highlight(null); svg.classList.remove('is-swapping'); };
+      clearTimeout(swapTimer);
+      if (opts.instant || reduced() || !G) go(); else { svg.classList.add('is-swapping'); swapTimer = setTimeout(go, 170); }
+      if (api.mapChange) api.mapChange(k);
+    }
+    // a region of the code map opens as its own level (the overview's view is kept to return to exactly)
+    function swapView(fn) {
+      clearTimeout(swapTimer);
+      if (reduced() || !G) { fn(); svg.classList.remove('is-swapping'); return; }
+      svg.classList.add('is-swapping');
+      swapTimer = setTimeout(() => { fn(); svg.classList.remove('is-swapping'); }, 170);
+    }
+    function openRegion(key) {
+      if (!W || !H) { deferred = () => openRegion(key); return true; }
+      if (!structIndexOf(api.data().structure || {}).region.has(key)) return false;
+      if (!isCode()) setMap('code', { instant: true });
+      if (regionKey === key) return true;
+      hideTip(); closePop(); closeLens({ silent: true });
+      if (!regionKey) regionSaved = fitted && !untouched() ? { view: Object.assign({}, view), sx: sxCur } : null;
+      regionKey = key;
+      if (api.cellFocus) api.cellFocus({ region: key });
+      swapView(() => {
+        hoverId = null; fitted = false; fitSnap = null;
+        render(); highlight(null);
+        const t = gN.querySelector('.gt');
+        if (t) t.focus({ preventScroll: true });
+      });
+      return true;
+    }
+    function closeRegion(opts = {}) {
+      if (!regionKey) return;
+      const was = regionKey, back = regionSaved;
+      regionKey = null; regionSaved = null;
+      hideTip(); closePop(); closeLens({ silent: true });
+      if (api.cellFocus) api.cellFocus(null);
+      const go = () => {
+        hoverId = null; fitSnap = null;
+        if (back) { sxCur = back.sx; fitted = true; render(); view = back.view; apply(); } else { fitted = false; render(); }
+        highlight(null);
+        if (opts.focus !== false) { const el = gN.querySelector(`[data-id="${CSS.escape('r:' + was)}"]`); if (el) el.focus({ preventScroll: true }); }
+      };
+      if (opts.instant) { clearTimeout(swapTimer); svg.classList.remove('is-swapping'); go(); } else swapView(go);
+    }
+    mvP.querySelectorAll('[data-mapkind]').forEach((b) => b.addEventListener('click', () => setMap(b.dataset.mapkind)));
     mvB.addEventListener('click', () => {
       const open = mvP.hidden;
       mvOpen(open);
@@ -2668,9 +3350,9 @@
       const live = n.vis === 'current' && !reduced();
       const S = Math.ceil(L.Rh * 1.7 + 20);
       const uid = 'cell-' + String(n.sid).replace(/[^\w-]/g, '_');
-      const hs = haloSvg(big, uid, live);
+      const hs = stepHalo(big, uid, live);
       const halo = (hs ? `<g class="${HK[n.vis] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(big, n.alert.live && !reduced()) : '');
-      const core = coreSvg(n.vis, L.RB);
+      const core = stepBody(n, L.RB);
       // the veil (organic white dust under the cell's content) is filled in by buildVeil once laid out
       const lens = '<g class="g-veil"></g>';
       // satellites: the step's files and folders — wide: two arcs on the left, above and below the flow line;
@@ -2937,6 +3619,7 @@
     let deferred = null;       // a cell asked for before the map has a size (a deep link): opened once it has one
     function openPhase(pid) {
       if (!W || !H) { deferred = () => openPhase(pid); return; }
+      if (isCode()) setMap('pipeline', { instant: true });    // a phase lives on the pipeline map
       if (!G || !phaseNodes(pid).length) return;
       hideTip(); closePop();
       clearTimeout(cellTimer);
@@ -2968,6 +3651,7 @@
       if (f.kind === 'cell' && cellId && G.byId.get(cellId)) return 'Back to ' + G.byId.get(cellId).stage.title;
       if (f.kind === 'phase' && cellPhase) return 'Back to the phase';
       if (f.kind === 'reader') return 'Back to ' + (f.label || 'the document');
+      if (regionKey && G && G.title) return 'Back to ' + G.title.label;
       return 'Back to the map';
     }
     function openLens(path, from) {
@@ -2983,6 +3667,7 @@
           back: () => goUp(),
           backLabel: () => lensBackLabel(),
           veil: (el, rects, seed) => { el.innerHTML = veilMarkup(rects, seed); },
+          structure: () => isCode(),       // on the code map a file's imports and calls are its connections too
         }));
       }
       lensWrap.hidden = false;
@@ -3021,7 +3706,7 @@
     }
 
     // the page's "up one level" (app.js: Escape, Back and the trail agree); on its own the map closes the top layer
-    function goUp() { if (!(api.up && api.up())) { if (lensFrom) closeLens(); else closeCell(); } }
+    function goUp() { if (!(api.up && api.up())) { if (lensFrom) closeLens(); else if (cellId) closeCell(); else if (regionKey) closeRegion(); } }
     // a node's highlight left behind by the pointer or the keyboard (the map dimmed around it): cleared by Escape
     function clearHighlight() {
       if (cellId || lensFrom || !svg.classList.contains('is-hl')) return false;
@@ -3083,7 +3768,7 @@
         initialView();
         // organic: stretched to the new width once the window settles (render fits it again)
         clearTimeout(sxTimer);
-        if (G.layout === 'organic' && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) sxTimer = setTimeout(() => { if (G && (!fitted || untouched())) render(); }, 90);
+        if (sxable(G) && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) sxTimer = setTimeout(() => { if (G && (!fitted || untouched())) render(); }, 90);
       }
       else if (W && H && G) {
         if (cellPhase) { cellGeo = phaseLayout(cellPhase); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(null); }
@@ -3129,14 +3814,20 @@
       get lensFrom() { return lensFrom ? Object.assign({}, lensFrom) : null; },
       clearHighlight,
       get lens() { return lensFrom ? lens : null; },
-      openStep(sid) { if (!W || !H) { deferred = () => this.openStep(sid); return; } if (G && G.byId.get('s:' + sid)) openCell('s:' + sid); },
+      openStep(sid) { if (!W || !H) { deferred = () => this.openStep(sid); return; } if (isCode()) setMap('pipeline', { instant: true }); if (G && G.byId.get('s:' + sid)) openCell('s:' + sid); },
       get popOpen() { return !!popId; },
       get cellOpen() { return !!cellId; },
       get view() { return Object.assign({}, view); },
       get layout() { return layout; },
       setLayout,
+      // the code map (buildStructure): which map is shown, and the region open on it
+      setMap,
+      get mapKind() { return isCode() ? 'code' : 'pipeline'; },
+      get region() { return regionKey; },
+      openRegion,
+      closeRegion,
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup };
+  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure };
 })();

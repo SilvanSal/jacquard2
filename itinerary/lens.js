@@ -44,11 +44,49 @@
   const LIVE = new Set();      // every lens on the page (for the development checker)
 
   // ───────── the index (built once per state.json) ─────────
-  let IDX = null;
-  function index(st) {
-    if (IDX && IDX.st === st) return IDX;
-    const refs = (st && st.references) || {};
-    const conn = (st && st.connections) || null;
+  /* With the structure (state.json `structure`, MODEL.md §5 — a plain project's lens, and the code map's in a Jacquard
+   * project): its evidenced imports, calls and references between files join the connections.json references as
+   * three more types, each line with its file, line and snippet; a connections.json reference that only repeats one of
+   * those lines (the same file, line and target) is left out. */
+  const STRUCT_TYPES = [
+    { id: 'imports', label: 'Imports', description: 'A file imports another (read from the code by the fact extractor: the import, its line).', style: { line: 'solid', colour: 'green' }, default_on: true },
+    { id: 'calls', label: 'Calls', description: 'A file calls a function defined in exactly one other file (the call, its line).', style: { line: 'dashed', colour: 'ink' }, default_on: true },
+    { id: 'references', label: 'Names', description: 'A file names another: a Markdown or wiki link, a path in its text, a YAML / JSON / HTML path (the line).', style: { line: 'solid', colour: 'ink' }, default_on: true },
+  ];
+  const KIND_OF = { imports: 'Import', calls: 'Call', references: 'Reference' };
+  function withStructure(st, refs0, conn0) {
+    const S = st && st.structure, rels = S && Array.isArray(S.relations) ? S.relations : [];
+    const refs = {}, seen = new Set(), key = (a, b, l) => a + '\u0000' + b + '\u0000' + l;
+    rels.forEach((r) => {
+      if (!KIND_OF[r.type]) return;
+      const from = String(r.from).replace(/^file:/, ''), to = String(r.to).replace(/^file:/, '');
+      (r.evidence || []).forEach((ev) => {
+        (refs[from] = refs[from] || []).push({ to_file: to, type: r.type, via: ev.via, kind: KIND_OF[r.type], line: ev.line, snippet: ev.snippet });
+        seen.add(key(from, to, ev.line));
+      });
+    });
+    Object.keys(refs0).forEach((from) => (refs0[from] || []).forEach((r) => {
+      if (r.to_file && seen.has(key(from, r.to_file, r.line))) return;
+      (refs[from] = refs[from] || []).push(r);
+    }));
+    const files = Object.assign({}, (conn0 && conn0.files) || {});
+    (S && Array.isArray(S.elements) ? S.elements : []).forEach((e) => {
+      if (e.kind !== 'file' || files[e.path]) return;
+      const lang = (e.facts || []).find((f) => f.label === 'Language');
+      files[e.path] = { title: null, abs: e.abs, exists: true, lang: lang ? lang.value : null };
+    });
+    const conn = Object.assign({ ids: {} }, conn0 || {}, { types: STRUCT_TYPES.concat((conn0 && conn0.types) || []), files });
+    return { refs, conn };
+  }
+  let IDX = null, IDXS = null;
+  // `structure`: undefined → only for a plain project; true / false → as asked (the code map's lens)
+  function index(st, structure) {
+    const useS = structure == null ? !!(st && st.mode === 'plain' && st.structure) : !!(structure && st && st.structure);
+    if (useS && IDXS && IDXS.st === st) return IDXS;
+    if (!useS && IDX && IDX.st === st) return IDX;
+    let refs = (st && st.references) || {};
+    let conn = (st && st.connections) || null;
+    if (useS) ({ refs, conn } = withStructure(st, refs, conn));
     const inn = new Map();
     Object.keys(refs).forEach((from) => (refs[from] || []).forEach((r) => {
       if (!r.to_file) return;
@@ -56,13 +94,14 @@
       inn.get(r.to_file).push(Object.assign({ from }, r));
     }));
     const types = (conn && conn.types) || [];
-    IDX = { st, refs, inn, conn, types, order: new Map(types.map((t, i) => [t.id, i])), byId: new Map(types.map((t) => [t.id, t])),
+    const out = { st, refs, inn, conn, types, order: new Map(types.map((t, i) => [t.id, i])), byId: new Map(types.map((t) => [t.id, t])),
       files: (conn && conn.files) || {}, ids: (conn && conn.ids) || {} };
-    return IDX;
+    if (useS) IDXS = out; else IDX = out;
+    return out;
   }
   // a file's connections (both directions), counted per type — for buttons like "Connections · 9"
-  function countFor(st, path) {
-    const I = index(st);
+  function countFor(st, path, structure) {
+    const I = index(st, structure);
     const a = new Set((I.refs[path] || []).map((r) => r.to_file || r.to_url));
     const b = new Set((I.inn.get(path) || []).map((r) => r.from));
     return { out: a.size, in: b.size, total: a.size + b.size, configured: !!I.conn && I.types.length > 0 };
@@ -125,7 +164,7 @@
     host.innerHTML = `<div class="lz${inline ? ' is-inline' : ''}" role="region" aria-label="Connections"></div>`;
     const root = host.firstElementChild;
 
-    const I = () => index(api.state());
+    const I = () => index(api.state(), api.structure ? api.structure() : undefined);
     const on = (tid) => {
       if (Object.prototype.hasOwnProperty.call(layers, tid)) return !!layers[tid];
       const t = I().byId.get(tid);

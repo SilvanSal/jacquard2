@@ -1808,3 +1808,61 @@ html:root body .status.trail { font-family: var(--font); font-style: normal; fon
 .gs:is(.v-next, .v-future, .v-skipped) .orn { stroke: var(--g-line-2); opacity: .75; }
 .gs.v-missing .orn { stroke: var(--g-warn); opacity: .7; }
 .gs .orn-kiln { fill: var(--g-bg); }
+
+/* ── the map's bodies and the code map (graph.js planetSvg, buildStructure) ──
+   A step on the map is the header's planet at the map's size (one drawing, graph.js planetSvg): the same body per
+   phase level, the same state colours. Its ornaments keep a hairline width at any zoom. The code map (a plain
+   project's map; the "Code" map of a Jacquard project): regions as landmarks (planets, their names in spaced
+   capitals), files as bare planets sized by how connected they are, region links stroked by weight, the open
+   region's own file lines faint; recently changed ones wear the accent "now" halo. */
+.graph .pl { stroke: none; }
+.graph .pl-done { fill: var(--rib-ink); }
+.graph .pl-kiln { fill: none; stroke: var(--g-bg); stroke-width: .9; vector-effect: non-scaling-stroke; }
+.graph .pl-now { fill: var(--accent); }
+.graph .pl-halo { fill: var(--accent); opacity: .28; filter: blur(2.4px); }
+.graph .pl-wait { fill: var(--wait-node); }
+.graph .pl-ring { fill: none; stroke: var(--wait-node); stroke-width: 1.1; vector-effect: non-scaling-stroke; }
+.graph .pl-next { fill: var(--rib-next); }
+.graph .pl-orbit { fill: none; stroke: var(--node-orbit); stroke-width: .9; vector-effect: non-scaling-stroke; }
+.graph .pl-later { fill: var(--rib-later); }
+.graph .pl-skip { fill: var(--g-bg); stroke: var(--rib-off); stroke-width: 1; stroke-dasharray: 1.6 1.3; vector-effect: non-scaling-stroke; }
+.graph .pl-missing { stroke: var(--warn); }
+.graph .pl-orn { fill: none; stroke: var(--rib-ink); stroke-width: .9; vector-effect: non-scaling-stroke; }
+.graph .pl-orn-fine { stroke-width: .6; }
+.graph .pl-orn-tick { stroke-width: .8; stroke-linecap: round; }
+.graph .pk-current .pl-orn { stroke: var(--accent); }
+.graph .pk-blocked .pl-orn { stroke: var(--wait-node); }
+.graph .pk-next .pl-orn { stroke: var(--rib-next); opacity: .8; }
+.graph .pk-later .pl-orn, .graph .pk-skipped .pl-orn { stroke: var(--rib-later); opacity: .7; }
+.graph .pk-missing .pl-orn { stroke: var(--warn); opacity: .7; }
+/* on the map a coloured body sits on its own halo: a hairline of white keeps it crisp */
+.graph .gs :is(.pl-now, .pl-wait) { stroke: var(--g-bg); stroke-width: 1.2; paint-order: stroke; }
+.g-mv-panel [hidden] { display: none !important; }
+/* the code map */
+.ge.e-rl path { fill: none; stroke: #ccd0d5; stroke-linecap: round; }
+.ge.e-fl path { fill: none; stroke: #dcdfe3; stroke-width: .9; vector-effect: non-scaling-stroke; }
+.g-svg.is-hl .ge.e-rl.on path { stroke: var(--g-line-2); }
+.g-svg.is-hl .ge.e-fl.on { opacity: 0; }               /* a pointed file's own lines are routed (g-rails) instead */
+.gr .plabel, .gt .plabel { fill: var(--g-muted); }
+.gr.v-current .plabel { fill: var(--g-ink-2); }
+.gt .st-title { font-size: 13px; fill: var(--g-ink); letter-spacing: .12em; }
+.gt .pnum, .gr .pnum { font-weight: 500; letter-spacing: .06em; fill: var(--g-faint); }
+.gf .alabel { fill: var(--g-ink-2); }
+.gf.is-lone .alabel { fill: var(--g-muted); }
+.gf .nd-live { animation: none; }                       /* files: the "now" colour and halo, still (one region breathes) */
+.st-note { font-size: 10.5px; fill: var(--g-muted); paint-order: stroke; stroke: var(--g-bg); stroke-width: 3px; }
+.g-svg.is-hl .st-note { opacity: .3; }
+.g-svg.is-hl .gs.rel-src.gf .alabel, .g-svg.is-hl .gs.rel.gf .alabel { fill: var(--g-ink); }
+.g-svg.is-hl .gs.rel-src.gf .alabel { font-weight: 600; }
+.g-key .lg-rl { fill: none; stroke: #bfc3c9; stroke-width: 2.4; stroke-linecap: round; }
+.g-svg.is-code.is-hl .gs:not(.on):not(.in-basket):not(:focus-visible) > .fr { opacity: 0; }   /* a dimmed node shows no frame */
+/* the code map's names on demand: a file not named on the map shows its name while pointed at, focused or lit */
+.gf .lab-opt { opacity: 0; visibility: hidden; transition: opacity .12s ease, visibility 0s linear .12s; }
+.gf:hover .lab-opt, .gf:focus-visible .lab-opt, .gf.in-basket .lab-opt,
+.g-svg.is-hl .gf:is(.rel, .rel-src) .lab-opt { opacity: 1; visibility: visible; transition: opacity .12s ease, visibility 0s; }
+.ge.e-stub path { fill: none; stroke: #b9bec5; stroke-width: 1; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.g-svg.is-hl .ge.e-stub.on { opacity: 0; }
+/* the map button names both maps on a Jacquard project, the one shown emphasised */
+.g-mv-t .mv-k { color: var(--muted); font-weight: 450; }
+.g-mv-t .mv-k.on { color: var(--text); font-weight: 650; }
+.g-mv-t .mv-dot { color: var(--faint); }
