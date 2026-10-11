@@ -85,170 +85,144 @@
     });
     return { K, turns, current, coils, angle, tilt: clampTilt(tilt) };
   }
-  /* ── Relations on the oval: one cubic each, drawn flat in 2D and lifted into the helix in 3D ──
-   * A relation is ONE cubic Bézier from its source step's rim to its target step's rim — no stubs, no dots, no
-   * corners. At each end it leaves (or arrives) along that step's assigned direction: the steps' ends fan out over the
-   * inward half-plane (towards the oval's interior, never along the track), ordered by where their other ends lie
-   * round the oval (just ahead first, just behind last — so lines from one step do not cross there), evenly spaced at
-   * least `gap` apart, avoiding directions that run straight into the step's own name or a neighbour. Controls:
-   * P1 = A + dirA·h, P2 = B + dirB·h with h = clamp(0.38·|AB|, hMin, hMax). Should a curve pass through another body
-   * or a name, a longer h (up to hMax) or end angles turned within their fan slots are tried — never a waypoint.
-   * Input (plan coordinates, i.e. the flat oval):
-   *   K: the oval track (track()) · centre: its centre · nodes: [{ id, x, y, s, idx, r (body + ornaments) }]
-   *   rels: [{ a, b, cls }] (node ids) · labels: [{ x0, y0, x1, y1, lit, id }] (id: its step; lit: false = a name receded while
-   *   pointing — avoided too, but less dearly than a lit name or a body) · Z: { gap, clr, hMin, hMax } (world units)
-   *   naive: true orders each step's ends by relation order instead (for comparison only)
-   * Output: { routes: [{ cls, a, b, A: { pt, u }, B: { pt, u }, c1, c2, d, pts }], crossings }. Deterministic. */
-  const PHI = Math.PI * 0.4;         // an end turns at most 72° from straight in: never along the track
-  const H_K = 0.38;
+  /* ── Relation lines: a star from the pointed step, one cubic each, never crossing ──
+   * Every set of relation lines drawn at once shares the pointed step (or file) S as one end. Each line is ONE cubic
+   * Bézier from S's rim to the other step's rim. Its geometry is the straight chord S→T bowed by a small angle β to
+   * one common side: it leaves S at the chord's direction turned by β (from the rim point in that direction) and
+   * arrives at T symmetrically, controls at h = clamp(0.38·|AB|, hMin, hMax) along those directions. The order of the
+   * ends at S is therefore the order of the directions to the other ends as seen from S.
+   * Zero crossings is a hard invariant: after routing, every pair of drawn curves is tested (sampled finely; only the
+   * shared end's neighbourhood — S's rim + 2 px — is ignored; touching counts as crossing). A crossing pair has its
+   * bows changed — towards 0 first (straight chords from one point never cross but there), or apart — and, should two
+   * other ends lie in line with S, the farther one's arrival moves a little along its rim; then everything is checked
+   * again, until no pair crosses. Bodies and names come second: a bow or an h that clears them is taken only while
+   * no pair crosses (otherwise a name keeps its white halo over the line).
+   * o: { src, nodes: [{ id, x, y, r }], rels: [{ a, b, cls }], labels: [{ x0, y0, x1, y1, lit, id }],
+   *      Z: { hMin, hMax, touch, clr } (drawing units), view: optional { project(route) → polyline, end(id) → { x, y, r } }
+   *      — the drawn space when it is not the plan (the helix: the curves lifted and projected); the check runs there }
+   * Output: { routes: [{ cls, a, b, A: { pt, u }, B: { pt, u }, c1, c2, h, beta, alpha, d }], crossings (0), drawn }. */
+  const H_K = 0.38, BOW = 0.2;
   const cubicAt = (A, c1, c2, B, t) => { const v = 1 - t; return { x: v * v * v * A.x + 3 * v * v * t * c1.x + 3 * v * t * t * c2.x + t * t * t * B.x, y: v * v * v * A.y + 3 * v * v * t * c1.y + 3 * v * t * t * c2.y + t * t * t * B.y }; };
   const segCross = (p1, p2, p3, p4) => {
     const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x);
     if (!d) return false;
     const ua = ((p3.x - p1.x) * (p4.y - p3.y) - (p3.y - p1.y) * (p4.x - p3.x)) / d, ub = ((p3.x - p1.x) * (p2.y - p1.y) - (p3.y - p1.y) * (p2.x - p1.x)) / d;
-    return ua > 0 && ua < 1 && ub > 0 && ub < 1;
+    return ua >= 0 && ua <= 1 && ub >= 0 && ub <= 1;
   };
-  // polylines that cross (properly, away from shared ends)
-  function crossCount(P, Q) {
-    let c = 0;
-    for (let i = 1; i < P.length; i++) for (let j = 1; j < Q.length; j++) if (segCross(P[i - 1], P[i], Q[j - 1], Q[j])) c++;
-    return c;
-  }
-  // a fan: positions in order (ascending), at least `gap` apart, as close as possible to the wanted ones (least
-  // squares), within [0, max] — isotonic regression of want[i] - i·gap (pool adjacent violators), clamped, shifted back;
-  // with too little room, evenly spread over it
-  function spread(want, gap, max) {
-    const k = want.length;
-    if (k < 2) return want.map((v) => Math.max(0, Math.min(max, v)));
-    if ((k - 1) * gap >= max) return want.map((_, i) => max * i / (k - 1));
-    const blocks = [];
-    want.forEach((v, i) => {
-      blocks.push({ sum: v - i * gap, n: 1 });
-      while (blocks.length > 1 && blocks[blocks.length - 2].sum / blocks[blocks.length - 2].n > blocks[blocks.length - 1].sum / blocks[blocks.length - 1].n) {
-        const b = blocks.pop(); blocks[blocks.length - 1].sum += b.sum; blocks[blocks.length - 1].n += b.n;
+  const segDist = (p, a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+    return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y);
+  };
+  /* Do two drawn polylines meet — cross, overlap or come within `touch` — anywhere outside the `keep` discs (the shared
+   * ends' neighbourhoods)? Exported: the tests check every drawn set with it. */
+  function curvesMeet(P, Q, keep, touch) {
+    const out = (p) => keep.every((c) => Math.hypot(p.x - c.x, p.y - c.y) > c.r);
+    const box = (R) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of R) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; } return { x0, y0, x1, y1 }; };
+    const bp = box(P), bq = box(Q);
+    if (bp.x0 > bq.x1 + touch || bq.x0 > bp.x1 + touch || bp.y0 > bq.y1 + touch || bq.y0 > bp.y1 + touch) return false;
+    const oP = P.map(out), oQ = Q.map(out);
+    for (let i = 1; i < P.length; i++) {
+      const a0 = P[i - 1], a1 = P[i];
+      if (Math.max(a0.x, a1.x) + touch < bq.x0 || Math.min(a0.x, a1.x) - touch > bq.x1 || Math.max(a0.y, a1.y) + touch < bq.y0 || Math.min(a0.y, a1.y) - touch > bq.y1) continue;
+      const aIn = oP[i - 1] && oP[i];
+      for (let j = 1; j < Q.length; j++) {
+        const b0 = Q[j - 1], b1 = Q[j];
+        if (Math.max(a0.x, a1.x) + touch < Math.min(b0.x, b1.x) || Math.min(a0.x, a1.x) - touch > Math.max(b0.x, b1.x)
+          || Math.max(a0.y, a1.y) + touch < Math.min(b0.y, b1.y) || Math.min(a0.y, a1.y) - touch > Math.max(b0.y, b1.y)) continue;
+        if (aIn && oQ[j - 1] && oQ[j] && segCross(a0, a1, b0, b1)) return true;
+        if ((oP[i - 1] && segDist(a0, b0, b1) < touch) || (oP[i] && segDist(a1, b0, b1) < touch)) return true;
+        if ((oQ[j - 1] && segDist(b0, a0, a1) < touch) || (oQ[j] && segDist(b1, a0, a1) < touch)) return true;
       }
-    });
-    const top = max - (k - 1) * gap, out = [];
-    blocks.forEach((b) => { const z = Math.max(0, Math.min(top, b.sum / b.n)); for (let j = 0; j < b.n; j++) out.push(z + out.length * gap); });
-    return out;
+    }
+    return false;
   }
-  const STEP = Math.PI / 180;
-  function ovalRoutes(o) {
-    const { K, centre: C, Z } = o, L = K.L, byId = new Map(o.nodes.map((n) => [n.id, n]));
-    const clr = Z.clr ?? 6, labels = o.labels || [];
-    const frame = (q) => {
-      const p = K.at(q.s), f = [Math.cos(p.th), Math.sin(p.th)];
-      let n = [-f[1], f[0]];
-      if (n[0] * (C.x - q.x) + n[1] * (C.y - q.y) < 0) n = [-n[0], -n[1]];
-      return { f, n };
+  const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
+  function starRoutes(o) {
+    const byId = new Map(o.nodes.map((n) => [n.id, n])), S = byId.get(o.src), Z = o.Z, labels = o.labels || [];
+    const rels = o.rels.map((r, i) => ({ i, cls: r.cls, a: byId.get(r.a), b: byId.get(r.b) })).filter((r) => r.a && r.b && r.a !== r.b && (r.a === S || r.b === S));
+    rels.forEach((r) => { r.T = r.a === S ? r.b : r.a; r.th = Math.atan2(r.T.y - S.y, r.T.x - S.x); r.dist = Math.hypot(r.T.x - S.x, r.T.y - S.y); });
+    // one cubic from the chord S→T, bowed by beta, its arrival moved by alpha along T's rim; drawn from a to b
+    const geo = (r, beta, alpha, hf = 1) => {
+      const d = [Math.cos(r.th), Math.sin(r.th)], us = rot(d, beta), ut = rot([-d[0], -d[1]], -beta - alpha);
+      const ps = { x: S.x + us[0] * S.r, y: S.y + us[1] * S.r }, pt = { x: r.T.x + ut[0] * r.T.r, y: r.T.y + ut[1] * r.T.r };
+      const h = Math.max(Z.hMin, Math.min(Z.hMax, H_K * Math.hypot(pt.x - ps.x, pt.y - ps.y) * hf));
+      const E = r.a === S ? [{ pt: ps, u: us }, { pt, u: ut }] : [{ pt, u: ut }, { pt: ps, u: us }];
+      const A = E[0], B = E[1], c1 = { x: A.pt.x + A.u[0] * h, y: A.pt.y + A.u[1] * h }, c2 = { x: B.pt.x + B.u[0] * h, y: B.pt.y + B.u[1] * h };
+      return { cls: r.cls, a: r.a.id, b: r.b.id, A, B, c1, c2, h, beta, alpha, hf,
+        d: `M${pointText(A.pt)} C${pointText(c1)} ${pointText(c2)} ${pointText(B.pt)}` };
     };
-    const rels = o.rels.map((r, i) => ({ i, cls: r.cls, a: byId.get(r.a), b: byId.get(r.b) })).filter((r) => r.a && r.b && r.a !== r.b);
-    // the ends at each step, ordered by where their other ends lie round the oval (just ahead first, just behind last)
-    const ends = new Map();
-    rels.forEach((r) => [['A', r.a, r.b], ['B', r.b, r.a]].forEach(([k, q, p]) => {
-      if (!ends.has(q.id)) ends.set(q.id, []);
-      ends.get(q.id).push({ r, k, q, p, ahead: (((p.s - q.s) % L) + L) % L / L });
-    }));
-    ends.forEach((list, id) => {
-      const q = byId.get(id), F = frame(q);
-      const dirOf = (a) => [Math.cos(a) * F.n[0] + Math.sin(a) * F.f[0], Math.cos(a) * F.n[1] + Math.sin(a) * F.f[1]];
-      // free directions: the first stretch of a curve leaving that way (to hMin past the rim) touches no name and no
-      // other body; if too few are free for the fan, all inward directions are used
-      const reach = q.r + Z.hMin;
-      let run = 2 * Z.hMin, margin = clr;
-      const blocked = (a) => {
-        const u = dirOf(a);
-        for (let j = 1; j <= 12; j++) {
-          const l = q.r + run * j / 12, x = q.x + u[0] * l, y = q.y + u[1] * l;
-          if (labels.some((b) => b.lit !== false && x > b.x0 - margin && x < b.x1 + margin && y > b.y0 - margin && y < b.y1 + margin)) return true;
-          if (o.nodes.some((n) => n !== q && Math.hypot(x - n.x, y - n.y) < n.r + margin)) return true;
-        }
-        return false;
-      };
-      const all = Array.from({ length: Math.round(2 * PHI / STEP) + 1 }, (_, k) => PHI - k * STEP);
-      const gap = Math.ceil(2 * Math.asin(Math.min(1, (Z.gap || 10) / (2 * reach))) / STEP);
-      // (the clearest test first; a crowded step relaxes it before its fan would get too tight)
-      let free = [];
-      for (const [rn, mg] of [[2 * Z.hMin, clr], [Z.hMin, clr * 0.5], [Z.hMin * 0.5, 2]]) {
-        run = rn; margin = mg;
-        free = all.filter((a) => !blocked(a));
-        if ((list.length - 1) * gap <= free.length - 1) break;
-      }
-      if ((list.length - 1) * gap > free.length - 1) free = all;
-      list.sort(o.naive ? (x, y) => x.r.i - y.r.i || x.k.localeCompare(y.k) : (x, y) => x.ahead - y.ahead || x.r.i - y.r.i || x.k.localeCompare(y.k));
-      // wanted: straight at the other end (its direction in the step's own frame), as the nearest free direction
-      const want = list.map((e) => {
-        const dx = e.p.x - q.x, dy = e.p.y - q.y, a = Math.atan2(dx * F.f[0] + dy * F.f[1], dx * F.n[0] + dy * F.n[1]);
-        let best = 0;
-        free.forEach((v, k) => { if (Math.abs(v - a) < Math.abs(free[best] - a)) best = k; });
-        return best;
-      });
-      const idx = spread(o.naive ? want.slice().sort((a, b) => a - b) : want, gap, free.length - 1);
-      list.forEach((e, i) => {
-        const at = (v) => free[Math.max(0, Math.min(free.length - 1, Math.round(v)))];
-        // its slot: the angles it may turn within to get round something
-        // (half the slack to each neighbour, so that two ends turning towards each other still keep `gap`; the
-        // outermost ends of a fan may turn as far as the free directions go on their side)
-        const lo = i ? idx[i] - Math.max(0, (idx[i] - idx[i - 1] - gap) / 2) : 0, hi = i < list.length - 1 ? idx[i] + Math.max(0, (idx[i + 1] - idx[i] - gap) / 2) : free.length - 1;
-        const angles = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9].map((f) => at(f >= 0 ? idx[i] + (hi - idx[i]) * f : idx[i] + (idx[i] - lo) * f));
-        e.r[e.k] = { q, angles, dirOf };
-      });
-    });
-    const others = (r) => o.nodes.filter((n) => n !== r.a && n !== r.b);
-    function hits(r, pts) {
+    const plan = (g) => Array.from({ length: 41 }, (_, i) => cubicAt(g.A.pt, g.c1, g.c2, g.B.pt, i / 40));
+    // (every candidate is made, drawn and costed once)
+    const memo = new Map();
+    const make = (r, beta, alpha, hf = 1) => {
+      const key = `${r.i}|${beta}|${alpha}|${hf}`;
+      if (!memo.has(key)) { const g = geo(r, beta, alpha, hf); memo.set(key, { id: memo.size, r, g, P: o.view ? o.view.project(g) : plan(g), c: cost(r, g) }); }
+      return memo.get(key);
+    };
+    const endOf = (id) => { if (o.view) return o.view.end(id); const n = byId.get(id); return { x: n.x, y: n.y, r: n.r }; };
+    // the neighbourhoods a pair may share: S's rim (+2 px), and the other end's when both lines go to the same step
+    const keep = (p, q) => { const s = endOf(S.id), out = [{ x: s.x, y: s.y, r: s.r + 2 * Z.touch }]; if (p.T === q.T) { const t = endOf(p.T.id); out.push({ x: t.x, y: t.y, r: t.r + 2 * Z.touch }); } return out; };
+    const others = (r) => o.nodes.filter((n) => n !== S && n !== r.T);
+    // bodies and names (second to crossings): what a line touches in the plan
+    function cost(r, g) {
       let c = 0;
       const obs = others(r);
-      for (let i = 1; i < pts.length - 1; i++) {
-        const p = pts[i];
-        // no corner: a sharp turn between neighbouring samples (a cusp-like bend) is as bad as a clip
-        const t0 = Math.atan2(p.y - pts[i - 1].y, p.x - pts[i - 1].x), t1 = Math.atan2(pts[i + 1].y - p.y, pts[i + 1].x - p.x);
-        const turn = Math.abs(((t1 - t0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
-        if (turn > 0.3) c += 4e3 * (turn - 0.3) + 500;
-        for (const n of obs) { const d = Math.hypot(p.x - n.x, p.y - n.y); if (d < n.r) c += 1e5; else if (d < n.r + clr) c += 2e3; }
-        // a lit name (a step this hover shows) never; a receded one (dimmed while pointing) only when nothing is clear
-        // (a line's own two names, right at its ends, rather than another step's)
-        for (const b of labels) if (p.x > b.x0 - clr && p.x < b.x1 + clr && p.y > b.y0 - clr && p.y < b.y1 + clr) {
-          const inside = p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1, own = b.id != null && (b.id === r.a.id || b.id === r.b.id);
-          c += b.lit === false ? (inside ? 3e3 : 200) : inside ? (own ? 2e4 : 1e5) : 2e3;
-        }
+      for (const p of plan(g).slice(1, -1)) {
+        for (const n of obs) { const d = Math.hypot(p.x - n.x, p.y - n.y); if (d < n.r) c += 100; else if (d < n.r + Z.clr) c += 4; }
+        for (const b of labels) if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1) c += b.lit === false ? 3 : b.id === r.a.id || b.id === r.b.id ? 10 : 30;
       }
       return c;
     }
-    const curve = (A, uA, B, uB, h) => {
-      const c1 = { x: A.x + uA[0] * h, y: A.y + uA[1] * h }, c2 = { x: B.x + uB[0] * h, y: B.y + uB[1] * h };
-      return { A, B, c1, c2, uA, uB, h, pts: Array.from({ length: 41 }, (_, i) => cubicAt(A, c1, c2, B, i / 40)) };
-    };
-    // shortest first; a curve also pays a little for crossing the ones already placed
-    const placed = [];
-    const byLength = rels.slice().sort((p, q) => Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y) - Math.hypot(q.b.x - q.a.x, q.b.y - q.a.y) || p.i - q.i);
-    byLength.forEach((r) => {
-      let best = null;
-      const ea = r.A, eb = r.B;
-      search: for (let ia = 0; ia < ea.angles.length; ia++) for (let ib = 0; ib < eb.angles.length; ib++) {
-        const uA = ea.dirOf(ea.angles[ia]), uB = eb.dirOf(eb.angles[ib]);
-        const A = { x: r.a.x + uA[0] * r.a.r, y: r.a.y + uA[1] * r.a.r }, B = { x: r.b.x + uB[0] * r.b.r, y: r.b.y + uB[1] * r.b.r };
-        const h0 = Math.max(Z.hMin, Math.min(Z.hMax, H_K * Math.hypot(B.x - A.x, B.y - A.y)));
-        for (const f of [1, 0.7, 1.35, 1.8, 2.4, 3.2]) {
-          const h = Math.max(Z.hMin, Math.min(Z.hMax, h0 * f));
-          if (f > 1 && h0 * f / Z.hMax > 1.34) break;      // past the cap
-          const c = curve(A, uA, B, uB, h);
-          const hit = hits(r, c.pts), cross = placed.reduce((s, q) => s + crossCount(c.pts, q), 0);
-          const cost = hit + (ia ? 30 + ia * 5 : 0) + (ib ? 30 + ib * 5 : 0) + Math.abs(f - 1) * 120 + cross * 60;
-          if (!best || cost < best.cost) best = Object.assign(c, { cost, clear: hit === 0 && cross === 0 });
-          if (best.clear) break;                // the first clear curve, in order of preference, is taken as it is
-        }
-        if (best && best.clear) break search;
+    const opts = (sg) => [1, 0.5, 0.25, 0, 1.6, 2.4, 3.4].map((f) => sg * BOW * f);
+    function solve(sg) {
+      const st = rels.map((r) => { const m = make(r, sg * BOW, 0); return { r, g: m.g, P: m.P, c: m.c, m }; });
+      // (pairs of candidates are checked once: memoised by their ids)
+      const met = new Map();
+      const meet = (x, y) => {
+        const a = x.m, b = y.m, key = a.id < b.id ? a.id + '|' + b.id : b.id + '|' + a.id;
+        if (!met.has(key)) met.set(key, curvesMeet(a.P, b.P, keep(a.r, b.r), Z.touch));
+        return met.get(key);
+      };
+      const pairs = () => { const out = []; for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (meet(st[i], st[j])) out.push([i, j]); return out; };
+      const involving = (i, j, mi, mj) => {
+        const a = { m: mi }, b = { m: mj };
+        let n = meet(a, b) ? 1 : 0;
+        st.forEach((x, k) => { if (k !== i && k !== j) { if (meet(a, x)) n++; if (meet(b, x)) n++; } });
+        return { n, a, b };
+      };
+      const set = (i, m) => { st[i].g = m.g; st[i].P = m.P; st[i].c = m.c; st[i].m = m; };
+      let X = pairs();
+      for (let round = 0; X.length && round < 60; round++) {
+        const [i, j] = X[0], far = st[i].r.dist >= st[j].r.dist ? i : j;
+        let best = null;
+        const tryOne = (bi, bj, ai, aj) => {
+          const mi = make(st[i].r, bi, ai), mj = make(st[j].r, bj, aj), v = involving(i, j, mi, mj);
+          const score = v.n * 1e6 + mi.c + mj.c + (Math.abs(bi - sg * BOW) + Math.abs(bj - sg * BOW)) * 10 + (Math.abs(ai) + Math.abs(aj)) * 50;
+          if (!best || score < best.score) best = { score, n: v.n, mi, mj };
+        };
+        for (const bi of opts(sg)) for (const bj of opts(sg)) tryOne(bi, bj, 0, 0);
+        // in line with S (or still meeting): the farther end's arrival moves a little along its rim
+        if (best.n) for (const al of [0.5, -0.5, 0.9, -0.9]) for (const bf of opts(sg)) for (const bn of opts(sg)) tryOne(far === i ? bf : bn, far === j ? bf : bn, far === i ? al : 0, far === j ? al : 0);
+        set(i, best.mi); set(j, best.mj);
+        const before = X.length;
+        X = pairs();
+        if (X.length >= before && round > 12) break;      // no progress: stop (the other bow side may do better)
       }
-      Object.assign(r, { route: best });
-      placed.push(best.pts);
-    });
-    let crossings = 0;
-    for (let i = 0; i < rels.length; i++) for (let j = i + 1; j < rels.length; j++) crossings += crossCount(rels[i].route.pts, rels[j].route.pts);
-    return { crossings, routes: rels.map((r) => {
-      const c = r.route;
-      return { cls: r.cls, a: r.a.id, b: r.b.id, A: { pt: c.A, u: c.uA }, B: { pt: c.B, u: c.uB }, c1: c.c1, c2: c.c2, h: c.h, cost: c.cost, pts: c.pts,
-        d: `M${pointText(c.A)} C${pointText(c.c1)} ${pointText(c.c2)} ${pointText(c.B)}` };
-    }) };
+      // second: bodies and names — a bow or a longer / shorter h that clears more, kept only while nothing crosses
+      if (!X.length) st.forEach((x, i) => {
+        for (const b of opts(sg)) for (const hf of [1, 1.4, 0.7]) {
+          if (!x.c) return;
+          const m = make(x.r, b, x.g.alpha, hf);
+          if (m.c >= x.c || st.some((z, k) => k !== i && meet({ m }, z))) continue;
+          set(i, m);
+        }
+      });
+      return { st, crossings: X.length, cost: st.reduce((a, x) => a + x.c, 0) };
+    }
+    // the common bow side: the one that ends with fewer crossings, then fewer bodies and names touched
+    const pos = solve(1), neg = rels.length > 1 ? solve(-1) : null;
+    const win = !neg || pos.crossings < neg.crossings || (pos.crossings === neg.crossings && pos.cost <= neg.cost) ? pos : neg;
+    return { crossings: win.crossings, routes: win.st.map((x) => x.g), drawn: win.st.map((x) => x.P) };
   }
   // the curve sampled from rim to rim, with each point's share of its length
   function routePath(route, n = 48) {
@@ -333,7 +307,7 @@
     }
     return placed;
   }
-  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, COLOURS, path, passes, project, track, scene, ovalRoutes, routePath, lift, liftRoute, crossCount, orbitPoint, cellOrbit };
+  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, orbitPoint, cellOrbit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ItineraryHelix = api;
 })();

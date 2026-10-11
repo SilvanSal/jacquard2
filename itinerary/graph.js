@@ -1852,25 +1852,48 @@
   // the step right next to it along the flow line is not a line of its own: that stretch of the line is re-inked in
   // the relation's style. At most REL_MAX other lines; the rest stay lit (rings) and are named in the tooltip.
   const REL_MAX = 5;
-  /* What the oval's router (helix.js ovalRoutes) is given for one hover on a flat oval layout P at zoom k: the steps
-   * (body + ornaments as their clearance, phase as their region), the lines, the names as drawn at this zoom (the
-   * layout keeps room for them at their largest; each grows about its own origin as style.css scales it: --ls names,
-   * --ps phases and notes) and the sizes on screen (stub, arrowhead, junction dot, the stubs' minimum spacing). */
+  /* What the relation router (helix.js starRoutes) is given for one hover on a flat oval layout P at zoom k: the steps
+   * (body + ornaments as their clearance), the lines, the names as drawn at this zoom (the layout keeps room for them
+   * at their largest; each grows about its own origin as style.css scales it: --ls names, --ps phases and notes) and
+   * the sizes on screen (arrowhead, h's bounds, what counts as touching). */
   function ovalRouteInput(P, lines, k) {
     const cl = (v, a, b) => Math.max(a, Math.min(b, v));
     const ls = Math.min(LS_MAX, Math.max(1, 0.8 / k)) / LS_MAX, ps = Math.min(PS_MAX, Math.max(1, 0.85 / k)) / PS_MAX;
     const at = (b, ox, oy, f) => ({ x0: ox + (b.x0 - ox) * f, y0: oy + (b.y0 - oy) * f, x1: ox + (b.x1 - ox) * f, y1: oy + (b.y1 - oy) * f });
-    const dot = cl(2 / k, 1.9, 4.6), ends = new Set(lines.flatMap((l) => [l.a.id, l.b.id]));
+    const ends = new Set(lines.flatMap((l) => [l.a.id, l.b.id]));
     return {
-      K: P.K, centre: { x: 720 * P.sx, y: 370 }, wrap: true,
-      nodes: P.stages.map((n) => ({ id: n.id, x: n.x, y: n.y, s: n.s, idx: n.idx, r: ornOut(n) + 3 })),
+      nodes: P.stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: ornOut(n) + 3 })),
       rels: lines.map((l) => ({ a: l.a.id, b: l.b.id, cls: l.cls })),
       // lit: the names of the steps these lines join (full strength while pointing); the rest recede (style.css is-hl)
       labels: P.stages.map((n) => Object.assign(at(n.lab, n.lab.ox ?? n.lab.x0, n.lab.oy ?? n.lab.y0, ls), { lit: ends.has(n.id), id: n.id }))
         .concat(P.regions.map((r) => Object.assign(at(r.box, r.ox ?? r.box.x0, r.oy ?? r.box.y0, ps), { lit: false })))
         .concat(P.edges.filter((e) => e.labelBox).map((e) => Object.assign(at(e.labelBox, e.ox ?? e.labelBox.x0, e.oy ?? e.labelBox.y0, ps), { lit: false }))),
       // h (how far a curve's controls reach along its end directions) is kept within 18–160 px on screen
-      Z: { head: cl(5.2 / k, 4.5, 13), gap: Math.max(11 / k, 2 * dot + 6 / k), clr: 6 / k, hMin: 18 / k, hMax: 160 / k } };
+      Z: { head: cl(5.2 / k, 4.5, 13), clr: 6 / k, hMin: 18 / k, hMax: 160 / k, touch: 1.5 / k } };
+  }
+  /* The relation lines one pointed step (or file) shows, as drawn: a star from it (helix.js starRoutes, crossing-free
+   * by construction and by check). G: the layout drawn (organic, helix or the code map), P: the flat oval the helix's
+   * lines are planned on (G itself in 2D), k: the zoom. In the helix the check runs on the lines as projected: each
+   * planned curve lifted (plan kept, height linear from the origin step's time to the target's) and projected by the
+   * camera; a pair the projection makes cross gets other bows in plan. Returns starRoutes' result and the source. */
+  function relationSet(G, m, k, P = G) {
+    const HG = window.ItineraryHelix, L = relLinesOf(G, m), lines = L.near.concat(L.far), src = L.src;
+    const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+    if (!src || !lines.length) return { src, routes: [], drawn: [], crossings: 0, Z: { head: cl(5.2 / k, 4.5, 13) } };
+    let input;
+    if (G.plain) {
+      input = { nodes: G.nodes.filter((n) => n.R).map((n) => ({ id: n.id, x: n.x, y: n.y, r: (n.cr || n.R) + 3 })),
+        rels: lines.map((l) => ({ a: l.a.id, b: l.b.id, cls: l.cls })), labels: (G.labs || []).map((b) => Object.assign({ lit: true }, b)),
+        Z: { head: cl(5.2 / k, 4.5, 13), clr: 6 / k, hMin: 14 / k, hMax: 140 / k, touch: 1.5 / k } };
+    } else input = ovalRouteInput(P, lines, k);
+    let view = null;
+    if (G.layout === 'helix') {
+      const S = G.scene, len = P.K.L, o3 = { sx: G.sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 };
+      const timeOf = (id) => S.current + P.byId.get(id).s / len;
+      view = { project: (r) => HG.liftRoute(r, timeOf(r.a), timeOf(r.b), o3),
+        end: (id) => { const n = G.byId.get(id); return { x: n.x, y: n.y, r: ornOut(n) + 3 }; } };
+    }
+    return Object.assign(HG.starRoutes(Object.assign({}, input, { src: src.id, view })), { src, Z: input.Z });
   }
   function relLinesOf(G, m) {
     if (G.plain) return structRelOf(G, m);
@@ -2359,7 +2382,7 @@
       if (svgTitle.textContent !== (code ? CODE_TITLE : PIPE_TITLE)) { svgTitle.textContent = code ? CODE_TITLE : PIPE_TITLE; host.setAttribute('aria-label', code ? 'Map of the code' : 'Map of the pipeline'); }
       syncMenu();
       drawTrackContext();
-      relMemo = new Map(); strokeGrid = null; warmStep = null;
+      relMemo = new Map(); warmStep = null;
       if (code) { gR.innerHTML = ''; gE.innerHTML = structEdgesSvg(G); } else gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
         return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.lines[0])}</tspan>${r.lines[1] ? `<tspan x="${r1(r.anchor === 'end' ? r.lx : r.lx + r.numW)}" dy="13">${esc(r.lines[1])}</tspan>` : ''}</text></g>`;
@@ -2514,17 +2537,12 @@
       relFor = rel ? id : null; relStep = zoomStep();
       showTrees();
     }
-    /* Relations, while a step (or a file) is pointed at — lift-off stubs and direct chords, never a copy of the
-     * stroke: every step involved lifts off the stroke by a short stub along its outward normal (the exterior side,
-     * the names' free band; turned to the other side only where a name sits there), ending in a small junction dot.
-     * One chord per relation joins two stub tips: straight, unless a straight line would pass within ~16 px of the
-     * stroke, a circle or a name — then one gentle quadratic arc, bulging away (outward when it is a toss-up); it is
-     * never routed along the stroke. Reads: solid ink, arrowhead at the pointed step's stub; read by: dotted grey,
-     * arrowhead at the reader's stub; ways back: dashed, arrowhead at the step it returns to. The related steps get
-     * a crisp ring (the pointed one the strongest) — the rings carry the meaning, the lines confirm it. */
-    /* scale-aware sizes (world px), by zoom step: the stub reaches about 29 px on screen (at least 30 world px, so
-     * it always clears the circle; never into a name — it is shortened, or turned, where one sits), the arrowheads
-     * and junction dots keep a readable size on screen too */
+    /* Relations, while a step (or a file) is pointed at: the related steps get a crisp ring (the pointed one the
+     * strongest) — the rings carry the meaning, the lines confirm it. The pipeline maps (2D, 3D) and the code map draw
+     * one curve per relation from the pointed step (relationSet, starSvg — never two crossing); the linear layout its
+     * orthogonal connectors in lanes (linRelSvg). Reads: solid ink, arrowhead at the pointed step; read by: dotted
+     * grey, arrowhead at the reader; ways back: dashed, arrowhead at the step it returns to. */
+    /* scale-aware sizes (world px), by zoom step: the arrowheads and junction dots keep a readable size on screen */
     const zoomStep = () => Math.round(Math.log(view.k) * 8);
     function relSizes() {
       const k = Math.exp(zoomStep() / 8), cl = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -2532,386 +2550,12 @@
       if (G && G.plain) return { stub: cl(20 / k, 18, 56), head: cl(5.2 / k, 4.5, 13), dot: cl(2 / k, 1.9, 4.6) };
       return { stub: cl(26 / k, 30, 70), head: cl(5.2 / k, 4.5, 13), dot: cl(2 / k, 1.9, 4.6) };
     }
-    let relMemo = new Map(), strokeGrid = null, relFor = null, relStep = null, OBS = [];
-    let PT = null;     // the code map: every stub tip placed so far in one hover (tips of different files keep apart too)
-    // the nearest stroke sample within r of (x, y) (its distance and the stroke's direction there), or null
-    function nearStroke(x, y, r) {
-      if (!strokeGrid) {
-        strokeGrid = new Map();
-        G.strokePts.forEach((p) => { const k = `${Math.floor(p.x / 24)},${Math.floor(p.y / 24)}`; if (!strokeGrid.has(k)) strokeGrid.set(k, []); strokeGrid.get(k).push(p); });
-      }
-      const gx = Math.floor(x / 24), gy = Math.floor(y / 24);
-      let best = null;
-      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
-        const list = strokeGrid.get(`${gx + i},${gy + j}`);
-        if (list) for (const p of list) { const d2 = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y); if (d2 < r * r && (!best || d2 < best.d2)) best = { d2, p }; }
-      }
-      return best ? { d: Math.sqrt(best.d2), th: best.p.th } : null;
-    }
-    const inBox = (x, y, b, m) => x > b.x0 - m && x < b.x1 + m && y > b.y0 - m && y < b.y1 + m;
-    const segDist = (x, y, a, b) => {
-      const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
-      const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
-      return Math.hypot(a.x + dx * t - x, a.y + dy * t - y);
-    };
-    /* Stubs: every far relation lifts off each of its two steps by a stub. Its side: the exterior, unless the other
-     * step lies clearly behind the stroke (more than ~110° off the exterior normal) — then the side facing it, so a
-     * stub never points back across its own stroke. Its angle blends between straight out (perpendicular to the
-     * stroke) and towards the other step: straight out when the stretch of stroke between the two is inked (travelled)
-     * or long, or a straight path would pass close to the stroke; aimed at the other step only when that stretch is
-     * grey and short. The chord then leaves the stub in its own direction (no kink). Several stubs at one step fan
-     * out, in the order of where they lead, far enough apart that their tips stay ≥ 7 px apart on screen; when two lead
-     * the same way, the nearer relation takes the stub nearer the stroke (the inner arc), the farther one the stub
-     * nearer the normal (the outer arc), like an arc diagram. A stub's tip keeps the clearance from the stroke, and it
-     * never runs into a name or another circle (shortened first, then turned towards the normal). */
-    const MAXA = 1.2;
-    /* The pointed step's own stubs (the hub) do not fan round the normal: they share out the free room round it. A
-     * direction is blocked where its stub (to the junction dot, with a margin) would touch a name, another circle or
-     * the stroke (in a cone that keeps the tip's clearance — the stroke's two tangents are always blocked, which cuts
-     * the circle into its two sides); the room of a side is its free directions that face (within FACE) a step its
-     * lines lead to. Each side's lines divide that room evenly, in proportion to the free arcs (each line in the middle
-     * of its equal share), in the order of where they lead, so they do not cross at the step. Tips stay ≥ two
-     * arrowheads apart: when a side lacks the room its stubs grow (up to 2.1×), then every other one steps out to a
-     * second ring, and a side that holds fewer than it has hands lines over to the other. Lines no room holds are
-     * returned (fanOf fans them out as before). Deterministic: same map, zoom step and lines → same stubs. */
-    const HB = 240, HUBL = [1, 1.3, 1.65, 2.1], FACE = 1.75;
-    function hubFan(q, ends, Z, clr, memo) {
-      const e = coreR(q.vis, q.R) + 2.5, ext = G.K.right(q.s), w = TAU / HB;
-      const gap = Math.max(11 / view.k, 2 * Z.dot + 6 / view.k);   // two arrowheads side by side, with air
-      const gmin = (L) => Math.max(0.22, 2 * Math.asin(Math.min(1, gap / (2 * L))));
-      // the free directions at stub length L (strict: the tip keeps the whole clearance from the stroke)
-      const mask = (L, strict) => {
-        const mk = `hub:${q.id}:${r1(L)}:${strict ? 1 : 0}`;
-        if (memo && memo.has(mk)) return memo.get(mk);
-        const reach = L + Z.dot + 12, cl = Math.min(clr, L * 0.85) * (strict ? 1 : 0.5);
-        const obs = OBS.filter((Lb) => Lb.x0 < q.x + reach && Lb.x1 > q.x - reach && Lb.y0 < q.y + reach && Lb.y1 > q.y - reach);
-        const circ = G.stages.filter((v) => v !== q && Math.hypot(v.x - q.x, v.y - q.y) < reach + coreR(v.vis, v.R) + 8);
-        const n = Math.max(4, Math.ceil((L - e) / 4)), ok = [];
-        for (let i = 0; i < HB; i++) {
-          const ux = Math.cos((i + 0.5) * w), uy = Math.sin((i + 0.5) * w);
-          let f = true;
-          for (let j = 1; j <= n && f; j++) {
-            const r = e + (L - e) * j / n, x = q.x + ux * r, y = q.y + uy * r, tip = j === n;
-            if (obs.some((Lb) => inBox(x, y, Lb, 3 + (tip ? Z.dot + 2 : 1)))) f = false;
-            else if (circ.some((v) => Math.hypot(v.x - x, v.y - y) < coreR(v.vis, v.R) + (tip ? Z.dot + 6 : 5))) f = false;
-            else if (r > L * 0.4 && nearStroke(x, y, cl * r / L)) f = false;
-          }
-          ok.push(f);
-        }
-        if (memo) memo.set(mk, ok);
-        return ok;
-      };
-      // one side's free arcs at length L (as angles off that side's normal o) — only the directions that face (within
-      // FACE) one of the steps its lines lead to: a stub never starts its line backwards — and its n equal shares
-      const bear = (list) => list.map((x) => { const dx = x.other.x - q.x, dy = x.other.y - q.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; });
-      const shares = (L, o, n, strict, cone) => {
-        const ok = mask(L, strict), arcs = [];
-        const off = (a) => Math.atan2(o[0] * Math.sin(a) - o[1] * Math.cos(a), o[0] * Math.cos(a) + o[1] * Math.sin(a));
-        const bins = [];
-        for (let i = 0; i < HB; i++) {
-          const a = (i + 0.5) * w, t = off(a), c = Math.cos(a), sn = Math.sin(a);
-          if (Math.abs(t) < Math.PI / 2 && (!cone || cone.some((v) => v[0] * c + v[1] * sn >= Math.cos(FACE)))) bins.push({ i, t });
-        }
-        bins.sort((p, r) => p.t - r.t);
-        let cur = null;
-        bins.forEach((b) => { if (ok[b.i]) { if (!cur) arcs.push(cur = { t0: b.t - w / 2, len: 0, bins: [] }); cur.len += w; cur.bins.push(b.i); } else cur = null; });
-        const use = arcs.filter((A) => A.bins.length >= 3);    // no slivers
-        const F = use.reduce((t, A) => t + A.len, 0);
-        const ts = [];
-        for (let k = 0; k < n; k++) {
-          let p = (k + 0.5) / n * F;
-          for (const A of use) { if (p <= A.len) { ts.push(A.t0 + p); break; } p -= A.len; }
-        }
-        return { F, ts, fit: F > 0 && F / n >= gmin(L) };
-      };
-      const rotO = (o, t) => [o[0] * Math.cos(t) - o[1] * Math.sin(t), o[0] * Math.sin(t) + o[1] * Math.cos(t)];
-      const tips = new Map(), sideOf = new Map(ends.map((x) => [x, x.side])), left = [];
-      const rawOf = (x, sd) => { const o = [ext[0] * sd, ext[1] * sd], dx = x.other.x - q.x, dy = x.other.y - q.y; return Math.atan2(o[0] * dy - o[1] * dx, o[0] * dx + o[1] * dy); };
-      // the rooms tried in turn: facing the steps and keeping the stroke's clearance, then without the clearance
-      const ROOMS = [[true, 1], [false, 1]];
-      // how many stubs a side holds without crowding (at the best length, in the first room it has)
-      const cap = (sd) => {
-        const o = [ext[0] * sd, ext[1] * sd];
-        for (const [strict, fc] of ROOMS) { const c = Math.max(...HUBL.map((f) => Math.floor(shares(Z.stub * f, o, 1, strict, fc && bear(ends)).F / gmin(Z.stub * f) + 1e-6))); if (c) return c; }
-        return 0;
-      };
-      // a side that cannot hold its lines hands the ones leading nearest the other side over to it, while it has room
-      const cp = { 1: cap(1), '-1': cap(-1) }, cnt = (sd) => ends.filter((x) => sideOf.get(x) === sd).length;
-      [1, -1].forEach((sd) => {
-        while (cnt(sd) > cp[sd] && cnt(-sd) < cp[-sd]) {
-          const x = ends.filter((y) => sideOf.get(y) === sd).sort((p, r) => Math.abs(rawOf(r, sd)) - Math.abs(rawOf(p, sd)) || (p.other.id < r.other.id ? -1 : 1))[0];
-          sideOf.set(x, -sd);
-        }
-      });
-      for (const sd of [1, -1]) {
-        const o = [ext[0] * sd, ext[1] * sd];
-        // in the order of where they lead (ties: the shorter span first, then by name — stable between renders); a line
-        // to a step behind this side wraps round the nearer end of it, so its bearing is mirrored about that end: the
-        // farther round it goes, the farther from that end its stub (wrapped chords nest instead of crossing)
-        const raw = (x) => { const t = rawOf(x, sd); return t > Math.PI / 2 ? 1.5 * Math.PI - t : t < -Math.PI / 2 ? -1.5 * Math.PI - t : t; };
-        const L0 = ends.filter((x) => sideOf.get(x) === sd).sort((p, r) => raw(p) - raw(r) || p.span - r.span || (p.other.id < r.other.id ? -1 : 1));
-        if (!L0.length) continue;
-        // two that lead almost the same way nest like an arc diagram: the nearer (along the stroke) takes the stub
-        // nearer the stroke, the farther one the outer arc — so their chords do not cross once they leave the step
-        for (let pass = 0; pass < L0.length; pass++) {
-          let sw = false;
-          for (let i = 0; i + 1 < L0.length; i++) {
-            const p = L0[i], r = L0[i + 1], m = (raw(p) + raw(r)) / 2;
-            if (Math.abs(raw(r) - raw(p)) < 0.1 && (m > 0 ? p.span < r.span : p.span > r.span)) { L0[i] = r; L0[i + 1] = p; sw = true; }
-          }
-          if (!sw) break;
-        }
-        // the shortest stubs that fit on one ring, else on two (every other stub stepped out, where that one is clear),
-        // in the first room that holds them; no room holds them: they fan out as any other step's (fanOf)
-        const binOf = (u) => Math.floor(((Math.atan2(u[1], u[0]) + TAU) % TAU) / w);
-        const gring = (L) => Math.max(0.12, Math.asin(Math.min(1, gap / (2 * L))), Math.asin(Math.min(1, (Z.dot + Z.head * 0.6) / L)));
-        const ringOK = (c) => c.S.F > 0 && c.S.F / L0.length >= gring(c.L) && c.S.ts.every((t, k) => !(k % 2) || mask(c.L * 1.45, c.strict)[binOf(rotO(o, t))]);
-        let pick = null;
-        for (const [strict, fc] of ROOMS) {
-          const cs = HUBL.map((f) => ({ L: Z.stub * f, S: shares(Z.stub * f, o, L0.length, strict, fc && bear(L0)), strict }));
-          pick = cs.find((c) => c.S.fit) || cs.filter(ringOK).map((c) => Object.assign(c, { ring: true }))[0];
-          if (pick) break;
-        }
-        if (!pick) { left.push(...L0); continue; }
-        const outer = pick.ring ? pick.L * 1.45 : 0, okO = outer ? mask(outer, pick.strict) : null;
-        L0.forEach((x, k) => {
-          const u = rotO(o, pick.S.ts[k]), A = { x: q.x + u[0] * e, y: q.y + u[1] * e };
-          const l = outer && k % 2 && okO[binOf(u)] ? outer : pick.L;
-          const b = { x: q.x + u[0] * l, y: q.y + u[1] * l };
-          // a stub turned more than a right angle away from where its line leads makes the chord loop back: dear
-          const dx = x.other.x - q.x, dy = x.other.y - q.y, off = Math.acos(Math.max(-1, Math.min(1, (u[0] * dx + u[1] * dy) / (Math.hypot(dx, dy) || 1))));
-          tips.set(x, { a: A, b, u, bad: (pick.strict ? 0 : 1) + Math.max(0, off - Math.PI / 2) * 0.5 });
-        });
-      }
-      // tips that still come too close (no room even so): dear, for the side search
-      const tl = [...tips.values()];
-      tl.forEach((P, i) => tl.slice(i + 1).forEach((R) => { if (Math.hypot(P.b.x - R.b.x, P.b.y - R.b.y) < gap) R.bad += 2; }));
-      tips.forEach((t, x) => { x.tip = t; });
-      return left;
-    }
-    function fanOf(q, ends, Z, clr, memo, hub) {
-      const key = q.id + ':' + ends.map((x) => x.other.id + (x.ch.side > 0 ? '+' : '-')).join(',');
-      // (the code map keeps every tip of a hover apart from the others' (PT): its tips are not memoised, its masks are)
-      const tipMemo = G.plain ? null : memo;
-      if (tipMemo && tipMemo.has(key)) { tipMemo.get(key).forEach((t, i) => { ends[i].tip = t; }); return; }
-      const ext = G.K.right(q.s), e = coreR(q.vis, q.R) + 2.5;
-      const SEP = Math.max(0.32, (10 / view.k) / Z.stub);
-      ends.forEach((x) => {
-        const p = x.other, dx = p.x - q.x, dy = p.y - q.y;
-        x.dist = Math.hypot(dx, dy);
-        const ang = (o) => Math.atan2(o[0] * dy - o[1] * dx, o[0] * dx + o[1] * dy);
-        x.side = x.ch.side;
-        // a step that lies clearly behind this side (more than ~120° off its normal) is reached from the other side:
-        // the line would otherwise loop back over its own circle
-        if (Math.abs(ang([ext[0] * x.side, ext[1] * x.side])) > 2.1) x.side = -x.side;
-        x.o = [ext[0] * x.side, ext[1] * x.side];
-        const aim = Math.max(-MAXA, Math.min(MAXA, ang(x.o)));
-        // how much it may aim at the other step
-        const s0 = Math.min(q.s, p.s), s1 = Math.max(q.s, p.s), span = s1 - s0 || 1;
-        x.span = span;
-        const inked = Math.max(0, Math.min(s1, G.trailEnd) - s0) / span;
-        let close = 0;
-        for (let i = 2; i <= 8; i++) { const f = i / 10; if (nearStroke(q.x + dx * f, q.y + dy * f, clr * 1.3)) { close = 1; break; } }
-        const w = Math.max(Math.min(1, inked / 0.3), Math.max(0, Math.min(1, (span - 140) / 220)), close);
-        const lim = Math.acos(Math.min(0.95, (clr + Z.dot) / Z.stub));
-        x.a = Math.max(-lim, Math.min(lim, aim * (1 - w)));
-      });
-      // the pointed step shares out its room (hubFan); what finds none there fans out as below
-      const rest = hub ? hubFan(q, ends, Z, clr, memo) : ends;
-      if (G.plain && PT) ends.forEach((x) => { if (!rest.includes(x)) PT.push(x.tip.b); });
-      if (!rest.length) { if (tipMemo) tipMemo.set(key, ends.map((x) => x.tip)); return; }
-      [1, -1].forEach((sd) => {
-        const raw = (x) => { const dx = x.other.x - q.x, dy = x.other.y - q.y; return Math.atan2(x.o[0] * dy - x.o[1] * dx, x.o[0] * dx + x.o[1] * dy); };
-        // in the order of where they lead; ties (straight out): the side they lead to, then nested — on each side the
-        // nearer relation (along the stroke) nearer that side, the farther one nearer the middle (the outer arc)
-        const L = rest.filter((x) => x.side === sd).sort((p, r) => {
-          const da = p.a - r.a;
-          if (Math.abs(da) > 0.02) return da;
-          const sp = Math.sign(raw(p)) || 1, sr = Math.sign(raw(r)) || 1;
-          if (sp !== sr) return sp - sr;
-          return sp > 0 ? r.span - p.span : p.span - r.span;
-        });
-        if (L.length > 1) {
-          // spread round their mean, keeping the order
-          const mean = L.reduce((t, x) => t + x.a, 0) / L.length;
-          const need = SEP * (L.length - 1);
-          const span = L[L.length - 1].a - L[0].a;
-          if (span < need) L.forEach((x, i) => { x.a = mean - need / 2 + SEP * i; });
-          else for (let i = 1; i < L.length; i++) L[i].a = Math.max(L[i].a, L[i - 1].a + SEP);
-          // a stub fanned far round runs close along the stroke: its tip keeps the clearance (L·cos a ≥ clr)
-          const UB = Math.min(MAXA + 0.3, Math.acos(Math.min(0.95, (clr + Z.dot) / Z.stub))), LB = -UB;
-          if (L[L.length - 1].a > UB) { const d = L[L.length - 1].a - UB; L.forEach((x) => { x.a -= d; }); }
-          if (L[0].a < LB) { const d = LB - L[0].a; L.forEach((x) => { x.a += d; }); }
-        }
-      });
-      // a stub (and its dot) never touches a name or another circle; its tip keeps the clearance from the stroke if it can
-      const reach = Z.stub + 20;
-      const obs = OBS.filter((Lb) => Lb.x0 < q.x + reach && Lb.x1 > q.x - reach && Lb.y0 < q.y + reach && Lb.y1 > q.y - reach);
-      const circ = G.stages.filter((w) => w !== q && Math.abs(w.x - q.x) < reach + 20 && Math.abs(w.y - q.y) < reach + 20);
-      const clear = (a, b, strict) => {
-        const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 4);
-        for (let i = 1; i <= n; i++) {
-          const x = a.x + (b.x - a.x) * i / n, y = a.y + (b.y - a.y) * i / n;
-          if (obs.some((Lb) => inBox(x, y, Lb, 3 + (i === n ? Z.dot + 2 : 1)))) return false;
-        }
-        if (strict && nearStroke(b.x, b.y, Math.min(clr, Z.stub * 0.85))) return false;
-        // the code map's files sit close: a stub must not pass over another circle on its way either
-        if (G.plain && circ.some((w) => segDist(w.x, w.y, a, b) < coreR(w.vis, w.R) + 2)) return false;
-        return !circ.some((w) => Math.hypot(w.x - b.x, w.y - b.y) < coreR(w.vis, w.R) + 8);
-      };
-      const taken = ends.filter((x) => !rest.includes(x)).map((x) => x.tip.b).concat(G.plain && PT ? PT : []);
-      rest.forEach((x) => {
-        let S = null;
-        const rot = (a) => [x.o[0] * Math.cos(a) - x.o[1] * Math.sin(a), x.o[0] * Math.sin(a) + x.o[1] * Math.cos(a)];
-        const turns = [0, 0.12, -0.12, 0.24, -0.24, 0.38, -0.38, 0.55, -0.55, 0.75, -0.75].map((d) => x.a - Math.sign(x.a || 1) * d);
-        const free = (b) => taken.every((t) => Math.hypot(t.x - b.x, t.y - b.y) > 9 / view.k);
-        // the stub's own side first (keeping the clearance, then without it), the other side as a last resort
-        [[true, 1], [false, 1], [true, -1], [false, -1]].forEach(([strict, sg]) => turns.forEach((a) => {
-          if (S || Math.abs(a) > MAXA + 0.45) return;
-          const u0 = rot(a), u = [u0[0] * sg, u0[1] * sg], A = { x: q.x + u[0] * e, y: q.y + u[1] * e };
-          for (let l = Z.stub; l >= (G.plain ? Math.min(Z.stub, e + 8) : 26) && !S; l -= G.plain ? 3 : 5) { const b = { x: q.x + u[0] * l, y: q.y + u[1] * l }; if (free(b) && clear(A, b, strict)) S = { a: A, b, u }; }
-        }));
-        // the code map: nowhere clear — the least crowded of all directions round the circle (facing its line if a tie)
-        if (!S && G.plain) {
-          let best = null;
-          for (let i = 0; i < 48; i++) {
-            const t = (i / 48) * TAU, u = [Math.cos(t), Math.sin(t)], A = { x: q.x + u[0] * e, y: q.y + u[1] * e }, b = { x: q.x + u[0] * Z.stub, y: q.y + u[1] * Z.stub };
-            let c = 0;
-            circ.forEach((w) => { const d = segDist(w.x, w.y, A, b) - coreR(w.vis, w.R); if (d < 6) c += (6 - d) * 10; });
-            obs.forEach((Lb) => { if (inBox(b.x, b.y, Lb, 3)) c += 40; });
-            taken.forEach((tk) => { const d = Math.hypot(tk.x - b.x, tk.y - b.y), m = 9 / view.k; if (d < m) c += (m - d) * 8; });
-            const dx = x.other.x - q.x, dy = x.other.y - q.y;
-            c += (1 - (u[0] * dx + u[1] * dy) / (Math.hypot(dx, dy) || 1)) * 4;
-            if (!best || c < best.c) best = { c, S: { a: A, b, u, bad: c > 8 ? 2 : 1 } };
-          }
-          S = best.S;
-        }
-        if (!S) { const u = rot(x.a); S = { a: { x: q.x + u[0] * e, y: q.y + u[1] * e }, b: { x: q.x + u[0] * 26, y: q.y + u[1] * 26 }, u, bad: 2 }; }
-        else if (nearStroke(S.b.x, S.b.y, Math.min(clr, Z.stub * 0.85))) S.bad = 1;
-        taken.push(S.b);
-        if (G.plain && PT) PT.push(S.b);
-        x.tip = S;
-      });
-      if (tipMemo) tipMemo.set(key, ends.map((x) => x.tip));
-    }
-    const relLines = (m) => relLinesOf(G, m);
-    // segment intersection (proper): the sine of its angle, or 0
-    const segX = (p1, p2, p3, p4) => {
-      const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x);
-      if (!d) return 0;
-      const ua = ((p3.x - p1.x) * (p4.y - p3.y) - (p3.y - p1.y) * (p4.x - p3.x)) / d, ub = ((p3.x - p1.x) * (p2.y - p1.y) - (p3.y - p1.y) * (p2.x - p1.x)) / d;
-      if (ua <= 0 || ua >= 1 || ub <= 0 || ub >= 1) return 0;
-      return Math.abs(d) / ((Math.hypot(p2.x - p1.x, p2.y - p1.y) * Math.hypot(p4.x - p3.x, p4.y - p3.y)) || 1);
-    };
-    /* The chords of one hover, routed together: each is a cubic that leaves its stub tip in the stub's direction and
-     * arrives along the other stub (tangent-continuous at both ends). Its reach — how far the two controls go out along
-     * the stubs, i.e. how far it bows out — is chosen per chord, the shortest spans first and the longer ones around
-     * them, so they nest and bow to the same side, with more offset for a longer span. A reach is refused (very dear)
-     * when the chord comes closer than the clearance to the stroke (≈ 12 px on screen) anywhere along it, and dear when
-     * it runs closer than ≈ 6 px alongside another chord, crosses one (crossings that cannot be avoided are kept few and
-     * steep), passes a circle or a name, or leaves the map; two more passes let every chord re-choose. */
-    const REACH = [0.12, 0.26, 0.42, 0.62, 0.9];
-    function routeAll(chs, Z, clr, memo) {
-      const bb = G.bounds, segs = chs.flatMap((c) => [c.SA, c.SB]);
-      const sep = 8 / view.k;
-      chs.forEach((ch) => {
-        const A = ch.SA.b, B = ch.SB.b, ua = ch.SA.u, ub = ch.SB.u;
-        const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
-        ch.len = len;
-        ch.span = Math.abs(ch.a.s - ch.b.s);
-        // how far a control may go out along its stub: far when the stub points at the other end, short when it points
-        // aside (the chord then turns towards the other end right after the stub — a bridge, never a balloon)
-        const dx = (B.x - A.x) / len, dy = (B.y - A.y) / len;
-        const g = (d) => (d >= 0 ? 0.6 + 0.4 * d : Math.max(0.12, 0.6 + 0.95 * d));
-        const al = g(ua[0] * dx + ua[1] * dy), bl = g(-(ub[0] * dx + ub[1] * dy));
-        const ck = `${r1(A.x)},${r1(A.y)},${r1(B.x)},${r1(B.y)},${r1(ua[0] * 100)},${r1(ua[1] * 100)},${r1(ub[0] * 100)},${r1(ub[1] * 100)}`;
-        if (memo && memo.has(ck)) { ch.cands = memo.get(ck); return; }
-        ch.cands = REACH.flatMap((fa) => REACH.map((fb) => [fa, fb])).map(([fa, fb]) => {
-          const f = (fa + fb) / 2, la = fa * len * al + 4, lb = fb * len * bl + 4;
-          const c1 = { x: A.x + ua[0] * la, y: A.y + ua[1] * la }, c2 = { x: B.x + ub[0] * lb, y: B.y + ub[1] * lb };
-          const n = Math.max(12, Math.ceil(len * (1 + f) / 8)), seg = len * (1 + f * 0.8) / n;
-          const pts = [];
-          const hx0 = Math.min(A.x, B.x, c1.x, c2.x) - 30, hx1 = Math.max(A.x, B.x, c1.x, c2.x) + 30, hy0 = Math.min(A.y, B.y, c1.y, c2.y) - 30, hy1 = Math.max(A.y, B.y, c1.y, c2.y) + 30;
-          const stg = G.stages.filter((q) => q.x > hx0 && q.x < hx1 && q.y > hy0 && q.y < hy1);
-          const obs = OBS.filter((Lb) => Lb.x0 < hx1 && Lb.x1 > hx0 && Lb.y0 < hy1 && Lb.y1 > hy0);
-          const sg = segs.filter((S) => S !== ch.SA && S !== ch.SB && Math.min(S.a.x, S.b.x) < hx1 && Math.max(S.a.x, S.b.x) > hx0 && Math.min(S.a.y, S.b.y) < hy1 && Math.max(S.a.y, S.b.y) > hy0);
-          let c = f * len * 0.02 + Math.abs(fa - fb) * len * 0.01, tight = 0;
-          for (let i = 0; i <= n; i++) {
-            const t = i / n, v = 1 - t;
-            const x = v * v * v * A.x + 3 * v * v * t * c1.x + 3 * v * t * t * c2.x + t * t * t * B.x;
-            const y = v * v * v * A.y + 3 * v * v * t * c1.y + 3 * v * t * t * c2.y + t * t * t * B.y;
-            pts.push({ x, y });
-            const ns = nearStroke(x, y, clr);
-            if (ns) {
-              const tx = 3 * v * v * (c1.x - A.x) + 6 * v * t * (c2.x - c1.x) + 3 * t * t * (B.x - c2.x), ty = 3 * v * v * (c1.y - A.y) + 6 * v * t * (c2.y - c1.y) + 3 * t * t * (B.y - c2.y);
-              const cos = Math.abs(tx * Math.cos(ns.th) + ty * Math.sin(ns.th)) / (Math.hypot(tx, ty) || 1);
-              c += seg * (5 + 40 * cos * cos);
-              if (ns.d < seg * 0.6 + 1 && cos > 0.78) c += 500;   // crossing it, but at a shallow angle
-              tight = Math.max(tight, cos);
-            }
-            if (!i || i === n) continue;
-            for (const q of stg) { const r = coreR(q.vis, q.R) + 9; if (Math.abs(q.x - x) < r && Math.abs(q.y - y) < r && Math.hypot(q.x - x, q.y - y) < r) c += 400; }
-            for (const Lb of obs) if (inBox(x, y, Lb, 6)) { c += seg * 0.7; break; }
-            if (x < bb.x || x > bb.x + bb.w || y < bb.y || y > bb.y + bb.h) c += seg * 3;
-            for (const S of sg) if (segDist(x, y, S.a, S.b) < sep * 0.8) { c += seg * 1.5; break; }
-          }
-          if (tight > 0.5) c += 400 * tight;   // somewhere it runs along the stroke
-          const box = pts.reduce((o, p) => ({ x0: Math.min(o.x0, p.x), y0: Math.min(o.y0, p.y), x1: Math.max(o.x1, p.x), y1: Math.max(o.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
-          const step = Math.max(1, Math.round(15 / seg));
-          const co = pts.filter((p, i) => i % step === 0 || i === pts.length - 1);
-          return { c1, c2, pts: co, c, box, seg: seg * step, vs: new Map() };
-        });
-        if (memo) memo.set(ck, ch.cands);
-      });
-      const against0 = (p, q) => {
-        if (p.box.x0 > q.box.x1 + sep || q.box.x0 > p.box.x1 + sep || p.box.y0 > q.box.y1 + sep || q.box.y0 > p.box.y1 + sep) return 0;
-        let c = 0;
-        const X = [];
-        for (let i = 1; i < p.pts.length; i++) {
-          const a0 = p.pts[i - 1], a1 = p.pts[i];
-          if (Math.max(a0.x, a1.x) < q.box.x0 || Math.min(a0.x, a1.x) > q.box.x1 || Math.max(a0.y, a1.y) < q.box.y0 || Math.min(a0.y, a1.y) > q.box.y1) continue;
-          for (let j = 1; j < q.pts.length; j++) {
-          const sn = segX(a0, a1, q.pts[j - 1], q.pts[j]);
-          if (sn) { c += 300 + 300 * (1 - sn); X.push(p.pts[i]); }
-          }
-        }
-        // running alongside: closer than sep, away from their ends and from a crossing
-        const P = p.pts, Q = q.pts, ends = [P[0], P[P.length - 1], Q[0], Q[Q.length - 1]];
-        const qb = q.box;
-        for (let i = 1; i < P.length - 1; i++) {
-          const a = P[i];
-          if (a.x < qb.x0 - sep || a.x > qb.x1 + sep || a.y < qb.y0 - sep || a.y > qb.y1 + sep) continue;
-          if (ends.some((e) => Math.hypot(a.x - e.x, a.y - e.y) < sep * 1.6) || X.some((e) => Math.hypot(a.x - e.x, a.y - e.y) < sep * 2)) continue;
-          for (let j = 1; j < Q.length; j++) if (segDist(a.x, a.y, Q[j - 1], Q[j]) < sep) { c += 260 + p.seg * 12; break; }
-        }
-        return c;
-      };
-      const against = (p, q) => { if (!p.vs.has(q)) p.vs.set(q, against0(p, q)); return p.vs.get(q); };
-      const order = chs.slice().sort((p, q) => p.span - q.span || p.len - q.len);
-      const pick = (ch, others) => {
-        let best = null;
-        ch.cands.forEach((cd) => { let c = cd.c; others.forEach((o) => { if (o !== ch && o.pick) c += against(cd, o.pick); }); if (!best || c < best.c) best = { c, cd }; });
-        ch.pick = best.cd;
-      };
-      order.forEach((ch, i) => pick(ch, order.slice(0, i)));
-      for (let pass = 0; pass < 2; pass++) order.forEach((ch) => pick(ch, order));
-      let total = 0;
-      order.forEach((ch, i) => { total += ch.pick.c; for (let j = i + 1; j < order.length; j++) total += against(ch.pick, order[j].pick); });
-      return total;
-    }
+    let relMemo = new Map(), relFor = null, relStep = null;
     const headSvg = (s1, ux, uy, h, cls) => {
       const ca = Math.cos(0.49), sa = Math.sin(0.49);
       const w1 = { x: s1.x - h * (ux * ca - uy * sa), y: s1.y - h * (uy * ca + ux * sa) }, w2 = { x: s1.x - h * (ux * ca + uy * sa), y: s1.y - h * (uy * ca - ux * sa) };
       return `<path class="rh rh-${cls}" d="M${r1(w1.x)} ${r1(w1.y)} L${r1(s1.x)} ${r1(s1.y)} L${r1(w2.x)} ${r1(w2.y)}"/>`;
     };
-    // one chord: starts just past the junction dot, ends a little short of the other one (the arrowhead lands on it)
-    function chordSvg(ch, Z) {
-      const A = ch.SA.b, B = ch.SB.b, { c1, c2 } = ch.pick, ua = ch.SA.u, ub = ch.SB.u;
-      const s0 = { x: A.x + ua[0] * (Z.dot + 0.4), y: A.y + ua[1] * (Z.dot + 0.4) };
-      const s1 = { x: B.x + ub[0] * (Z.dot + 0.8), y: B.y + ub[1] * (Z.dot + 0.8) };
-      const d = `M${r1(s0.x)} ${r1(s0.y)} C${r1(c1.x)} ${r1(c1.y)} ${r1(c2.x)} ${r1(c2.y)} ${r1(s1.x)} ${r1(s1.y)}`;
-      return `<path class="rc rc-${ch.cls}" d="${d}"/>` + headSvg(s1, -ub[0], -ub[1], Z.head, ch.cls) + (ch.cls === 'both' ? headSvg(s0, -ua[0], -ua[1], Z.head, ch.cls) : '');
-    }
     // a near relation: the stretch of the stroke between the two steps, re-inked in the relation's style, with its arrowhead
     function stretchSvg(r, Z) {
       const K = G.K, fwd = r.b.s > r.a.s;
@@ -2964,34 +2608,28 @@
       };
       later(step, 600);
     }
-    /* The oval's relations (2D and 3D): helix.js ovalRoutes plans them on the flat oval — one cubic per relation, rim
-     * to rim, its ends fanned into the interior by where their other ends lie. 2D draws each as that one cubic; 3D
-     * draws the very same curve lifted into the helix (each point keeps its place in plan, its height runs linearly
-     * from the origin step's to the target step's), projected by the camera and lighter the further back. The
-     * arrowhead sits on the target's rim; the lit rings as everywhere else. */
+    /* The relations of a pointed step (2D, 3D and the code map): relationSet — one cubic per relation from the pointed
+     * step's rim to the other's, never crossing another. 2D and the code map draw each as that one cubic; 3D draws the
+     * same curve lifted into the helix and projected, lighter the further back. The arrowhead sits on the target's rim. */
     let planMemo = null;
     // the flat oval a 3D view's lines are planned on: the 2D layout of the same steps at the same stretch (cached)
     function ovalPlan() {
-      if (G.layout === 'organic') return G;
+      if (G.layout !== 'helix') return G;
       const key = G.sx + '|' + G.stages.map((n) => `${n.id}:${n.vis}:${n.s}:${n.level}`).join(',');
       if (!planMemo || planMemo.key !== key) planMemo = { key, G: buildGraph(api.data(), 'organic', null, null, G.sx) };
       return planMemo.G;
     }
-    function ovalRelSvg(src, rel, lines, Z) {
-      const HG = window.ItineraryHelix, P = ovalPlan();
-      const R = HG.ovalRoutes(ovalRouteInput(P, lines, Math.exp(zoomStep() / 8)));
-      if (G.layout === 'organic') {
-        // one cubic per relation, rim to rim; the arrowhead lands on the target's rim ('both': on both rims)
+    function starSvg(m) {
+      const R = relationSet(G, m, Math.exp(zoomStep() / 8), ovalPlan()), Z = R.Z;
+      if (!R.routes.length) return '';
+      if (G.layout !== 'helix') {
         return R.routes.map((r) => `<path class="rc rc-${r.cls}" data-from="${esc(r.a)}" data-to="${esc(r.b)}" d="${r.d}"/>`
           + headSvg(r.B.pt, -r.B.u[0], -r.B.u[1], Z.head, r.cls) + (r.cls === 'both' ? headSvg(r.A.pt, -r.A.u[0], -r.A.u[1], Z.head, r.cls) : '')).join('');
       }
-      // 3D: the same curve sampled in plan, its height running linearly from the origin step's to the target's, projected
-      const S = G.scene, L = P.K.L, o3 = { sx: G.sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 };
-      const timeOf = (id) => S.current + P.byId.get(id).s / L;
       const pt = (p) => `${r1(p.x)} ${r1(p.y)}`;
       const dir = (p, q) => { const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
-      return R.routes.map((r) => {
-        const Q = HG.liftRoute(r, timeOf(r.a), timeOf(r.b), o3), n = Q.length;
+      return R.routes.map((r, i) => {
+        const Q = R.drawn[i], n = Q.length;
         const depth = Q.reduce((a, q) => a + q.depth, 0) / n, op = 0.42 + 0.58 * (depth + 1) / 2;
         const uB = dir(Q[n - 2], Q[n - 1]), uA = dir(Q[1], Q[0]);
         return `<g opacity="${op.toFixed(2)}"><path class="rc rc-${r.cls}" data-from="${esc(r.a)}" data-to="${esc(r.b)}" d="M${Q.map(pt).join(' L')}"/>`
@@ -3016,72 +2654,7 @@
         relMemo.set(memo, lo);
         return lo;
       }
-      const { src, near, far } = relLines(m);
-      if (G.layout === 'helix' || G.layout === 'organic') {
-        const out = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="${G.layout === 'helix' ? 'interior chords, lifted into the helix' : 'interior chords'}">${o}${src ? ovalRelSvg(src, rel, near.concat(far), Z) : ''}</g>`;
-        relMemo.set(memo, out);
-        return out;
-      }
-      let relSides = `along the stroke ${near.length}`;
-      const clr = 13.5 / view.k;        // a chord keeps ≥ 12 px from the stroke on screen (with a little margin)
-      const own = m.kind === 'stage' ? m.sid : m.owner;
-      OBS = G.labs.concat(G.tlabs.filter((b) => b.owner === own));
-      if (src) {
-        o += near.map((r) => stretchSvg(r, Z)).join('');
-        if (far.length) {
-          // a line keeps to one side of the stroke at both its ends (a bridge, never an S across it): first the
-          // exterior, unless the other side faces the two steps clearly better; then each line in turn tries the other
-          // side, and keeps it when the whole picture gets cheaper (fewer crossings, more clearance)
-          const pref = far.map((r) => {
-            const face = (sg) => [[r.a, r.b], [r.b, r.a]].reduce((t, [q, p]) => {
-              const oo = G.K.right(q.s), dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1;
-              return t + sg * (oo[0] * dx + oo[1] * dy) / l;
-            }, 0);
-            return face(-1) > face(1) + 0.5 ? -1 : 1;
-          });
-          const fanMemo = new Map(), candMemo = new Map();
-          const run = (sides) => {
-            const chs = far.map((r, i) => ({ cls: r.cls, a: r.a, b: r.b, side: sides[i] }));
-            const ends = new Map();
-            const end = (q, other, ch, k) => { if (!ends.has(q)) ends.set(q, []); ends.get(q).push({ ch, k, other }); };
-            chs.forEach((ch) => { end(ch.a, ch.b, ch, 'SA'); end(ch.b, ch.a, ch, 'SB'); });
-            let bad = 0;
-            // (the code map: the pointed file first, and every file's tips keep apart from the others' — no memo)
-            if (G.plain) PT = [];
-            const order = G.plain ? [...ends].sort((p, r) => (p[0] === src ? -1 : r[0] === src ? 1 : 0)) : [...ends];
-            order.forEach(([q, list]) => { fanOf(q, list, Z, clr, fanMemo, q === src); list.forEach((x) => { x.ch[x.k] = x.tip; bad += x.tip.bad || 0; }); });
-            PT = null;
-            // more than three curves on one side crowd it: the others are better off across
-            const nExt = sides.filter((sd) => sd > 0).length, nInt = sides.length - nExt;
-            const crowd = (Math.max(0, nExt - 3) + Math.max(0, nInt - 3)) * 90;
-            const cost = routeAll(chs, Z, clr, candMemo) + bad * 250 + crowd + sides.reduce((t, sd, i) => t + (sd !== pref[i] ? 30 : 0), 0);
-            return { chs, ends, cost };
-          };
-          // the starting layouts: each line on its preferred side; or one relation type per side (what it reads on one,
-          // who reads it on the other) — the cheapest is then improved line by line
-          const typed = (sIn) => far.map((r) => (r.cls === 'out' ? -sIn : sIn));
-          let sides = pref.slice(), best = run(sides);
-          // (the code map has no stroke to keep to one side of: its stubs aim freely, one routing is enough)
-          if (!G.plain && far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
-          for (let i = 0; i < (G.plain ? 0 : far.length); i++) {
-            const t = sides.slice(); t[i] = -t[i];
-            const r = run(t);
-            if (r.cost < best.cost) { best = r; sides = t; }
-          }
-          const { chs } = best;
-          relSides = `exterior ${sides.filter((sd) => sd > 0).length} · interior ${sides.filter((sd) => sd < 0).length} · along the stroke ${near.length}`;
-          let st = '', dots = '';
-          best.ends.forEach((list, q) => {
-            const role = q === src ? 'src' : rel.get(q.id) || 'out';
-            list.forEach((x) => {
-              st += `<path class="rs rs-${role}" d="M${P(x.tip.a)} L${P(x.tip.b)}"/>`;
-              dots += `<circle class="rj rj-${role}" cx="${r1(x.tip.b.x)}" cy="${r1(x.tip.b.y)}" r="${r1(Z.dot)}"/>`;
-            });
-          });
-          o += st + chs.map((ch) => chordSvg(ch, Z)).join('') + dots;
-        }
-      }
-      const out = `<g class="rels${m.kind === 'stage' || G.plain ? '' : ' is-file'}" data-sides="${relSides}">${o}</g>`;
+      const out = `<g class="rels${m.kind === 'stage' || G.plain ? '' : ' is-file'}" data-sides="${G.layout === 'helix' ? 'one curve each, lifted into the helix' : 'one curve each'}">${o}${starSvg(m)}</g>`;
       relMemo.set(memo, out);
       return out;
     }
@@ -3111,7 +2684,7 @@
       const state = n.kind === 'stage' ? api.statusText(n) : ((t.querySelector('.g-tip-st') || {}).textContent || '');
       const rel = [];
       // a step with many relations draws the nearest few as lines (relLines); the others are named here
-      const more = n.kind === 'stage' || (n.readers && n.readers.length) ? relLines(n).more : [];
+      const more = n.kind === 'stage' || (n.readers && n.readers.length) ? relLinesOf(G, n).more : [];
       if (n.kind === 'stage') {
         if (n.ins.length) rel.push(['in', `Reads ${n.ins.length}`]);
         if (n.outs.length) rel.push(['out', `Feeds ${n.outs.length}`]);
@@ -4122,5 +3695,5 @@
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph, relLinesOf, ovalRouteInput };
+  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph, relLinesOf, relationSet };
 })();
