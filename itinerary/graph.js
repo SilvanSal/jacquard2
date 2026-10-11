@@ -459,29 +459,33 @@
     else return '';
     return `<g class="halo hv-${v}${live && v === 'current' ? ' is-live' : ''}">${g}</g>`;
   }
-  /* A phase body — the header's planets and the map's steps are one drawing (app.js draws the header with it): by its
-   * phase's level 01 a bare dot · 02 + a ring (1.45 r) · 03 + a hollow core (0.5 r, solid bodies) · 04 + a fine ring
-   * (1.8 r) · 05 + 8 ticks (1.62 → 2 r) · 06 12 ticks and a double fine rim (2.2 / 2.4 r); coloured by its state:
-   * done ink · current accent with a soft halo · blocked (waiting for you) warm with a ring · next grey with an orbit ·
-   * later a small grey dot · missing / skipped a dashed outline. The ornaments scale with the body. */
+  /* A phase body — the header's planets and the map's steps are one drawing (app.js draws the header with it). It grows
+   * with the pipeline: every phase keeps what the earlier ones had and adds one layer further out, so 01 is the bare
+   * nucleus and 06 the nucleus with everything round it — 02 + a ring · 03 + a hollow core and a dotted ring · 04 + a
+   * fine ring · 05 + eight ticks · 06 + twelve fine ticks and a double rim (radii in PR, × the body). Coloured by its
+   * state: done ink · current accent with a soft halo · blocked (waiting for you) warm with a ring · next grey with an
+   * orbit · later a small grey dot · missing / skipped a dashed outline. */
   const f2 = (v) => Math.round(v * 100) / 100;
+  const PR = { ring: 1.5, dots: 1.85, fine: 2.15, t0: 2.3, t1: 2.65, f0: 2.4, f1: 2.6, rim1: 2.85, rim2: 3.05 };
+  const LV_OUT = [1, PR.ring, PR.dots, PR.fine, PR.t1, PR.rim2];   // how far each level's body reaches (× the body)
   function planetSvg(kind, x, y, r, level = 0) {
     const C = (cls, rr) => `<circle class="${cls}" cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}"/>`;
-    const solid = kind === 'done' || kind === 'current' || kind === 'blocked';
-    const k = r * (kind === 'later' || kind === 'skipped' ? 0.7 : kind === 'next' ? 0.82 : 1);   // ornaments scale with the body
-    let orn = '';
-    if (level >= 1) orn += C('pl-orn', k * 1.45);
-    if (level >= 3) orn += C('pl-orn pl-orn-fine', k * 1.8);
-    if (level >= 4) {
-      const n = level >= 5 ? 12 : 8, a0 = k * (level >= 5 ? 1.6 : 1.62), a1 = k * (level >= 5 ? 1.95 : 2);
+    const ticks = (n, a0, a1, off, cls) => {
       let d = '';
       for (let i = 0; i < n; i++) {
-        const t = (i / n) * Math.PI * 2;
+        const t = ((i + off) / n) * Math.PI * 2;
         d += `M${f2(x + Math.cos(t) * a0)} ${f2(y + Math.sin(t) * a0)}L${f2(x + Math.cos(t) * a1)} ${f2(y + Math.sin(t) * a1)}`;
       }
-      orn += `<path class="pl-orn pl-orn-tick" d="${d}"/>`;
-    }
-    if (level >= 5) orn += C('pl-orn pl-orn-fine', k * 2.2) + C('pl-orn pl-orn-fine', k * 2.4);
+      return `<path class="${cls}" d="${d}"/>`;
+    };
+    const solid = kind === 'done' || kind === 'current' || kind === 'blocked';
+    const k = r * (kind === 'later' || kind === 'skipped' ? 0.7 : kind === 'next' ? 0.82 : 1);   // layers scale with the body
+    let orn = '';
+    if (level >= 1) orn += C('pl-orn', k * PR.ring);
+    if (level >= 2) orn += C('pl-orn pl-orn-dots', k * PR.dots);
+    if (level >= 3) orn += C('pl-orn pl-orn-fine', k * PR.fine);
+    if (level >= 4) orn += ticks(8, k * PR.t0, k * PR.t1, 0, 'pl-orn pl-orn-tick');
+    if (level >= 5) orn += ticks(12, k * PR.f0, k * PR.f1, 0.5, 'pl-orn pl-orn-fine pl-orn-tick') + C('pl-orn pl-orn-fine', k * PR.rim1) + C('pl-orn pl-orn-fine', k * PR.rim2);
     const kiln = level >= 2 && solid ? C('pl-kiln', r * 0.5) : '';
     let body;
     if (kind === 'done') body = C('pl pl-done', r);
@@ -499,8 +503,7 @@
   // how far a step's body reaches (its ornaments, its ring or orbit): the names keep clear of it
   const ornOut = (n) => {
     const kind = PK[n.vis] || 'later', lv = ornLv(n), k = n.R * (kind === 'later' || kind === 'skipped' ? 0.7 : kind === 'next' ? 0.82 : 1);
-    return Math.max(coreR(n.vis, n.R), lv >= 5 ? k * 2.4 : lv >= 4 ? k * 2 : lv >= 3 ? k * 1.8 : lv >= 1 ? k * 1.45 : 0,
-      kind === 'next' ? n.R + 3.2 : kind === 'blocked' ? n.R + 3 : 0);
+    return Math.max(coreR(n.vis, n.R), lv ? k * LV_OUT[lv] : 0, kind === 'next' ? n.R + 3.2 : kind === 'blocked' ? n.R + 3 : 0);
   };
   // a step's body on the map: its planet; the halo (haloSvg) carries the map's own motion — done needs none (the
   // solid body says it), up next keeps its turning orbit
