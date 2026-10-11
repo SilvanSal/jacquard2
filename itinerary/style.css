@@ -2030,6 +2030,12 @@ pre.raw.rd-lines .src-l { display: block; }
 .g-tints { pointer-events: none; }
 .g-tints path { fill: none; stroke-width: 105; stroke-linecap: round; opacity: .075; }
 .g-history .h-plane { fill: #91a6bc; fill-opacity: .023; stroke: #91a6bc; stroke-opacity: .15; stroke-width: .8; vector-effect: non-scaling-stroke; }
+.h-grid { pointer-events: none; }
+.h-grid path { fill: none; stroke: #b6bbc1; stroke-width: .75; vector-effect: non-scaling-stroke; }
+.h-grid .h-grid-front { stroke-opacity: .34; }
+.h-grid .h-grid-back { stroke-opacity: .14; }
+.g-history:has(.h-grid) .h-plane { stroke: none; }
+.g-svg.is-cellmode .h-grid { opacity: .5; }
 .g-history .h-track { fill: none; stroke: var(--g-line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .h-past .h-track, .h-past .h-marker { opacity: .26; }
 .h-future .h-track { stroke-dasharray: 2 5; opacity: .40; }

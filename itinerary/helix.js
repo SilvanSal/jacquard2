@@ -69,6 +69,26 @@
       fromBase: (v) => Math.max(0, Math.min(1, v)) * L, d,
       samples: (step) => Array.from({ length: Math.ceil(L / step) + 1 }, (_, i) => at(Math.min(L, i * step))) };
   }
+  // An unfilled reference cylinder, slightly outside the track and piece coils. Rings are rotationally symmetric;
+  // meridians turn with the same yaw as the helix. It is scenery, not another set of project states.
+  function cylinderGrid(sx, angle, tilt, pivot, start, end) {
+    const radius = 610, step = Math.max(0.5, Math.ceil((end - start) * 2 / 64) / 2);
+    const at = (theta, time) => camera(radius * Math.cos(theta), radius * Math.sin(theta), time, sx, tilt, pivot);
+    const times = [];
+    for (let time = start; time < end; time += step) times.push(time);
+    times.push(end);
+    const rings = times.map((time) => {
+      const front = Array.from({ length: 33 }, (_, i) => at(i / 32 * Math.PI, time));
+      const back = Array.from({ length: 33 }, (_, i) => at(Math.PI + i / 32 * Math.PI, time));
+      return { time, front: path(front), back: path(back), frontPoints: front, backPoints: back };
+    });
+    const meridians = Array.from({ length: 8 }, (_, i) => {
+      const theta = -2.28 + angle + i / 8 * TAU, depth = Math.sin(theta);
+      const points = [at(theta, start), at(theta, end)];
+      return { depth, d: path(points), points };
+    });
+    return { rings, meridians };
+  }
   function scene(data, sx = 1, angle = DEFAULT_ANGLE, tilt = DEFAULT_TILT) {
     const history = passes(data), current = history.length - 1;
     const pivot = current + 0.5;
@@ -92,7 +112,8 @@
       });
       return { id: piece.id, done: !!piece.done, title: piece.title || piece.id, d: path(points) };
     });
-    return { K, turns, current, coils, angle, tilt: clampTilt(tilt) };
+    const grid = cylinderGrid(sx, angle, tilt, pivot, 0, turns.length);
+    return { K, turns, current, coils, grid, angle, tilt: clampTilt(tilt) };
   }
   /* ── Relation lines: a star from the pointed step, one cubic each, never crossing ──
    * Every set of relation lines drawn at once shares the pointed step (or file) S as one end. Each line is ONE cubic

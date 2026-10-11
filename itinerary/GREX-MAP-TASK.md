@@ -163,3 +163,28 @@ by Home, closing details, and resizing an open detail between 600 and 1280 px re
 errors observed. The browser automation exposes left-drag only, so right-button modifier mappings are covered
 by unit tests rather than an automated physical right-drag check. Proof screenshots:
 `grex-rhino-navigation-600.png` and `grex-rhino-navigation-1280.png` in the Codex visualization folder above.
+
+### Follow-up: faint cylinder for spatial context — 2026-10-11
+
+The owner suggested an invisible cylinder with a minimal light grey grid to make rotation and tilt easier to
+understand. The helix now sits inside an unfilled 610-unit reference cylinder (the track radius is 560 and piece
+coils reach 592). Eight meridians turn with its yaw; half-turn horizontal rings share its time/elevation camera.
+Near-facing lines are slightly stronger than far-facing lines. The geometry spans the displayed history and
+possible next turn, with ring count bounded at 65 even for long history. Grid rings are orientation scenery,
+not extra passes or project records. Existing recorded-pass plane fills and labels retain their meaning.
+
+SVG scenery sits behind the track, relations and nodes; it has no hit targets and is hidden from accessibility
+navigation. It fades further while a step detail is open. No new toolbar controls, surface fill, dependencies,
+animation loop or connection-routing work. The oval and code maps omit it.
+
+The browser check also caught a leftover drag-suppression flag swallowing the first control click after a drag.
+Every new pointer-down now resets that flag before excluding controls from navigation; the originating drag
+still suppresses its own click. Fit now responds to the very first click after orbiting.
+
+Validation: nine targeted map geometry checks pass, including the new guide's closed ring seams, shared tilt,
+width invariance, rotating meridians and bounded density with 100 changes; syntax and whitespace checks pass.
+The navigation tests pass separately. Browser checks at 600 and 1280 px cover orbit/tilt with the guide, pan/zoom,
+the first Fit click after dragging, and 2D/3D switching (zero grid in 2D, 18 guide paths in the demo's 3D scene).
+No browser errors observed. Proof: `grex-spatial-grid-600.png` and `grex-spatial-grid-1280.png` in the visualization
+folder. No Python source or underlying node/connection geometry changed in this addition; the previous full
+JavaScript suite passed 121 tests before the extra grid check.

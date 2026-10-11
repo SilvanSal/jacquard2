@@ -86,16 +86,22 @@ test('the projection keeps time rising, rotation changes depth and x, and all an
   assert.equal(HG.project(1, 0).y, HG.project(0, 1).y);
 });
 
-test('tilting moves the track, planes and coils together and stays bounded', () => {
+test('tilting moves the track, planes, grid and coils together and stays bounded', () => {
   const d = pipelineData(), a = HG.scene(d), b = HG.scene(d, 1, HG.DEFAULT_ANGLE, .6);
   assert.notEqual(a.K.at(600).y, b.K.at(600).y);
   assert.notEqual(a.turns[0].plane, b.turns[0].plane);
   assert.notEqual(a.coils[0].d, b.coils[0].d);
+  assert.notEqual(a.grid.rings[0].front, b.grid.rings[0].front);
   assert.equal(a.K.at(600).x, b.K.at(600).x);
   for (const tilt of [-10, -.65, 0, .6, 10]) {
     const s = HG.scene(d, 1, 1.2, tilt), wide = HG.scene(d, 2, 1.2, tilt);
     assert.ok(s.tilt >= -.65 && s.tilt <= .75);
     assert.equal(s.K.at(900).y, wide.K.at(900).y);
+    s.grid.rings.forEach((ring, i) => {
+      ring.frontPoints.forEach((p, j) => assert.equal(p.y, wide.grid.rings[i].frontPoints[j].y));
+      assert.ok(Math.hypot(ring.frontPoints.at(-1).x - ring.backPoints[0].x, ring.frontPoints.at(-1).y - ring.backPoints[0].y) < 1e-9);
+      assert.ok(Math.hypot(ring.backPoints.at(-1).x - ring.frontPoints[0].x, ring.backPoints.at(-1).y - ring.frontPoints[0].y) < 1e-9);
+    });
     for (const turn of s.turns) for (const p of turn.points) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
     assert.ok(Math.abs(s.turns[0].points.at(-1).y - s.turns[1].points[0].y) < 1e-9);
   }
@@ -138,6 +144,19 @@ test('orbiting a file keeps its label clear of the stationary detail card', () =
       assert.deepEqual([p.x, p.y], [original[i].x, original[i].y], 'label placement does not move the grabbed file');
     });
   }
+});
+
+test('the reference cylinder rotates with the helix and stays sparse with long history', () => {
+  const d = pipelineData(), a = HG.scene(d), b = HG.scene(d, 1, HG.DEFAULT_ANGLE + .8);
+  assert.notEqual(a.grid.meridians[0].points[0].x, b.grid.meridians[0].points[0].x);
+  assert.notEqual(a.grid.meridians[0].depth, b.grid.meridians[0].depth);
+  // A meridian shares the helix's radial direction and time axis, just outside its 560-unit radius.
+  const p = a.K.at(0), q = a.grid.meridians[0].points[0];
+  assert.ok(Math.abs((q.x - 720) / (p.x - 720) - 610 / 560) < 1e-9);
+  a.grid.meridians.forEach((line) => assert.equal(line.points[0].x, line.points[1].x));
+  const many = HG.scene({ changes: Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, status: 'done' })) });
+  assert.ok(many.grid.rings.length <= 65, 'scenery remains bounded instead of adding a dense grid');
+  assert.equal(many.grid.rings.at(-1).time, many.turns.length, 'the last ring still closes the cylinder');
 });
 
 test('halos move by transform and opacity only, continuing from the shared clock (no SMIL)', () => {

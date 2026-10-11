@@ -2440,7 +2440,10 @@
         return `<path d="${G.K.d(Math.max(0, own[0].s - 50), Math.min(G.K.L, own[own.length - 1].s + 50))}" stroke="${HG.COLOURS[r.index % 6]}"/>`;
       }).join('');
       if (!G.scene) return;
-      gH.innerHTML = G.scene.turns.map((turn) => {
+      const grid = G.scene.grid;
+      gH.innerHTML = `<g class="h-grid" aria-hidden="true">${grid.rings.map((ring) =>
+        `<path class="h-grid-back" d="${ring.back}"/><path class="h-grid-front" d="${ring.front}"/>`).join('')}${grid.meridians.map((line) =>
+        `<path d="${line.d}" style="stroke-opacity:${(0.14 + (line.depth + 1) * 0.10).toFixed(3)}"/>`).join('')}</g>` + G.scene.turns.map((turn) => {
         const future = turn.status === 'future';
         const title = future ? 'Possible next pass; no work or completion is implied' : turn.current ? 'Current project state' : `Recorded pass: ${turn.title || turn.label} (${turn.status}). Historical step states are not available.`;
         return `<g class="h-turn${turn.current ? ' h-current' : future ? ' h-future' : ' h-past'}" data-pass="${esc(turn.id)}"><title>${esc(title)}</title><path class="h-plane" d="${turn.plane}"/>${turn.current ? '' : `<path class="h-track" d="${turn.d}"/>${turn.markers.map((m) => `<g class="h-marker" transform="translate(${r1(m.x)} ${r1(m.y)})">${planetSvg('later', 0, 0, 4 * m.scale, m.level)}</g>`).join('')}`}<text class="h-label" x="${r1(turn.labelX)}" y="${r1(turn.labelY)}" text-anchor="middle" style="transform-origin:${r1(turn.labelX)}px ${r1(turn.labelY)}px">${esc(turn.label)}${turn.current ? ' · current' : ''}</text></g>`;
@@ -2884,10 +2887,10 @@
       return { id: n.id, x: p.x, y: p.y };
     }
     host.addEventListener('pointerdown', (e) => {
+      moved = false; // every new click, including controls excluded from dragging, starts a fresh gesture
       if (e.target.closest('.g-cellcard, .g-lenswrap, .g-mv, .g-fit, .g-pop')) return;
       if (e.pointerType === 'mouse' && ![0, 1, 2].includes(e.button)) return;
       pts.set(e.pointerId, local(e));
-      moved = false;
       if (pts.size === 1) {
         const mode = window.ItineraryHelix.gestureMode({ button: e.button, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, helix: isHelix() && !cellPhase && !lensFrom });
         if (mode === 'orbit') { orbitAnchor = pickOrbit(e); routeClient.cancel(); pendingRoute = null; }
