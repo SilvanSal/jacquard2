@@ -664,7 +664,7 @@
         : st === 'skipped' || st === 'notneeded' ? 'skipped' : st === 'next' ? 'next' : 'future');
     // size follows the step's weight (what it makes, who works on it, what you decide there), within a narrow range
     const weight = (s) => (s.outputs || []).length + (s.agents || []).length + 1.5 * (s.gates || []).length + 0.5 * (s.steps || []).length;
-    const radius = (s) => (scene ? 3.2 : 1.8) * Math.max(7.5, Math.min(11.5, 5.6 + 1.5 * Math.sqrt(weight(s))));
+    const radius = (s) => (scene ? 2.7 : 1.8) * Math.max(7.5, Math.min(11.5, 5.6 + 1.5 * Math.sqrt(weight(s))));
 
     const font = FONT();
     const SF = `500 12px ${font}`, AF = `400 10.5px ${font}`;
@@ -2185,7 +2185,7 @@
           </div>
           <div class="lg-more lg-grow">
             <span class="lg-mo">Six faint tints identify phases 01–06.</span>
-            <span class="lg-mo lg-helix">3D: right-drag orbits the view target · Ctrl + Shift + right-drag or left-drag orbits the grabbed object · Shift + right-drag pans · Ctrl + right-drag zooms · modifiers can change during a drag · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
+            <span class="lg-mo lg-helix">3D: left-drag pans · right-drag orbits the view target · Ctrl + Shift + right-drag orbits the grabbed object · Shift + right-drag pans · Ctrl + right-drag zooms · modifiers can change during a drag · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}

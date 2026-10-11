@@ -10,7 +10,7 @@
     const ctrl = ctrlKey || metaKey;
     if (button === 2) return ctrl && shiftKey && helix ? 'orbit-object' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit';
     if (button === 1) return ctrl ? 'zoom' : (shiftKey || altKey) && helix ? 'orbit' : 'pan';
-    return helix && !shiftKey && !ctrl ? 'orbit-object' : 'pan';
+    return 'pan'; // primary drag moves the map; secondary drag turns the camera
   }
   const anchorView = (view, before, after) => ({ k: view.k, x: before.x - after.x * view.k, y: before.y - after.y * view.k });
   const COLOURS = ['#8fa5bc', '#8eb4a4', '#b3a0c3', '#c7b589', '#92acbf', '#b69d9c'];

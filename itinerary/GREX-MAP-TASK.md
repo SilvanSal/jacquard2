@@ -240,3 +240,25 @@ closing details and resize between 600 and 1280 px. No browser errors observed. 
 modifier gestures and mid-drag rebasing need a manual mouse check: the browser automation exposes left-drag
 only. Proof screenshots in the visualization folder above: `grex-dense-rear-grid-3d-1280.png`,
 `grex-larger-nodes-2d-1280.png` and `grex-dense-rear-grid-600.png`.
+
+### Follow-up: visibly distinct mouse gestures and slightly smaller 3D nodes — 2026-10-11
+
+The owner found left and right navigation indistinguishable. Both were rotations, and the object/view pivot
+distinction disappeared altogether on empty space. The primary-button orbit shortcut is removed: left-drag
+now pans, including over a node or in its detail; right-drag rotates the view. Ctrl + Shift + right-drag still
+orbits the grabbed node/file. Shift + right-drag pans, Ctrl + right-drag zooms, and middle-button modifiers
+retain the Pan preset. Clicking a node still opens it, while dragging suppresses activation. The collapsed Key
+now describes the separate primary/secondary operations.
+
+3D stage radii decrease from the 3.2 multiplier to 2.7, a 15.6% reduction. The 2D sizes stay at the requested
+enlargement. Exact centre attachments, free elevation and the far-only reference grid remain.
+
+Validation: 10 navigation tests and 23 map tests pass. New tests execute the production pointer handlers with
+left/right pointer events, including pointermove button=-1, object targeting, drag-click suppression and
+modifier changes without jumps. They check camera rotation separately from viewport translation. The full
+map sweep still covers 432 hover sets / 2,016 lines with no meeting pairs (48 of 504 3D lines use separation
+bends). Syntax and whitespace checks pass. In-browser left-drag moves the stage exactly 90 px horizontally
+and 35 px vertically while every cylinder path retains its geometry; Fit responds and no browser errors
+appear. Physical right-drag remains outside the browser automation's supported inputs; its event-handler
+behaviour is covered by the new integration harness. Screenshot: `grex-smaller-3d-nodes-pan-orbit.png` in the
+visualization folder above. This supersedes the left-drag shortcut documented in earlier follow-ups.
