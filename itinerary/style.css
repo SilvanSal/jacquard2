@@ -1252,7 +1252,7 @@ html:has(.app) .toast, .app {
 .lz-c.h2 .lz-l { opacity: .42; stroke-width: 1; }
 .lz-dbl-o { stroke-width: 3.6; }
 .lz-dbl-i { stroke: var(--lz-bg); stroke-width: 1.3; }
-.lz-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: help; }
+.lz-hit { fill: none; stroke: transparent; stroke-width: 12; pointer-events: stroke; cursor: pointer; }
 .lz.is-hot .lz-c:not(.on) .lz-l { opacity: .13; }
 .lz.is-hot .lz-c.on .lz-l { opacity: 1; stroke-width: 1.9; }
 .lz.is-hot .lz-c.on .lz-dbl-o { stroke-width: 4.2; }
@@ -1868,3 +1868,135 @@ html:root body .status.trail { font-family: var(--font); font-style: normal; fon
 .g-mv-t .mv-k { color: var(--muted); font-weight: 450; }
 .g-mv-t .mv-k.on { color: var(--text); font-weight: 650; }
 .g-mv-t .mv-dot { color: var(--faint); }
+
+/* ══ the change loop (changes-ui.js, change-logic.js; CHANGE-LOOP.md) ══════════════════════════════════════════════
+   One panel in the composer's place (the same card, fields and buttons), the scope as an overlay on the code map
+   (only while shown), one quiet gloss line in the header while a loop runs, and the reader's line jump. The map stays
+   a white sheet, so its overlay colours are fixed; the panel's follow the theme. */
+:root {
+  --chg-red: light-dark(#b42318, #f2786b); --chg-green: light-dark(#26734d, #6fcf97); --chg-amber: light-dark(#b25e00, #f0b04a);
+  --chg-grey: light-dark(#8a8f98, #8d939c); --chg-red-soft: light-dark(#fdecea, #3a1714);
+}
+/* the panel */
+.ab-loop .ab-c-title { overflow-wrap: anywhere; }
+.ab-loop :is(.ab-c-title, .lp-now, .lp-why, .lp-notes, .lp-review, .lp-step-t, .lp-note, .lp-errs li, .lp-dl dd, .lp-chip .ab-chip-t, .lp-in) { text-transform: none; }
+.ab-loop .lp-in { width: 100%; height: 32px; font-size: 13.5px; }
+.ab-loop .lp-num { width: 76px; height: 28px; padding: 0 6px; font-size: 13px; }
+.lp-set { margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.lp-set > legend { padding: 0; margin-bottom: 3px; }
+.lp-chips { order: 0; flex: none; flex-wrap: wrap; padding: 2px 0; overflow: visible; }
+.lp-chip { max-width: 100%; }
+.lp-frozen { background-image: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--text) 9%, transparent) 3px 4.5px); }
+.lp-checks { margin: 2px 0 4px; padding: 0; list-style: none; display: grid; gap: 3px; }
+.lp-check { align-items: baseline; flex-wrap: wrap; color: var(--text); }
+.lp-check code { font-size: 12px; overflow-wrap: anywhere; }
+.lp-why { color: var(--muted); font-size: 12px; }
+.lp-check .lp-why::before { content: "· "; }
+.lp-add { display: flex; gap: 6px; margin: 4px 0 6px; }
+.lp-add .lp-in { flex: 1; min-width: 0; height: 30px; }
+.lp-add .ab-btn { height: 30px; }
+.lp-budget { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 14px; }
+.lp-budget > legend { flex-basis: 100%; }
+.lp-budget label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.lp-brief { margin-top: 4px; }
+.lp-dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 6px 0 0; font-size: 12.5px; flex-basis: 100%; }
+.lp-dl dt { color: var(--muted); }
+.lp-dl dd { margin: 0; overflow-wrap: anywhere; }
+.lp-wait { display: flex; gap: 8px; align-items: baseline; margin: 12px 0 0; font-size: 13px; }
+.lp-wait .pv-dot { flex: none; transform: translateY(-1px); }
+.lp-scope-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.lp-counts { margin: 0; font-weight: 600; }
+.lp-mapbtn[aria-pressed="true"] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.lp-keyline { margin-top: 6px; }
+.lp-key { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.lp-key svg { width: 15px; height: 15px; vertical-align: -3px; overflow: visible; }
+.lp-key .co-ring { stroke: var(--text); }
+.lp-key .co-hatch { stroke: var(--text); stroke-dasharray: 1 1.2; }
+.lp-key .co-untested { fill: none; }
+.lp-estline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 2px 0 0; font-size: 13px; }
+.lp-over { color: var(--chg-amber); }
+.lp-plan { margin: 4px 0 6px; padding: 0; list-style: none; counter-reset: lp; display: grid; gap: 4px; }
+.lp-plan > li { counter-increment: lp; display: grid; grid-template-columns: 22px auto 1fr; align-items: baseline; gap: 2px 8px; padding: 4px 6px; border-radius: 7px; }
+.lp-plan > li::before { content: counter(lp); grid-row: span 2; color: var(--faint); font-size: 12px; text-align: right; }
+.lp-plan > li.is-now { background: var(--accent-soft); }
+.lp-plan > li.is-dropped { opacity: .5; }
+.lp-plan > li.is-dropped .lp-step-t { text-decoration: line-through; }
+.lp-kind { font-size: 11px; font-weight: 650; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--muted); }
+.lp-plan .k-cover .lp-kind { border-color: var(--chg-green); color: var(--chg-green); }
+.lp-plan .k-change .lp-kind { border-color: var(--text); color: var(--text); }
+.lp-step-c { grid-column: 2 / -1; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.lp-files > summary { font-size: 12.5px; }
+.lp-nodes { flex-basis: 100%; margin: 4px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 32dvh; overflow: auto; }
+.lp-node { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--border); }
+.lp-node:first-child { border-top: 0; }
+.lp-role { flex: none; height: 26px; padding: 0 4px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; text-transform: lowercase; }
+.lp-role-t { flex: none; width: 52px; font-size: 12px; color: var(--muted); }
+.lp-node-m { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; min-width: 0; }
+.lp-path { font-size: 12px; overflow-wrap: anywhere; }
+.lp-node .lp-why { flex-basis: 100%; }
+.lp-ev { font-size: 11.5px; font-family: var(--mono); text-transform: none; }
+.lp-untested { font-size: 11px; color: var(--chg-amber); }
+.lp-st { font-size: 11px; font-weight: 650; }
+:is(.lp-st, .lp-checksum span).st-red { color: var(--chg-red); }
+:is(.lp-st, .lp-checksum span).st-green { color: var(--chg-green); }
+:is(.lp-st, .lp-checksum span).st-regressed { color: var(--chg-amber); }
+.lp-st.st-unknown { color: var(--chg-grey); }
+.lp-errs { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 12.5px; }
+.lp-errs ul { margin: 4px 0; padding-left: 18px; }
+.lp-banner { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--chg-red-soft); color: var(--chg-red); font-weight: 600; font-size: 13px; }
+.lp-now { margin: 10px 0 4px; font-weight: 600; }
+.lp-meter { display: grid; gap: 3px; margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+.lp-bar { display: block; height: 3px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
+.lp-bar > span { display: block; height: 100%; background: var(--text); }
+.lp-meter.is-over { color: var(--chg-red); }
+.lp-meter.is-over .lp-bar > span { background: var(--chg-red); }
+.lp-checksum { margin: 6px 0 0; font-size: 12.5px; }
+.lp-finish { margin-top: 12px; }
+.lp-review { margin: 4px 0; padding: 6px 10px; border-left: 2px solid var(--border-strong); color: var(--text); white-space: pre-wrap; }
+.lp-yours { margin: 6px 0 2px; font-weight: 600; }
+.lp-step { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); }
+.lp-step .pb-pre { max-height: 34dvh; }
+.lp-pvsum { margin: 6px 0 0; font-size: 13px; }
+.lp-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--warn); }
+.lp-abandon { color: var(--muted); }
+.lp-foot .lp-why-not { flex-basis: 100%; margin: 0; }
+/* the scope on the code map: rings round the nodes, never hit (the node underneath keeps its click) */
+.g-ovl { pointer-events: none; }
+.co-ring, .co-hatch { fill: none; vector-effect: non-scaling-stroke; }
+.g-ovl .co-ring { stroke: #14161a; }
+.co-touch { stroke-width: 2.2; }
+.co-verify { stroke-width: 1; }
+.co-frozen { stroke-width: .8; }
+.co-hatch { stroke: url(#g-hatch); stroke-width: 3.4; vector-effect: none; }
+.co-hatch-l { fill: #14161a; }
+.g-ovl .co-ring.st-unknown { stroke: #9aa0a6; }
+.g-ovl .co-ring.st-red { stroke: #c62828; }
+.g-ovl .co-ring.st-green { stroke: #2e7d32; }
+.g-ovl .co-ring.st-regressed { stroke: #c27800; }
+.g-ovl .co-ring.st-regressed.co-touch { stroke-dasharray: 3 1.6; }
+.co-untested { fill: #fff; stroke: #c27800; stroke-width: 1.1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.co-count { font-size: 9.5px; font-weight: 600; fill: #444952; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; text-transform: lowercase; }
+.co-reg .co-touch { stroke-width: 2.6; }
+/* what the change does not name recedes (the scope reads at a glance); pointed nodes come back as ever */
+.g-svg.has-chg .g-nodes .gn:not(.chg-in):not(:hover):not(:focus-visible) { opacity: .38; }
+.g-svg.has-chg .g-edges { opacity: .55; }
+@media (prefers-reduced-motion: no-preference) { .g-svg.has-chg .g-nodes .gn { transition: opacity .18s ease; } }
+/* the header's quiet line while a loop runs: the gloss hand, small, one click to the panel */
+html:root body .chg-line { display: block; width: fit-content; max-width: 100%; margin: 0 0 2px; padding: 0 2px; border-radius: 6px;
+  font-family: var(--font-gloss); font-size: 16px; line-height: 1.25; font-weight: 400; text-transform: none; letter-spacing: .01em; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:root body .chg-line:hover { color: var(--text); }
+html:root body .chg-line.is-warn { color: var(--chg-red); }
+/* the reader at a cited line */
+.rd-hit { background: color-mix(in srgb, var(--wait-node, #c27800) 16%, transparent); box-shadow: -3px 0 0 var(--wait-node, #c27800); border-radius: 2px; scroll-margin: 30vh; }
+pre.raw.rd-lines { white-space: pre-wrap; }
+pre.raw.rd-lines .src-l { display: block; }
+.rd-at { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+@media (max-width: 639px) {
+  .ab-loop .lp-num { width: 64px; }
+  .lp-nodes { max-height: none; }
+}
+.g-ovl .co-ring.co-new { stroke: #14161a; stroke-width: 1.2; stroke-dasharray: 2.4 2; }
+.lp-key .co-new { stroke-dasharray: 2 1.6; }
+.lp-new { font-size: 11px; color: var(--accent); }
+.lp-guard .ab-btn { margin-top: 6px; }

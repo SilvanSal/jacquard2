@@ -147,7 +147,7 @@
    *   api.local()            → true when Open / Show in folder work (serve.py)
    *   api.revealLabel()      → "Show in folder" / "Show in Finder"
    *   api.act(action, path, btn)  action: open | reveal | copy
-   *   api.read(path)         → read the file here
+   *   api.read(path, at?)    → read the file here (at: { line, snippet } — opened at that line)
    *   api.back()             → leave the lens (Esc too);  api.backLabel() → "Back to …" (omit: no Back button)
    *   api.veil(svgEl, rects, seed)  → draw the white veil under the content (graph mode)
    *   api.onChange(centre, trail)   → the centre moved (to remember it) */
@@ -670,17 +670,20 @@
       }).join('');
       return `<p class="lz-tip-in">in <b>${esc(citing)}</b></p><ul>${rows}</ul>${refs.length > show.length ? `<p class="lz-tip-more">+${refs.length - show.length} more line${refs.length - show.length === 1 ? '' : 's'}</p>` : ''}`;
     }
+    // a connection's two ends: the file whose line cites, and what it cites
+    function connEnds(q) {
+      const n = q.n;
+      if (q.hop === 1) return q.side === 'L' ? { citing: centre, cited: n.key } : { citing: n.key, cited: centre };
+      const par = M[q.side].nodes[q.pi];
+      return q.side === 'L' ? { citing: par.key, cited: n.key } : { citing: n.key, cited: par.key };
+    }
+    // the evidence of a connection opens in the reader at its first cited line (a click on the line)
+    const readableConn = (q) => !!(q && !q.more && api.read && q.refs && q.refs.length && q.refs[0].line && !String(connEnds(q).citing).startsWith('url:') && !String(connEnds(q).citing).startsWith('dom:'));
     function tipForConn(q) {
       if (q.more) return `<p class="lz-tip-h">${q.side === 'L' ? 'and' : 'and'} ${M[q.side].more.length} more files</p>`;
-      const n = q.n;
-      let citing, cited;
-      if (q.hop === 1) { if (q.side === 'L') { citing = centre; cited = n.key; } else { citing = n.key; cited = centre; } }
-      else {
-        const par = M[q.side].nodes[q.pi];
-        if (q.side === 'L') { citing = par.key; cited = n.key; } else { citing = n.key; cited = par.key; }
-      }
+      const { citing, cited } = connEnds(q);
       const nm = keyName;
-      return `<p class="lz-tip-h"><b>${esc(nm(citing))}</b> <span class="lz-tip-v">${esc(typeLabel(q.tid).toLowerCase())} →</span> <b>${esc(nm(cited))}</b></p>${refsHtml(q.refs, baseName(citing))}`;
+      return `<p class="lz-tip-h"><b>${esc(nm(citing))}</b> <span class="lz-tip-v">${esc(typeLabel(q.tid).toLowerCase())} →</span> <b>${esc(nm(cited))}</b></p>${refsHtml(q.refs, baseName(citing))}${readableConn(q) ? `<p class="lz-tip-in">click the line to read ${esc(baseName(citing))} at line ${esc(q.refs[0].line)}</p>` : ''}`;
     }
     function tipForCard(el) {
       const col = el.dataset.col, key = el.dataset.key;
@@ -745,6 +748,12 @@
       if (api.onChange) api.onChange(centre, trail.slice());
     }
     root.addEventListener('click', (e) => {
+      const cc = !e.target.closest('button') && e.target.closest('.lz-c');
+      if (cc && geo) {
+        const q = geo.conns[+cc.dataset.c];
+        if (readableConn(q)) { hideTip(); api.read(connEnds(q).citing, { line: q.refs[0].line, snippet: q.refs[0].snippet || '' }); }
+        return;
+      }
       const b = e.target.closest('button');
       if (!b || !root.contains(b)) return;
       if (b.dataset.lzPick) {

@@ -299,10 +299,15 @@
     // Ask & Brief (actions-ui.js): the context basket, its tray and the composer
     if (window.ItineraryActions) window.ItineraryActions.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, toast, copy });
     // Problems & their views (problems-ui.js): one header control; a view row only while a problem is active
-    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: (path) => { if (!booted || !M) return; if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true }); openReader(path); }, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []),
+    if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: readAt, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []),
       // a view on the sheet covers the map: whatever was open on the map closes under it
       navChange: () => { if (problemView() && graphMode() && GRAPH) { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); GRAPH.closeRegion({ instant: true, focus: false }); } navSoon(); },
       up: () => up(), deeper: () => stack.length > 0 && !autoSel });
+    // the change loop (changes-ui.js): the brief, the scope on the code map, live progress
+    if (window.ItineraryChanges) window.ItineraryChanges.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode,
+      graph: () => (graphMode() ? GRAPH : null), showCodeMap, leaveCodeMap: () => { if (GRAPH && graphMode() && !plainMode() && GRAPH.mapKind === 'code') GRAPH.setMap('pipeline'); },
+      navChange: () => navSoon(), changed: () => { if (window.ItineraryActions && window.ItineraryActions.renderTray) window.ItineraryActions.renderTray(); },
+      readFile: readAt, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []) });
     await Promise.all([poll(), loadConfig()]);
     // the testing-feedback panel (feedback-ui.js): only when the page server runs with --testing, else nothing at all
     if (window.ItineraryFeedback) window.ItineraryFeedback.init({state: () => STATE, stateParam: () => STATE_URL,
@@ -325,6 +330,7 @@
     window.scrollTo(0, 0);
     booted = true;
     if (window.ItineraryProblems) window.ItineraryProblems.update();
+    if (window.ItineraryChanges) window.ItineraryChanges.update();
     navInit();
     window.addEventListener('resize', fitTrails);
     setInterval(poll, POLL_MS);
@@ -402,7 +408,7 @@
     fetchedAt = Date.now();
     const key = JSON.stringify(Object.assign({}, next, { generated_at: 0, now: 0 }));
     STATE = next;
-    if (key !== stateKey) { stateKey = key; if (booted) renderAll(); if (window.ItineraryActions) window.ItineraryActions.update(); if (window.ItineraryProblems && booted) window.ItineraryProblems.update(); }
+    if (key !== stateKey) { stateKey = key; if (booted) renderAll(); if (window.ItineraryActions) window.ItineraryActions.update(); if (window.ItineraryProblems && booted) window.ItineraryProblems.update(); if (window.ItineraryChanges && booted) window.ItineraryChanges.update(); }
     setLive();
     tick();
   }
@@ -580,16 +586,35 @@
       if (a === 'copy') copy(abs).then((ok) => toast(ok ? `Copied: ${abs}` : 'Could not copy the path'));
       else localAction(a, abs, btn);
     },
-    read: (path) => {
+    read: (path, at) => {
       if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true });
-      openReader(path);
+      openReader(path, at);
     },
   };
-  function openReader(path) {
+  function openReader(path, at) {
     const f = fileInfo(path);
     const entry = { file: { path, base: 'root', title: f.title ? plain(f.title) : path.split('/').pop() } };
+    if (at && (at.line || at.snippet)) Object.assign(entry.file, { line: Number(at.line) || null, snippet: at.snippet || '' });
     if (graphMode() && !stack.length) { stack = [entry]; afterNav(true); return; }
     push(entry);
+  }
+  // evidence links (problem views, the change scope): a file at a line ({ line, snippet }), the lens on the map closed first
+  function readAt(path, at) {
+    if (!booted || !M || !path) return;
+    if (graphMode() && GRAPH) GRAPH.closeLens({ silent: true });
+    openReader(path, at);
+  }
+  // the change loop's scope lives on the code map: the map view, the code map (a Jacquard project's second map)
+  function showCodeMap() {
+    if (!window.ItineraryGraph || !booted || !M) return null;
+    if (plainMode() && !structIndex().regions.length) return null;
+    if (!graphMode()) setMode('graph');
+    if (!GRAPH) renderGraph();
+    if (!GRAPH) return null;
+    if (problemView() && window.ItineraryProblems && window.ItineraryProblems.hideView) window.ItineraryProblems.hideView();
+    let switched = false;
+    if (GRAPH.mapKind !== 'code') { GRAPH.setMap('code', { instant: true }); switched = true; }
+    return { graph: GRAPH, switched };
   }
   // the reader's "Connections": the lens on the map (graph view; Back returns to the reader) or in the pane (list, and
   // over a problem's view, which would cover the map)
@@ -672,7 +697,7 @@
       if (n.kind === 'region') return `Region ${n.label}: ${plural(n.count, 'file')}${n.landmark ? `, ${plural(n.links, 'connection')} with this region` : ''}.${when ? ' ' + cap(when) + '.' : ''} Opens the region.`;
       return `File ${n.path}.${when ? ' ' + cap(when) + '.' : ''} ${structLang(n.path) ? 'Opens its imports and calls.' : 'Opens its connections.'}`;
     },
-    mapChange: () => navSoon(),
+    mapChange: (k) => { if (window.ItineraryChanges) window.ItineraryChanges.mapChanged(k); navSoon(); },
     pieceState: (id) => { const s = pieceStatusOf(id); return s === 'blocked' ? 'waiting' : s === 'current' ? 'current' : s === 'done' ? 'done' : 'future'; },
     aria: (n) => {
       if (n.kind === 'stage') return `${n.stage.title}: ${graphStatus(n)}. Phase ${CAT.phases.indexOf(n.phase) + 1}, ${n.phase.title}. Opens the step.`;
@@ -994,7 +1019,10 @@
       if (P.view) L.push({ label: P.view, up: () => window.ItineraryProblems.closeView() });
     }
     if (graphMode() && GRAPH && !(P && P.view)) {
-      if (GRAPH.mapKind === 'code' && !plainMode()) L.push({ label: 'Code', up: () => GRAPH.setMap('pipeline') });
+      // a change shown on the code map (changes-ui.js) is a level of its own; when it brought the code map, it stands for it
+      const C = window.ItineraryChanges && window.ItineraryChanges.where();
+      if (GRAPH.mapKind === 'code' && !plainMode() && !(C && C.ownsCode)) L.push({ label: 'Code', up: () => GRAPH.setMap('pipeline') });
+      if (C) L.push({ label: `change: ${C.title}`, up: () => window.ItineraryChanges.hideOverlay() });
       CELLS.forEach((c, i) => L.push(c.region ? { label: regionLabel(c.region), up: () => GRAPH.closeRegion() } : c.stage
         ? { label: (stageById(c.stage) || {}).title || c.stage, up: () => (i ? GRAPH.openPhase(CELLS[0].phase) : GRAPH.closeCell()) }
         : { label: phaseCrumb(c.phase), up: () => GRAPH.closeCell() }));
@@ -1072,6 +1100,7 @@
     }
     navBoot = false;
     renderTrail();
+    if (window.ItineraryChanges && window.ItineraryChanges.navigated) window.ItineraryChanges.navigated(stack.filter((e, i) => !(autoSel && !i)).length);
   }
   function navInit() {
     writeUrl();
@@ -1199,6 +1228,8 @@
     // (the map's layout switch, key and appearance live in the map's own "Map view" menu — graph.js)
     const where = whereHtml();
     html += `<div class="where">${where}</div>`;
+    const cl = window.ItineraryChanges && window.ItineraryChanges.statusLine();
+    if (cl) html += `<button type="button" class="chg-line${cl.warn ? ' is-warn' : ''}" data-chg-open="${esc(cl.id)}" title="${esc(`${cl.title} — open the change`)}">${esc(cl.text)}</button>`;
     const c = STATE && STATE.current;
     const notes = [];
     if (c && c.note) notes.push(`<p class="note">${ICON.info}<span>${esc(c.note)}</span></p>`);
@@ -2431,7 +2462,7 @@
       <p class="eyebrow">${esc(kind)}</p>
       <h2 id="detail-title" class="detail-title" tabindex="-1"${v.base === 'pipeline' ? '' : ` data-el="${esc('file:' + v.path)}"`}>${esc(v.title || v.path.split('/').pop())}</h2>
       <div class="reader-meta">
-        ${updated ? `<span class="meta">${esc(updated)}</span>` : ''}
+        ${updated ? `<span class="meta">${esc(updated)}</span>` : ''}${v.line ? `<span class="meta">opened at line ${esc(v.line)}</span>` : ''}
       </div>
       <div class="reader-actions">
         ${lensButton(v)}
@@ -2458,22 +2489,74 @@
     if (!t || t.file !== v) return;
     const box = $('reader-body');
     if (!box) return;
+    const at = v.line || v.snippet;           // evidence opened the reader at a line (path:line): that line is shown and marked
+    let h1Removed = false;
     if (/\.md$/i.test(v.path) && window.marked && window.DOMPurify) {
       box.innerHTML = window.DOMPurify.sanitize(window.marked.parse(text));
       const h1 = box.querySelector('h1');
-      if (h1 && h1 === box.firstElementChild) h1.remove();         // the page title already says it
+      if (h1 && h1 === box.firstElementChild) { h1.remove(); h1Removed = true; }        // the page title already says it
       box.querySelectorAll('table').forEach((tb) => { const w = document.createElement('div'); w.className = 'table-wrap'; tb.replaceWith(w); w.appendChild(tb); });
     } else if (lang) {
       const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
       box.innerHTML = `<pre class="raw src" aria-label="${esc(v.path)}, ${rows.length} lines"><code>${rows.map((l, i) => `<span class="src-l"><span class="src-n" aria-hidden="true">${i + 1}</span>${esc(l)}</span>`).join('')}</code></pre>`;
+    } else if (at) {
+      // as it is on disk (a cited line counts in the file as written): one span per line
+      const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n');
+      box.innerHTML = `<pre class="raw rd-lines">${rows.map((l) => `<span class="src-l">${esc(l) || ' '}</span>`).join('')}</pre>`;
     } else {
       if (/\.json$/i.test(v.path)) { try { text = JSON.stringify(JSON.parse(text), null, 2); } catch (e) { /* as is */ } }
       box.innerHTML = `<pre class="raw">${esc(text)}</pre>`;
     }
+    if (at) jumpTo(box, v, text, h1Removed);
     box.querySelectorAll('a[href]').forEach((a) => {
       const h2 = a.getAttribute('href');
       if (/^[a-z]+:/i.test(h2) || h2.startsWith('//')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     });
+  }
+
+  /* The reader's line jump: code and plain text by their line spans; Markdown through marked's own tokens (the source
+   * line → the block that holds it, change-logic.js blockForLine), then the cited snippet decides when the block does not
+   * hold it (html, a changed file). The first time the reader opens there it scrolls; a redraw only marks it again. */
+  function jumpTo(box, v, text, h1Removed) {
+    const LG = window.ItineraryChangeLogic;
+    const norm = (t) => String(t || '').replace(/\s+/g, ' ').toLowerCase();
+    const needle = LG && v.snippet ? norm(LG.needle(v.snippet)) : '';
+    let target = null;
+    const rows = [...box.querySelectorAll('.src-l')];
+    if (rows.length) {
+      if (v.line && v.line <= rows.length) target = rows[v.line - 1];
+      // the line moved (the file changed since the evidence was recorded): the row with the snippet nearest to it
+      if (needle.length >= 6 && !(target && norm(target.textContent).includes(needle))) {
+        const hits = rows.map((r, i) => [r, i]).filter(([r]) => norm(r.textContent).includes(needle));
+        if (hits.length) target = hits.sort((a, b) => Math.abs(a[1] + 1 - (v.line || 0)) - Math.abs(b[1] + 1 - (v.line || 0)))[0][0];
+      }
+    } else {
+      if (v.line && LG && window.marked && window.marked.lexer) {
+        let hit = null;
+        try { hit = LG.blockForLine(window.marked.lexer(text), v.line); } catch (e) { hit = null; }
+        if (hit) {
+          let b = box.children[hit.index - (h1Removed ? 1 : 0)] || null;
+          if (b && hit.item != null) { const lis = b.querySelectorAll(':scope > li'); if (lis[hit.item]) b = lis[hit.item]; }
+          target = b;
+        }
+      }
+      if (needle.length >= 6 && !(target && norm(target.textContent).includes(needle))) {
+        const cand = [...box.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, td, th, pre, blockquote, dt, dd')].filter((x) => norm(x.textContent).includes(needle));
+        if (cand.length) target = cand.sort((a, b) => a.textContent.length - b.textContent.length)[0];
+      }
+    }
+    if (!target) {
+      const note = document.createElement('p');
+      note.className = 'rd-at';
+      note.textContent = v.line ? `line ${v.line} was not found in this file as it is now.` : 'the cited text was not found in this file as it is now.';
+      box.prepend(note);
+      return;
+    }
+    target.classList.add('rd-hit');
+    if (!v.jumped) {
+      v.jumped = true;
+      requestAnimationFrame(() => { target.scrollIntoView({ block: 'center', behavior: 'auto' }); });
+    }
   }
 
   function absPath(v) {
@@ -2501,9 +2584,10 @@
   function parseGo(v) { const i = v.indexOf(':'); return { type: v.slice(0, i), id: v.slice(i + 1) }; }
 
   function onClick(ev) {
-    const t = ev.target.closest('[data-crumb],[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-viewmode],[data-maplayout],[data-stage-design],#reader-body a[href]');
+    const t = ev.target.closest('[data-crumb],[data-go],[data-file],[data-lens],[data-copy],[data-act],[data-change],[data-back],[data-viewmode],[data-maplayout],[data-stage-design],[data-chg-open],#reader-body a[href]');
     if (!t) return;
     if (t.dataset.crumb !== undefined) { upTo(+t.dataset.crumb); return; }
+    if (t.dataset.chgOpen) { if (window.ItineraryChanges) window.ItineraryChanges.open(t.dataset.chgOpen, t); return; }
     if (t.dataset.stageDesign) {
       if (window.ItineraryProblems) {
         // The diagram sheet lives in the overview; leave the list's detail page before opening it.

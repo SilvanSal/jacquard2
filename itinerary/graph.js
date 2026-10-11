@@ -2033,8 +2033,9 @@
         <defs>
           <marker id="g-arr" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1.6 1.8 L6 4 L1.6 6.2" fill="none" stroke="context-stroke" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></marker>
           ${blurs}
+          <pattern id="g-hatch" width="2.6" height="2.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="co-hatch-l" width="1.1" height="2.6"/></pattern>
         </defs>
-        <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-rails" aria-hidden="true"></g><g class="g-nodes"></g></g>
+        <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-rails" aria-hidden="true"></g><g class="g-nodes"></g><g class="g-ovl" aria-hidden="true"></g></g>
       </svg>
       <div class="g-cellwrap" hidden><div class="g-cellbody"></div><div class="g-cell-link" aria-hidden="true"></div>
         <div class="g-cellcard" role="dialog" aria-modal="false" aria-labelledby="g-cell-title"></div></div>
@@ -2102,7 +2103,7 @@
       </div>`;
     const svg = host.querySelector('.g-svg');
     const vp = host.querySelector('.g-vp');
-    const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes'), gL = host.querySelector('.g-rails');
+    const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes'), gL = host.querySelector('.g-rails'), gO = host.querySelector('.g-ovl');
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
     const cellWrap = host.querySelector('.g-cellwrap'), cellBody = host.querySelector('.g-cellbody'), cellCard = host.querySelector('.g-cellcard'), cellLink = host.querySelector('.g-cell-link');
     const lensWrap = host.querySelector('.g-lenswrap'), lensHost = host.querySelector('.g-lenshost');
@@ -2308,8 +2309,59 @@
         }
       } else if (hoverId) highlight(hoverId);
       if (popId) { if (!G.byId.get(popId)) closePop(); else gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('is-popped', el.dataset.id === popId)); }
+      drawOverlay();
       apply();
       warm();
+    }
+
+    /* ── a change's scope on the code map (changes-ui.js; CHANGE-LOOP.md) ──
+     * Only while the person shows it: { files: Map path → { role, status, untested }, regions: Map key → aggregate }.
+     * touch: a solid ring · verify: an outline ring · frozen: a hatched ring · untested: a small open triangle; the ring
+     * takes the loop's status colour (unknown grey, red, green, regressed amber). A region (the overview, the landmarks
+     * round an open region) aggregates its files: the strongest role's ring, the worst status, the counts under it.
+     * Drawn on top of the nodes and never hit-tested (the nodes underneath keep every click and key). */
+    let ovl = null;
+    const ovRing = (role, st, r) => (role === 'frozen'
+      ? `<circle class="co-hatch${st}" r="${r1(r)}"/><circle class="co-ring co-frozen${st}" r="${r1(r + 1.9)}"/>`
+      : `<circle class="co-ring co-${role}${st}" r="${r1(r)}"/>`);
+    function drawOverlay() {
+      const on = !!(ovl && G && G.plain);
+      svg.classList.toggle('has-chg', on);
+      gN.querySelectorAll('.chg-in').forEach((n) => n.classList.remove('chg-in'));
+      if (!on) { if (gO.innerHTML) gO.innerHTML = ''; return; }
+      const mark = (n) => { const g = gN.querySelector(`[data-id="${CSS.escape(n.id)}"]`); if (g) g.classList.add('chg-in'); };
+      let h = '';
+      G.nodes.forEach((n) => {
+        if (n.kind === 'sfile') {
+          const v = ovl.files && ovl.files.get(n.path);
+          if (!v) return;
+          const st = v.status ? ' st-' + v.status : '', R = n.R;
+          h += `<g class="co co-${v.role}" transform="translate(${r1(n.x)} ${r1(n.y)})">${ovRing(v.role, st, R + 3.4)}${v.untested ? `<path class="co-untested" d="M${r1(-R - 6.5)} ${r1(-R - 0.5)}l2.7 -4.6 2.7 4.6z"/>` : ''}</g>`;
+          mark(n);
+        } else if (n.kind === 'region') {
+          const g = ovl.regions && ovl.regions.get(n.key);
+          if (!g || !(g.n || g.new)) return;
+          const st = g.status ? ' st-' + g.status : '', R = n.R;
+          const words = [g.touch && `${g.touch} touch`, g.new && `${g.new} new`, g.verify && `${g.verify} verify`, g.frozen && `${g.frozen} frozen`].filter(Boolean).join(' · ');
+          // a file the change will create lives here: a dashed ring outside (it is not on the map yet)
+          h += `<g class="co co-reg co-${g.role}" transform="translate(${r1(n.x)} ${r1(n.y)})">${g.n ? ovRing(g.role, st, R + 6) : ''}${g.new ? `<circle class="co-ring co-new" r="${r1(R + (g.n ? 9.5 : 6))}"/>` : ''}${g.untested ? `<path class="co-untested" d="M${r1(-R - 9.5)} ${r1(-R - 1)}l3 -5.2 3 5.2z"/>` : ''}<text class="co-count" x="0" y="${r1((n.cr || R + 8) + 13)}" text-anchor="middle">${esc(words)}</text></g>`;
+          mark(n);
+        }
+      });
+      gO.innerHTML = h;
+    }
+    // the scope in view: the files it names (or their regions on the overview), fitted with some air
+    function frameOverlay(ms = 520) {
+      if (!ovl || !G || !G.plain || !W || !H) return;
+      const ns = G.nodes.filter((n) => (n.kind === 'sfile' && ovl.files && ovl.files.has(n.path)) || (n.kind === 'region' && ovl.regions && ovl.regions.has(n.key) && !n.landmark));
+      if (!ns.length) return;
+      const pad = 40, x0 = Math.min(...ns.map((n) => n.x - n.R - 30)), x1 = Math.max(...ns.map((n) => n.x + n.R + 30));
+      const y0 = Math.min(...ns.map((n) => n.y - n.R - 30)), y1 = Math.max(...ns.map((n) => n.y + n.R + 30));
+      const hb = H - PADT - bandB();
+      // the change panel (a docked card on the right) keeps its part of the pane: the scope is framed left of it
+      const vw = Math.max(240, visW() - (dockWanted ? 0 : measureDock()));
+      const k = Math.min(K_MAX, Math.max(Math.min(fitK(), 0.9 * (vw - pad * 2) / Math.max(1, x1 - x0)), Math.min(1.6, (vw - pad * 2) / Math.max(1, x1 - x0), (hb - pad * 2) / Math.max(1, y1 - y0))));
+      animateTo({ k, x: vw / 2 - ((x0 + x1) / 2) * k, y: PADT + hb / 2 - ((y0 + y1) / 2) * k }, ms);
     }
     let selSid = null, hlOwner = null;
     function select(sid) {
@@ -3837,6 +3889,9 @@
       get region() { return regionKey; },
       openRegion,
       closeRegion,
+      // a change's scope on the code map (changes-ui.js): null hides it; frame: bring the scope into view
+      setOverlay(o, opts = {}) { ovl = o || null; drawOverlay(); if (ovl && opts.frame) { if (!W || !H) deferred = () => frameOverlay(); else frameOverlay(); } },
+      get overlay() { return !!ovl; },
     };
   }
 

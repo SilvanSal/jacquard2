@@ -307,11 +307,15 @@
     });
     el.tray.querySelectorAll('button').forEach((b) => { b.disabled = sending; });
     el.tray.querySelector('[data-ab-investigate]').hidden = !window.ItineraryProblems;
+    // "Change…": the change brief (changes-ui.js) for any selection; without it, the structured field edit as before
     const chBtn = el.tray.querySelector('[data-ab-change]');
-    chBtn.hidden = !(n === 1 && changeable(ids[0]));
-    chBtn.setAttribute('aria-expanded', String(ch.open));
-    chBtn.classList.toggle('is-active', ch.open);
-    if (ch.open && chBtn.hidden && !ch.direct) closeChange({ focus: false });
+    const loop = window.ItineraryChanges;
+    chBtn.hidden = !(loop || (n === 1 && changeable(ids[0])));
+    const chOn = loop ? loop.panelOpen : ch.open;
+    chBtn.setAttribute('aria-controls', loop ? 'ab-loop' : 'ab-change');
+    chBtn.setAttribute('aria-expanded', String(chOn));
+    chBtn.classList.toggle('is-active', chOn);
+    if (ch.open && !(n === 1 && changeable(ids[0])) && !ch.direct) closeChange({ focus: false });
     const was = t.hidden;
     t.hidden = false;
     document.documentElement.setAttribute('data-basket', '');
@@ -341,7 +345,14 @@
       return;
     }
     if (e.target.closest('[data-ab-change]')) {
-      if (ch.open) closeChange(); else openChange(e.target.closest('[data-ab-change]'));
+      const b = e.target.closest('[data-ab-change]'), loop = window.ItineraryChanges;
+      if (loop) {
+        if (loop.panelOpen) loop.closePanel();
+        else { if (open) closeComposer({ focus: false }); if (ch.open) closeChange({ focus: false }); loop.openBrief(b, ids.slice()); }
+        renderTray();
+        return;
+      }
+      if (ch.open) closeChange(); else openChange(b);
       return;
     }
     // "Investigate…": a new problem that starts from the basket (problems-ui.js)
@@ -349,6 +360,7 @@
     if (inv) {
       if (open) closeComposer({ focus: false });
       if (ch.open) closeChange({ focus: false });
+      if (window.ItineraryChanges) window.ItineraryChanges.closePanel({ focus: false });
       if (window.ItineraryProblems) window.ItineraryProblems.newFromBasket(inv);
       return;
     }
@@ -365,6 +377,7 @@
   function openComposer(v, from) {
     if (sending) return;
     if (ch.open) closeChange({ focus: false });
+    if (window.ItineraryChanges) window.ItineraryChanges.closePanel({ focus: false });
     const wasOpen = open;
     const nextVerb = v === 'ask' ? 'ask' : 'brief';
     if (verb !== nextVerb) {
@@ -696,6 +709,7 @@
     acknowledged: 'Read receipt reported', failed: 'Delivery failed',
   }[status] || 'Status unavailable');
   const canRetry = (status) => status === 'uncertain' || status === 'failed';
+  const VERB_LABEL = { scout: 'Scout', loop: 'Change loop', investigate: 'Investigate' };
   async function openHistory(from, actionId = null) {
     historyReturnFocus = from || document.activeElement;
     historyActionId = actionId;
@@ -717,7 +731,7 @@
     el.historyStatus.textContent = j.entries.length ? `${j.entries.length} message${j.entries.length === 1 ? '' : 's'}` : 'No messages yet.';
     el.historyList.innerHTML = j.entries.map((entry) => {
       const state = entry.delivery_status || (entry.delivered === false ? 'queued' : 'uncertain');
-      const label = entry.verb === 'change' ? `Change · ${entry.change_label || 'intent'}` : `${entry.verb === 'ask' ? 'Ask' : 'Brief'} · ${(entry.elements || []).length} selected`;
+      const label = entry.verb === 'change' ? `Change · ${entry.change_label || 'intent'}` : VERB_LABEL[entry.verb] ? `${VERB_LABEL[entry.verb]}${entry.change_title || entry.problem_title ? ' · ' + (entry.change_title || entry.problem_title) : ''}` : `${entry.verb === 'ask' ? 'Ask' : 'Brief'} · ${(entry.elements || []).length} selected`;
       return `<article class="ab-history-row" data-id="${esc(entry.id)}"><div><strong>${esc(label)}</strong><span class="ab-history-state">${esc(statusLabel(state))}</span><time>${esc(entry.created || '')}</time></div>
         <span class="ab-history-actions"><button type="button" class="ab-btn" data-ab-history-detail="${esc(entry.id)}">View details</button>${canRetry(state) ? `<button type="button" class="ab-btn" data-ab-retry="${esc(entry.id)}">Retry</button>` : ''}</span></article>`;
     }).join('');
@@ -733,7 +747,7 @@
     el.historyStatus.textContent = statusLabel(state);
     el.historyDetail.replaceChildren(); el.historyDetail.hidden = false;
     const title = document.createElement('h3');
-    title.textContent = entry.verb === 'change' ? `Change receipt · ${(entry.change && entry.change.label) || ''}` : `${entry.verb === 'ask' ? 'Ask' : 'Brief'} receipt`;
+    title.textContent = entry.verb === 'change' ? `Change receipt · ${(entry.change && entry.change.label) || ''}` : `${VERB_LABEL[entry.verb] || (entry.verb === 'ask' ? 'Ask' : 'Brief')} receipt`;
     const meta = document.createElement('p');
     meta.textContent = `${statusLabel(state)} · ${(entry.elements || []).length} selected · ${entry.attempts || 0} handoff attempts`;
     el.historyDetail.append(title, meta);
@@ -995,6 +1009,7 @@
     if (sending) return;
     if (!direct && ids.length !== 1) return;
     if (open) closeComposer({ focus: false });
+    if (window.ItineraryChanges) window.ItineraryChanges.closePanel({ focus: false });
     const id = direct || ids[0];
     ch = Object.assign(ch, { open: true, id, direct: !!direct, targets: [], target: null, impact: null, data: null, key: null, busy: false,
       err: null, sending: false, loading: true, brief: false, notice: '' });
@@ -1319,7 +1334,7 @@
     tray.innerHTML = `<div class="ab-tray-in">
         <button type="button" class="ab-tray-count" data-ab-count aria-controls="ab-chips" aria-expanded="false"><span class="ab-tray-n">0 selected</span></button>
         <ul class="ab-chips" id="ab-chips" aria-label="In the basket" hidden></ul>
-        <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-change hidden aria-controls="ab-change" aria-expanded="false" title="Change this intent field and preview what it affects">Change…</button><button type="button" class="ab-btn" data-ab-investigate hidden title="Save these as a problem; Claude reads the whole project, starting from these, and composes the views that explain it">Investigate…</button><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
+        <div class="ab-verbs"><button type="button" class="ab-btn" data-ab-change hidden aria-controls="ab-change" aria-expanded="false" title="Change the software: say what and why, what must not change and how we know it is done">Change…</button><button type="button" class="ab-btn" data-ab-investigate hidden title="Save these as a problem; Claude reads the whole project, starting from these, and composes the views that explain it">Investigate…</button><button type="button" class="ab-btn" data-ab-verb="ask" aria-controls="ab-composer" aria-expanded="false" title="Ask a question about these">Ask</button><button type="button" class="ab-btn ab-primary" data-ab-verb="brief" aria-controls="ab-composer" aria-expanded="false" title="Hand these to Claude with what it should do">Brief</button></div>
         <button type="button" class="ab-clear" data-ab-clear aria-label="Empty the basket" title="Empty the basket">×</button>
       </div>`;
 
@@ -1499,5 +1514,11 @@
     // (`changeable`), and `change(ref)` opens the existing composer for that element without touching the basket.
     changeable(ref) { const id = resolve(ref); return !!id && changeable(id); },
     change(ref, from) { const id = resolve(ref); if (id && changeable(id)) openChange(from || document.activeElement, id); },
+    // for the change loop (changes-ui.js): a renderer's reference → a model id; the other composers out of the way;
+    // the receipts (Messages), optionally at one action
+    resolve(ref) { return resolve(ref); },
+    closeComposers() { if (open) closeComposer({ focus: false }); if (ch.open) closeChange({ focus: false }); },
+    history(from, actionId) { openHistory(from, actionId || null); },
+    renderTray() { if (api && (!el.tray.hidden || ids.length)) renderTray(); },
   };
 })();

@@ -110,13 +110,14 @@
     const designs = stageDesigns();
     const designActive = isStageDesign(p);
     const collectionLabel = p ? kindLabel(p) : 'Problem';
-    const show = !!(p || list().length || designs.length || (api && api.config()));
+    const loop = window.ItineraryChanges, changes = loop ? loop.list() : [];
+    const show = !!(p || list().length || designs.length || changes.length || (api && api.config()));
     el.ctl.hidden = !show;
     el.btn.innerHTML = p
       ? `<span class="pb-k">${designActive ? collectionLabel + ':' : 'Problem:'}</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
       : `<span class="pb-t">Problems</span>${open.length ? `<span class="pb-n" aria-hidden="true">${open.length}</span>` : ''}${CHEV}`;
     el.btn.setAttribute('aria-label', p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}. Choose a view` : `Problems${open.length ? ` (${open.length} open)` : ''}${designs.length ? `, ${designs.length} stage designs` : ''}`);
-    el.btn.title = p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}` : 'Problems and stage designs';
+    el.btn.title = p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}` : changes.length ? 'Problems, stage designs and changes' : 'Problems and stage designs';
     el.btn.setAttribute('aria-expanded', String(menuOpen));
     const item = (x) => {
       const vs = views(x), ok = vs.filter((v) => v.valid).length;
@@ -132,6 +133,8 @@
     h += open.length ? `<div class="pb-sec" role="group" aria-label="Open problems">${open.map(item).join('')}</div>`
       : '<p class="pb-empty">No open problems. Describe one, and Claude can compose the views that explain it.</p>';
     if (designs.length) h += `<div class="pb-sec pb-designs" role="group" aria-label="Stage designs"><p class="pb-group-label">Stage designs</p>${designs.map(designItem).join('')}</div>`;
+    // changes (changes-ui.js): their own short group; one opens its panel (and its scope on the code map)
+    if (changes.length) h += `<div class="pb-sec pb-changes" role="group" aria-label="Changes"><p class="pb-group-label">Changes</p>${changes.map((x) => `<button type="button" class="pb-item" role="menuitem" data-pb-change="${esc(x.id)}"><span class="pb-item-t">${esc(x.title)}</span><span class="pb-item-m">${esc(x.status)}</span></button>`).join('')}</div>`;
     if (p && !designActive) {
       h += `<div class="pb-sec pb-acts">`;
       h += `<button type="button" class="pb-act" role="menuitem" data-pb-details>About this problem…</button>`;
@@ -143,6 +146,7 @@
     }
     if (designActive) h += `<div class="pb-sec pb-acts"><button type="button" class="pb-act" role="menuitem" data-pb-close>Stop showing ${collectionLabel === 'Research' ? 'this research' : 'these designs'}</button></div>`;
     h += `<div class="pb-sec pb-acts"><button type="button" class="pb-act" role="menuitem" data-pb-new>New problem…</button>`;
+    if (loop && api.config()) h += `<button type="button" class="pb-act" role="menuitem" data-pb-newchange>New change…</button>`;
     if (resolved.length) h += `<button type="button" class="pb-act" role="menuitemcheckbox" aria-checked="${showResolved}" data-pb-resolved>${showResolved ? 'Hide' : 'Show'} resolved (${resolved.length})</button>`;
     h += '</div>';
     if (showResolved && resolved.length) h += `<div class="pb-sec pb-res" role="group" aria-label="Resolved problems">${resolved.map(item).join('')}</div>`;
@@ -163,6 +167,8 @@
     if (b.dataset.pbPick) { setMenu(false); activate(b.dataset.pbPick); el.btn.focus({ preventScroll: true }); return; }
     if (b.dataset.pbDesignPick) { setMenu(false); openStage(b.dataset.pbDesignPick); el.btn.focus({ preventScroll: true }); return; }
     if (b.hasAttribute('data-pb-new')) { setMenu(false); openNew({ from: el.btn }); return; }
+    if (b.dataset.pbChange) { setMenu(false); if (window.ItineraryChanges) window.ItineraryChanges.open(b.dataset.pbChange, el.btn); return; }
+    if (b.hasAttribute('data-pb-newchange')) { setMenu(false); if (window.ItineraryChanges) window.ItineraryChanges.openBrief(el.btn, api.basket()); return; }
     if (b.hasAttribute('data-pb-resolved')) { showResolved = !showResolved; renderControl(); return; }
     if (b.hasAttribute('data-pb-close')) { setMenu(false); activate(null); el.btn.focus({ preventScroll: true }); return; }
     if (b.hasAttribute('data-pb-details')) { setMenu(false); openDetails(el.btn); return; }
@@ -507,8 +513,14 @@
     const acts = [];
     const ref = typeof item.model_ref === 'string' ? item.model_ref : null;
     if (ref && modelIds().has(ref)) acts.push(`<button type="button" class="pv-link" data-pv-open="${esc(ref)}" title="${esc(ref)}">${api.graphMode() ? 'Open on the map' : 'Open'} ›</button>`);
-    const first = ev.find((x) => x.path);
-    if (first) acts.push(`<button type="button" class="pv-link" data-pv-read="${esc(first.path)}">Read ${esc(first.path.split('/').pop())} ›</button>`);
+    // each cited place opens the reader at its line (the first three; the rest are in the text above)
+    const seen = new Set();
+    ev.filter((x) => x.path).forEach((x) => {
+      const k = x.path + ':' + (x.line || '');
+      if (seen.has(k) || seen.size >= 3) return;
+      seen.add(k);
+      acts.push(`<button type="button" class="pv-link" data-pv-read="${esc(x.path)}" data-pv-line="${esc(x.line || '')}" data-pv-snip="${esc(String(x.snippet || '').slice(0, 200))}" title="${esc(`Read ${x.path}${x.line ? ' at line ' + x.line : ''}`)}">${esc(x.path.split('/').pop())}${x.line ? ':' + esc(x.line) : ''} ›</button>`);
+    });
     box.querySelector('.pv-ev-acts').innerHTML = acts.join('');
     box.classList.toggle('is-sticky', !!sticky);
   }
@@ -524,7 +536,7 @@
       return;
     }
     const read = e.target.closest('[data-pv-read]');
-    if (read) { api.readFile(read.dataset.pvRead); return; }
+    if (read) { api.readFile(read.dataset.pvRead, { line: Number(read.dataset.pvLine) || null, snippet: read.dataset.pvSnip || '' }); return; }
     if (e.target.closest('[data-pv-evclose]')) { picked = null; markPicked(null); const b = el.sheet.querySelector('.pv-ev'); if (b) b.hidden = true; return; }
     const it = e.target.closest('[data-pv-item]');
     if (it) { const p = current(); const v = p && views(p).find((x) => x.id === viewId); const item = v && v.spec && v.spec.elements.find((x) => x.id === it.dataset.pvItem); if (item) pick(item); }
