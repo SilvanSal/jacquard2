@@ -667,6 +667,45 @@ PY
   fi
 fi
 
+# change-guard.sh: PreToolUse GATE while a change loop runs (specs/changes/active.json; itinerary/CHANGE-LOOP.md).
+# Main thread and subagents alike; no active.json => no-op; fails closed when active and the helper cannot run.
+if [[ -f "$HOOKS_DIR/change-guard.sh" ]] && [[ -z "${TEST_FILTER:-}" || "change-guard" =~ $TEST_FILTER ]]; then
+  echo "change-guard.sh (frozen paths and check files are read-only while a change loop runs)"
+  if bash "$HOOKS_DIR/run-python.sh" --probe >/dev/null 2>&1; then
+    CG=change-guard.sh
+    setup_change() { mkdir -p specs/changes; printf '%s' '{"change":"demo-1","frozen":["src/core.py","vendor/"],"checks":["tests/test_core.py"]}' > specs/changes/active.json; }
+    setup_change_win() { setup_change; setup_winroot; }
+    setup_change_bad() { mkdir -p specs/changes; printf 'not json' > specs/changes/active.json; }
+    setup_change_nohelper() { setup_change; mkdir -p hk; cp "$HOOKS_DIR"/*.sh hk/; export HOOKS_RUN_DIR="$PWD/hk"; }
+    cgb() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
+    cge() { printf '{"tool_name":"%s","tool_input":{"file_path":"%s"}}' "$1" "$2"; }
+    assert "change-guard: no active change → frozen edit allowed (no-op)" $CG "$(cge Edit src/core.py)" allow
+    assert "change-guard: Edit frozen file DENIED"            $CG "$(cge Edit src/core.py)" deny setup_change
+    assert "change-guard: Write check file DENIED"            $CG "$(cge Write tests/test_core.py)" deny setup_change
+    assert "change-guard: absolute path DENIED"               $CG "$(cge MultiEdit @ROOT@/src/core.py)" deny setup_change
+    assert "change-guard: Windows path DENIED"                $CG '{"tool_name":"Edit","tool_input":{"file_path":"@WIN@\\src\\core.py"}}' deny setup_change_win
+    assert "change-guard: inside a frozen folder DENIED"      $CG "$(cge Write vendor/lib/a.js)" deny setup_change
+    assert "change-guard: NotebookEdit frozen DENIED"         $CG '{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"src/core.py"}}' deny setup_change
+    assert "change-guard: Edit change record DENIED"          $CG "$(cge Edit specs/changes/demo-1/scope.json)" deny setup_change
+    assert "change-guard: Edit other file allowed"            $CG "$(cge Edit src/other.py)" allow setup_change
+    assert "change-guard: Bash redirect into frozen DENIED"   $CG "$(cgb 'echo x > src/core.py')" deny setup_change
+    assert "change-guard: Bash sed -i on check DENIED"        $CG "$(cgb 'sed -i s/a/b/ tests/test_core.py')" deny setup_change
+    assert "change-guard: Bash rm -rf folder with check DENIED" $CG "$(cgb 'rm -rf tests')" deny setup_change
+    assert "change-guard: Bash git checkout frozen DENIED"    $CG "$(cgb 'git checkout -- src/core.py')" deny setup_change
+    assert "change-guard: Bash inline python write DENIED"    $CG "$(cgb "python -c \"open('src/core.py','w')\"")" deny setup_change
+    assert "change-guard: Bash bash -c redirect DENIED"       $CG "$(cgb 'bash -c "echo x > vendor/a.js"')" deny setup_change
+    assert "change-guard: Bash rm active.json DENIED"         $CG "$(cgb 'rm specs/changes/active.json')" deny setup_change
+    assert "change-guard: Bash running the check allowed"     $CG "$(cgb 'python -m pytest tests/test_core.py -q')" allow setup_change
+    assert "change-guard: Bash reading frozen allowed"        $CG "$(cgb 'cat src/core.py | head -5')" allow setup_change
+    assert "change-guard: Bash copying FROM frozen allowed"   $CG "$(cgb 'cp src/core.py /tmp/backup')" allow setup_change
+    assert "change-guard: Bash progress CLI allowed"          $CG "$(cgb 'python itinerary/changes.py progress demo-1 --step 1 --turn 1 --check t=pass --diff-lines 3 --diff-files 1 --touched src/core.py')" allow setup_change
+    assert "change-guard: malformed active.json → DENIED (fail closed)" $CG "$(cge Edit src/other.py)" deny setup_change_bad
+    assert_rc "change-guard: helper missing → exit 2 (fail closed)" $CG "$(cge Edit src/other.py)" 2 setup_change_nohelper
+  else
+    echo "  SKIP  no working Python 3 — change-guard checks skipped"; SKIP=$((SKIP+22))
+  fi
+fi
+
 echo
 echo "RESULT: $PASS passed, $FAIL failed, $SKIP skipped"
 [[ $FAIL -eq 0 ]]

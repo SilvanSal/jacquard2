@@ -632,6 +632,19 @@ The demo has one problem with the two example views: open
 <http://localhost:8765/itinerary/?state=demo/state.json&view=graph&problem=items-saved-without-best-before>.
 Its `facts.json` is a copy of `facts/demo-facts.json`; refresh both when the demo sources change.
 
+## Change loop
+
+A scoped change to existing code (design and contract: `CHANGE-LOOP.md`). The person says what and why, what must not
+change and how we know it is done; Claude finds the files. Records live in `specs/changes/<id>/` and are written only
+through `changes.py`: `change.json` (the brief), `scope.json` (Claude's scout proposal, checked by
+`python itinerary/changes.py validate-scope <id>`), `review.json` (the person's approval), `progress.jsonl` (one line
+per loop step, `changes.py progress …`). `POST /__changes {operation: list | create | update | status | review |
+abandon}` saves them (token-guarded, revision-checked, 409 when stale); the verbs `scout` and `loop` on `/__action`
+queue the fixed tasks through the reviewed bridge. While a loop runs, `specs/changes/active.json` switches on
+`hooks/change-guard.sh`, which denies edits to frozen paths and check files. `state.json` lists each change with its
+validated scope, progress summary and per-node status (`changes`), plus `change_guard` (the running change and whether
+the hook is installed). Grex never edits code, commits or merges; the person approves the result.
+
 ## Research networks
 
 The shared viewer also renders `research.network`: graphical cards for questions, options, recorded findings,
@@ -734,7 +747,8 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 ## Files
 
 `index.html` · `app.js` · `graph.js` · `lens.js` (the Document lens) · `actions-ui.js` (selection and composer) ·
-`actions.py` (context and inbox) · `problems.py` / `problems-ui.js` (problems and their views; drawing is `views/`) · `style.css` · `theme.js` (the page) ·
+`actions.py` (context and inbox) · `problems.py` / `problems-ui.js` (problems and their views; drawing is `views/`) ·
+`changes.py` (change-loop records, scope validation, progress CLI; the guard is `hooks/change-guard.sh`) · `style.css` · `theme.js` (the page) ·
 `connections.json` (connection types) · `fonts/` (Geist + Geist Mono, OFL) · `stages.json` (catalogue) · `build-state.py` (state builder,
 stdlib) · `serve.py` (local server, stdlib) · `launch.example.json` (desktop-app preview entry) · `demo/`
 (fake project for development and screenshots). Outside this folder: `hooks/itinerary-events.sh` and its two

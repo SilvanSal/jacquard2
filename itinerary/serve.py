@@ -34,6 +34,11 @@ project's own files. Compared with plain `python -m http.server` it:
     the frozen request through the same bridge. A stale target or evidence file returns 409 with a refreshed
     preview. POST /__change {operation: "reconcile", id} compares the actual files with a queued change. The
     server never writes a project file: Claude applies the change in its normal session under the normal gates.
+  * change loop (CHANGE-LOOP.md, changes.py): POST /__changes {operation: list | create | update | status | review |
+    abandon} saves the change records under <project>/specs/changes/<id>/ (same guards, atomic, 409 on a stale
+    revision). POST /__action {verb: "scout" | "loop", change: <id>, preview?…} queues, through the same reviewed bridge,
+    the fixed scout task (read-only; write and validate scope.json) or the loop task (the approved scope as a goal-style
+    condition, progress records, guard on/off, fresh-context review, stop for approval). The server never edits code.
 The bundled demo is at /itinerary/?state=demo/state.json.
 
 /__open is guarded: 127.0.0.1 only; Host (and Origin, when sent) must be localhost / 127.0.0.1 on this
@@ -68,6 +73,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.dont_write_bytecode = True     # no __pycache__/ inside itinerary/
 
+import changes
 import comments
 import intent
 import problems
@@ -357,6 +363,9 @@ class Handler(SimpleHTTPRequestHandler):
         if route == "__problems":
             self._problems()
             return
+        if route == "__changes":
+            self._changes()
+            return
         if route == "__research_checks":
             self._research_checks()
             return
@@ -462,8 +471,11 @@ class Handler(SimpleHTTPRequestHandler):
         if verb == "change":
             self._change_action(req)
             return
+        if verb in ("scout", "loop"):
+            self._change_loop_action(req, verb)
+            return
         if verb not in ("ask", "brief", "investigate"):
-            self._json(400, {"ok": False, "error": "unknown verb (ask | brief | change | investigate)"})
+            self._json(400, {"ok": False, "error": "unknown verb (ask | brief | change | investigate | scout | loop)"})
             return
         problem, preamble = None, ""
         if verb == "investigate":
@@ -899,6 +911,160 @@ class Handler(SimpleHTTPRequestHandler):
             return
         _last.pop(key, None)        # the next poll rebuilds state.json with the new record
         self._json(200, {"ok": True, "problem": item})
+
+    # ── the change loop (CHANGE-LOOP.md): records through /__changes; scout / loop through the reviewed bridge ──
+    def _change_loop_action(self, req: dict, verb: str):
+        """verb scout | loop: the change record supplies the brief, the pointers and the fixed task; the page sends
+        only the change id (plus the reviewed preview hashes on Send)."""
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        if req.get("elements") not in (None, []) or req.get("proposal") or req.get("text"):
+            self._json(400, {"ok": False, "error": f"a {verb} takes its brief and pointers from the change record"})
+            return
+        project = TARGETS[key]
+        try:
+            change = changes.read_change(project, req.get("change"))
+        except changes.ChangeError as e:
+            self._json(404 if "not found" in str(e) else 400, {"ok": False, "error": str(e)})
+            return
+        except OSError as e:
+            self._json(500, {"ok": False, "error": f"could not read the change ({e.__class__.__name__})"})
+            return
+        preview = req.get("preview") is True
+        reviewed = req.get("preview_hash"), req.get("source_fingerprint")
+        if any(value is not None for value in reviewed) and not all(self._hex64(value) for value in reviewed):
+            self._json(400, {"ok": False, "error": "preview hash and source fingerprint must both be supplied"})
+            return
+        state = self._load_model_state(key, force=not preview)
+        if state is None:
+            self._json(503, {"ok": False, "error": "the model is not available yet - try again in a moment"})
+            return
+        known = changes.known_ids(state)
+
+        def prepare():
+            if verb == "scout":
+                changes.check_can_scout(change)
+                preamble = changes.scout_preamble(change, project, ROOT, state)
+            else:
+                preamble = changes.loop_preamble(change, project, ROOT, state, known)
+            model = actions.Model(state)
+            els = [p for p in change.get("pointers") or [] if p in model.by_id]
+            fp = hashlib.sha256((source_fingerprint(state, project, els) + changes.record_fingerprint(project, change["id"]))
+                                .encode("utf-8")).hexdigest()
+            return els, actions.compose(state, project, verb, els, change["intent"], "", preamble), fp
+
+        try:
+            els, composed, fingerprint = prepare()
+            # Detect a change during composition as well as since the person's preview.
+            _, again, fingerprint_again = prepare()
+        except changes.ChangeConflict as e:
+            self._json(409, {"ok": False, "error": str(e), "change": change})
+            return
+        except changes.ChangeError as e:
+            self._json(400, {"ok": False, "error": str(e), "change": change})
+            return
+        except OSError as e:
+            self._json(500, {"ok": False, "error": f"could not read the change ({e.__class__.__name__})"})
+            return
+        if fingerprint != fingerprint_again or composed["context_md"] != again["context_md"]:
+            self._json(409, {"ok": False, "error": "Project files changed while preparing the message. Review the preview and try again."})
+            return
+        inbox = INBOX_OVERRIDE or actions.inbox_path(project)
+        plan = actions.prepare_delivery(composed, project, inbox)
+        summary = actions.summary_line(verb, len(els), 0)
+        prepared = {"ok": True, "preview": True, "verb": verb, "summary": summary.replace(" queued", "", 1), **plan,
+                    "source_fingerprint": fingerprint, "likely_missing": [], "chars": len(composed["context_md"]),
+                    "change": change}
+        if preview:
+            self._json(200, prepared)
+            return
+        if reviewed[0] is not None and reviewed != (plan["delivery_hash"], fingerprint):
+            self._json(409, {**prepared, "ok": False,
+                             "error": "The change record or project files changed. Review the refreshed preview and Send again."})
+            return
+        try:
+            entry = actions.new_entry(verb, els, change["intent"], "", composed, key, plan=plan)
+            entry["source_fingerprint"] = fingerprint
+            entry["preview_verified"] = reviewed[0] is not None
+            entry["change_id"] = change["id"]
+            actions.append_inbox(inbox, entry)
+        except ValueError as e:
+            self._json(429 if "limit" in str(e) else 409, {"ok": False, "error": str(e)})
+            return
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not write the inbox ({e.__class__.__name__})"})
+            return
+        try:        # the page then says "Scouting…" / "Loop queued"; the queued request stands either way
+            change = changes.mark_queued(project, change["id"], verb, entry["id"])
+            _last.pop(key, None)
+        except (changes.ChangeError, OSError, TimeoutError) as e:
+            sys.stderr.write(f"itinerary: could not mark the change request: {e!r}\n")
+        self._json(200, {"ok": True, "id": entry["id"], "summary": summary, "delivery_status": "queued",
+                         "delivery_hash": entry["delivery_hash"], "likely_missing": 0, "change": change})
+
+    def _changes(self):
+        """Change records (changes.py): list / create / update / status / review / abandon. Revision-checked; scope.json
+        and progress.jsonl are written by Claude through changes.py, never here."""
+        req = self._guarded_json(MAX_ACTION_BODY)
+        if req is None:
+            return
+        operations = ("list", "create", "update", "status", "review", "abandon")
+        if not isinstance(req, dict) or req.get("operation") not in operations:
+            self._json(400, {"ok": False, "error": "unknown change operation (" + " | ".join(operations) + ")"})
+            return
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown state file"})
+            return
+        project = TARGETS[key]
+        operation = req["operation"]
+        result: dict = {}
+        try:
+            if operation == "list":
+                self._json(200, {"ok": True, "changes": changes.list_changes(project)})
+                return
+            known = None
+            if operation in ("create", "update", "review"):
+                state = self._load_model_state(key, force=True)
+                if state is None:
+                    self._json(503, {"ok": False, "error": "the model is not available yet"})
+                    return
+                known = changes.known_ids(state)
+            if operation == "create":
+                item = changes.create_change(project, intent=req.get("intent"), title=req.get("title"),
+                                             done_when=req.get("done_when"), frozen=req.get("frozen"),
+                                             tests_read_only=req.get("tests_read_only", True),
+                                             budget=req.get("budget"), pointers=req.get("pointers"), known=known)
+            elif operation == "update":
+                fields = {k: req[k] for k in changes.EDITABLE if k in req}
+                item = changes.update_change(project, req.get("id"), req.get("revision"), known=known, **fields)
+            elif operation == "status":
+                item = changes.set_status(project, req.get("id"), req.get("status"), req.get("revision"),
+                                          reason=req.get("reason") if isinstance(req.get("reason"), str) else None)
+            elif operation == "review":
+                item, review = changes.review_change(project, req.get("id"), req.get("revision"),
+                                                     promote=req.get("promote"), demote=req.get("demote"),
+                                                     budget=req.get("budget"), cover=req.get("cover"),
+                                                     scope_hash=req.get("scope_hash"), known=known)
+                result["review"] = review
+            else:
+                item = changes.abandon_change(project, req.get("id"), req.get("revision"))
+        except changes.ChangeConflict as e:
+            self._json(409, {"ok": False, "error": str(e), "change": getattr(e, "current", None)})
+            return
+        except changes.ChangeError as e:
+            body = {"ok": False, "error": str(e)}
+            if getattr(e, "unknown", None):
+                body["unknown"] = e.unknown
+            self._json(404 if "not found" in str(e) else 400, body)
+            return
+        except (OSError, TimeoutError) as e:
+            self._json(500, {"ok": False, "error": f"could not save the change ({e.__class__.__name__})"})
+            return
+        _last.pop(key, None)        # the next poll rebuilds state.json with the new record
+        self._json(200, {"ok": True, "change": item, **result})
 
     def do_HEAD(self):
         if self._hidden(self._rel()):

@@ -37,8 +37,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CATALOGUE = HERE / "stages.json"
 NON_FEATURE_DIRS = {"architecture", "research", "product-map", "drafts"}
-# UI-owned project records (notes, problems and their saved views): a separate layer, never pipeline files
-UI_RECORDS = ("specs/itinerary-comments.jsonl", "specs/problems/",
+# UI-owned project records (notes, problems and their saved views, change-loop records): a separate layer, never
+# pipeline files
+UI_RECORDS = ("specs/itinerary-comments.jsonl", "specs/problems/", "specs/changes/",
               "specs/.pipeline-state/itinerary-research-", "specs/.pipeline-state/research-inputs/")
 STALE_RUN_HOURS = 12          # a start with no stop older than this is shown as "no finish recorded"
 SUMMARY_CHARS = 600
@@ -1369,6 +1370,7 @@ class Builder:
             model = {"version": MODEL_VERSION, "profile": "jacquard", "elements": [], "relations": [],
                      "index": {"by_path": {}, "by_ref": {}}, "error": f"{type(e).__name__}: {e}"}
             self.warnings.append(f"model failed: {type(e).__name__}: {e}")
+        structure = structure_section(self)
         return {
             "generated_at": iso(time.time()),
             "now": iso(self.now),
@@ -1403,7 +1405,10 @@ class Builder:
             # jacquard | plain, and why (detect_mode); the project's own structure, kept for later use here
             "mode": self.mode["mode"],
             "mode_reason": self.mode["reason"],
-            "structure": structure_section(self),
+            "structure": structure,
+            # change-loop records with their validated scope, progress and per-node status (itinerary/changes.py)
+            "changes": changes_section(p.root, model, structure),
+            "change_guard": change_guard_section(p.root),
         }
 
     def build_plain(self) -> dict:
@@ -1451,6 +1456,8 @@ class Builder:
             "problems": self.problems_state,
             "design_views": [],
             "structure": structure,
+            "changes": changes_section(p.root, model, structure),
+            "change_guard": change_guard_section(p.root),
         }
 
     # the folders that exist (graph view: a folder node is solid when it exists, dashed when it will be created)
@@ -2908,6 +2915,31 @@ def problems_section(root: Path) -> list[dict]:
         return problems_mod.state_problems(root)
     except Exception as e:  # noqa: BLE001 — a broken problem folder must not break the itinerary
         return [{"id": "problems", "error": f"{type(e).__name__}: {e}", "views": []}]
+
+
+def changes_section(root: Path, model: dict, structure: dict) -> list[dict]:
+    """state.json `changes`: change records + validated scope + progress summary + per-node status (changes.py).
+    Ids are checked against this build's model and code map. Never stops the page from updating."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import changes as changes_mod
+        known = changes_mod.known_ids({"model": model, "structure": structure})
+        return changes_mod.state_changes(root, known)
+    except Exception as e:  # noqa: BLE001 — a broken change folder must not break the itinerary
+        return [{"id": "changes", "error": f"{type(e).__name__}: {e}"}]
+
+
+def change_guard_section(root: Path) -> dict:
+    """state.json `change_guard`: the running change (specs/changes/active.json) and whether the hook is installed."""
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import changes as changes_mod
+        return changes_mod.guard_state(root)
+    except Exception as e:  # noqa: BLE001
+        return {"active": None, "file": None, "frozen": [], "checks": [], "installed": False, "settings": [],
+                "error": f"{type(e).__name__}: {e}"}
 
 
 def design_views_section(root: Path, catalogue: dict, feature: str | None = None) -> list[dict]:
