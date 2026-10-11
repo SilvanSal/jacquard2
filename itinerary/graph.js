@@ -664,7 +664,7 @@
         : st === 'skipped' || st === 'notneeded' ? 'skipped' : st === 'next' ? 'next' : 'future');
     // size follows the step's weight (what it makes, who works on it, what you decide there), within a narrow range
     const weight = (s) => (s.outputs || []).length + (s.agents || []).length + 1.5 * (s.gates || []).length + 0.5 * (s.steps || []).length;
-    const radius = (s) => Math.max(7.5, Math.min(11.5, 5.6 + 1.5 * Math.sqrt(weight(s))));
+    const radius = (s) => (scene ? 3.2 : 1.8) * Math.max(7.5, Math.min(11.5, 5.6 + 1.5 * Math.sqrt(weight(s))));
 
     const font = FONT();
     const SF = `500 12px ${font}`, AF = `400 10.5px ${font}`;
@@ -1065,8 +1065,11 @@
       let x0 = anchor === 'start' ? ax : anchor === 'middle' ? ax - w / 2 : ax - w;
       if (cx != null) x0 = anchor === 'start' ? Math.max(x0, cx + 6) : Math.min(x0, cx - 6 - w);
       const y0 = uy > 0.4 ? ay : uy < -0.4 ? ay - h : ay - h / 2;
+      // Grow from the nearest edge of the text itself. Every smaller zoom label then stays inside the reserved box.
+      const ox = anchor === 'start' ? x0 : anchor === 'middle' ? x0 + w / 2 : x0 + w;
+      const oy = uy > 0.4 ? y0 : uy < -0.4 ? y0 + h : ay;
       const S = (v, o) => o + (v - o) * sc;
-      return { x0: S(x0, ax), y0: S(y0, ay), x1: S(x0 + w, ax), y1: S(y0 + h, ay), tx: anchor === 'start' ? x0 : anchor === 'middle' ? x0 + w / 2 : x0 + w, ty: y0, anchor, ox: ax, oy: ay };
+      return { x0: S(x0, ox), y0: S(y0, oy), x1: S(x0 + w, ox), y1: S(y0 + h, oy), tx: ox, ty: y0, anchor, ox, oy };
     }
     const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
     const DEG = Math.PI / 180;
@@ -1087,7 +1090,8 @@
     }
     stages.forEach((n) => {
       n.items.forEach((it) => { it.lab = shorten(it.label || baseName(it.path), ALW - (it.depth || 0) * 13, AF); it.lw = measure(it.lab, AF); });
-      const w = Math.max(...n.lines.map((l) => measure(l, SF)), 20), h = n.lines.length * LH + 2;
+      const labelFont = `${n.vis === 'current' ? 700 : n.vis === 'waiting' ? 650 : 500} 12px ${font}`;
+      const w = Math.max(...n.lines.map((l) => measure(l, labelFont) + l.length * .06 + 3)), h = n.lines.length * LH + 2;
       const cr = coreR(n.vis, n.R);
       let best = null;
       // in the belly the names go outside the loop, beyond the stub band (inside, the loop is too narrow); elsewhere
@@ -1095,10 +1099,10 @@
       const outer = n.part === 'loop';
       [[1, outer ? 12 : 0, [0, 12, 26, 55, 95]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr, 80, 125]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
         const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
-        const dd = Math.max(cr, ornOut(n) - 3) + 7 + far;   // clear of its phase's body (planetSvg: ornaments, ring, orbit)
+        const dd = Math.max(cr, ornOut(n) - 3) + 7 + Math.max(0, far);   // clear of its phase's body even for large nodes
         if (sgn < 0) far = fi * 12;
         const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, nameScale, n.x);
-        let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, n.id);
+        let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, null);
         let tree = null;
         if (n.items.length) {
           const opts = [];
@@ -1115,6 +1119,16 @@
         }
         if (!best || c < best.c) best = { c, lab, tree };
       })));
+      // A large body or an end-on camera can exhaust the nearby candidates. Expand the search rather than
+      // accepting a label on another node or name. These extra candidates are paid for only when necessary.
+      if (best.c >= 100000) {
+        for (const dd of [100, 160, 240, 340, 480]) for (let i = 0; i < 16; i++) {
+          const a = i / 16 * TAU, ux = Math.cos(a), uy = Math.sin(a);
+          const lab = lean(n.x + ux * (ornOut(n) + dd), n.y + uy * (ornOut(n) + dd), ux, uy, w, h, nameScale, n.x);
+          const c = cost(lab, null) + dd / 12;
+          if (c < best.c) best = { c, lab, tree: n.items.length ? treeOf(n, lab, uy >= 0 ? 1 : -1, true) : null };
+        }
+      }
       n.lab = best.lab; n.tree = best.tree;
       hard.push(best.lab);
       if (best.tree) soft.push(best.tree.box);
@@ -1156,6 +1170,18 @@
           })));
         });
       });
+      if (best.c >= 100000) {
+        const back = K.at((f.s + lastS) / 2);
+        forms.forEach((lines, fi) => {
+          const w = numW + Math.max(...lines.map(capW)), h = lines.length * 13 - 1;
+          for (const dd of [120, 200, 320, 480, 640]) for (let i = 0; i < 16; i++) {
+            const a = i / 16 * TAU, ux = Math.cos(a), uy = Math.sin(a);
+            const b = lean(back.x + ux * dd, back.y + uy * dd, ux, uy, w, h, phaseScale);
+            const c = cost(b, null) + dd / 20 + fi * 2.5 + near(b, own) / 40;
+            if (c < best.c) best = { c, b, lines };
+          }
+        });
+      }
       hard.push(best.b);
       regions.push({ ph, index, lines: best.lines, numW, lx: best.b.tx, ly: best.b.ty + 9.5, ox: best.b.ox, oy: best.b.oy, anchor: best.b.anchor, box: best.b });
     });
@@ -1180,7 +1206,7 @@
     const last = stages[stages.length - 1];
     const sEnd = front < 0 ? 0 : front === stages.length - 1 && past(last) ? K.L : stages[front].s;
     const addFlow = (id, cls, end) => {
-      if (!scene) { edges.push({ id, a: '', b: '', cls, d: K.d(0, end) }); return; }
+      if (!scene) { edges.push({ id, a: '', b: '', cls, d: K.d(0, end, stages.map((n) => n.s)) }); return; }
       for (let s = 0, i = 0; s < end; s += 60, i++) {
         const e = Math.min(end, s + 60), depth = K.at((s + e) / 2).depth;
         edges.push({ id: `${id}:${i}`, a: '', b: '', cls, opacity: 0.72 + depth * 0.28, d: K.d(s, e, stages.map((n) => n.s)) });
@@ -1421,8 +1447,8 @@
     const add = (n, nx, ny) => { const l = Math.hypot(nx, ny) || 1; n.s = nodes.length / 1000; normals.push([nx / l, ny / l]); nodes.push(n); byId.set(n.id, n); return n; };
     const files = [...X.byId.values()];
     const cmaxF = Math.max(3, ...files.map((e) => e.centrality || 0)), cmaxR = Math.max(2, ...X.regions.map((r) => r.el.centrality || 0));
-    const fileR = (e) => r1(2.4 + 3 * Math.sqrt(Math.min(1, (e.centrality || 0) / cmaxF)));
-    const regR = (e) => r1(7.5 + 4 * Math.sqrt(Math.min(1, (e.centrality || 0) / cmaxR)));
+    const fileR = (e) => r1(1.6 * (2.4 + 3 * Math.sqrt(Math.min(1, (e.centrality || 0) / cmaxF))));
+    const regR = (e) => r1(1.6 * (7.5 + 4 * Math.sqrt(Math.min(1, (e.centrality || 0) / cmaxR))));
     const byRank = (a, b) => (b.centrality || 0) - (a.centrality || 0) || (X.now.has(b.id) ? 1 : 0) - (X.now.has(a.id) ? 1 : 0) || byPath(a, b);
     const regionNode = (r, x, y, extra) => add(Object.assign({ id: 'r:' + r.key, kind: 'region', key: r.key, el: r.el, label: r.el.label, x, y, R: regR(r.el),
       vis: X.nowRegions.has(r.key) ? 'current' : 'quiet', live: X.latest === r.key, count: r.el.file_count || r.files.length }, extra), 0, 1);
@@ -1648,6 +1674,14 @@
         }
       }
     }
+    // Enlarged regions need their names checked against the complete network, including files in other clusters.
+    nodes.filter((n) => n.kind === 'region').forEach((n) => {
+      const b = labs.find((L) => L.id === n.id);
+      if (!b) return;
+      const touches = () => nodes.some((q) => q.R && q.x + q.R > b.x0 && q.x - q.R < b.x1 && q.y + q.R > b.y0 && q.y - q.R < b.y1)
+        || labs.some((L) => L !== b && L.x0 < b.x1 && b.x0 < L.x1 && L.y0 < b.y1 && b.y0 < L.y1);
+      while (touches()) { b.y0 -= 20; b.y1 -= 20; n.lab.y -= 20; }
+    });
     // the frame: everything drawn, at least SM.frame tall (the fitted scale, and with it every size on screen, is the
     // same for a small project as for a large one)
     const circ = nodes.filter((m) => m.R);
@@ -1820,7 +1854,7 @@
 
   // files and folders: small dots (a folder a little larger, a piece folder with a thin progress ring)
   function artSvg(n, api) {
-    const r = n.pk === 'piece' ? 3.4 : n.kind === 'folder' ? 3 : 2.2;
+    const r = 1.6 * (n.pk === 'piece' ? 3.4 : n.kind === 'folder' ? 3 : 2.2);
     let ring = '';
     if (n.pk === 'piece') {
       const st = api.pieceState(n.piece);
@@ -2103,10 +2137,10 @@
     let regionKey = null, regionSaved = null;
     const plainOnly = () => !!(api.mode && api.mode() === 'plain');
     const isCode = () => plainOnly() || mapKind === 'code';
-    const sxable = (g) => !!g && (g.layout === 'organic' || g.layout === 'helix' || !!g.plain);
+    const sxable = (g) => !!g && (g.layout === 'organic' || !!g.plain);
     const isHelix = () => !isCode() && dimension === '3d' && !!window.ItineraryHelix;
-    const buildPipeline = (data, sx) => buildGraph(data, isHelix() ? 'organic' : layout, null, null, sx,
-      isHelix() ? window.ItineraryHelix.scene(data, sx, rotation, tilt) : null);
+    const buildPipeline = (data, sx) => buildGraph(data, isHelix() ? 'organic' : layout, null, null, isHelix() ? 1 : sx,
+      isHelix() ? window.ItineraryHelix.scene(data, 1, rotation, tilt) : null); // rigid 3D camera; stretch only 2D maps
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -2151,7 +2185,7 @@
           </div>
           <div class="lg-more lg-grow">
             <span class="lg-mo">Six faint tints identify phases 01–06.</span>
-            <span class="lg-mo lg-helix">3D: right-drag or left-drag to orbit the grabbed object · Shift + right-drag to pan · Ctrl + right-drag to zoom · Ctrl + Shift + right-drag to orbit the object under the cursor · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate/tilt, Shift+arrows pan · F frames the pointed object · 0 or Home resets. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
+            <span class="lg-mo lg-helix">3D: right-drag orbits the view target · Ctrl + Shift + right-drag or left-drag orbits the grabbed object · Shift + right-drag pans · Ctrl + right-drag zooms · modifiers can change during a drag · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
@@ -2291,6 +2325,7 @@
     const fitWOf = (g) => g.bounds.w * Math.min(K_MAX, (H - PADT - bandB()) / vFrame(g).h);
     const goalW = () => (visW() - PADX * 2) * 0.985;
     function wantSx() {
+      if (G && G.layout === 'helix') return 1;
       if (!sxable(G) || !W || !H) return sxCur;
       return sxClamp(G.sx * goalW() / fitWOf(G));
     }
@@ -2396,9 +2431,9 @@
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
       if ((!fitted || untouched()) && W && H) initialView();
-      if (camMoved && orbitAnchor && G.byId.has(orbitAnchor.id)) {
-        const target = G.byId.get(orbitAnchor.id);
-        view = window.ItineraryHelix.anchorView(view, orbitAnchor, { x: r1(target.x), y: r1(target.y) });
+      if (camMoved && orbitAnchor) {
+        const target = orbitAnchor.world ? window.ItineraryHelix.projectWorld(orbitAnchor.world, cameraSpec()) : G.byId.get(orbitAnchor.id);
+        if (target) view = window.ItineraryHelix.anchorView(view, orbitAnchor, { x: r1(target.x), y: r1(target.y) });
       }
       if (hadFocus) { const el = gN.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`); if (el) el.focus({ preventScroll: true }); }
       if (cellPhase) {
@@ -2414,7 +2449,8 @@
             const items = G.nodes.filter((m) => m.owner === n.sid), i = items.findIndex((it) => it.id === orbitAnchor.satId);
             if (i >= 0) { const p = orbitOf(n, cellGeo, items)[i]; cellGeo.cx = orbitAnchor.x - p.x; cellGeo.cy = orbitAnchor.y - p.y; }
           }
-          view = { k: view.k, x: cellGeo.cx - n.x * view.k, y: cellGeo.cy - n.y * view.k };
+          if (orbitAnchor && orbitAnchor.world) { cellGeo.cx = view.x + n.x * view.k; cellGeo.cy = view.y + n.y * view.k; }
+          else view = { k: view.k, x: cellGeo.cx - n.x * view.k, y: cellGeo.cy - n.y * view.k };
           orbitCell(n); markCell(cellId); highlight(cellId);
         } else {
           const inCard = cellCard.contains(document.activeElement), sc = cellCard.scrollTop;
@@ -2437,17 +2473,17 @@
       gT.innerHTML = G.regions.map((r) => {
         const own = G.stages.filter((n) => n.phase.id === r.ph.id);
         if (!own.length) return '';
-        return `<path d="${G.K.d(Math.max(0, own[0].s - 50), Math.min(G.K.L, own[own.length - 1].s + 50))}" stroke="${HG.COLOURS[r.index % 6]}"/>`;
+        return `<path d="${G.K.d(Math.max(0, own[0].s - 50), Math.min(G.K.L, own[own.length - 1].s + 50), G.stages.map((n) => n.s))}" stroke="${HG.COLOURS[r.index % 6]}"/>`;
       }).join('');
       if (!G.scene) return;
       const grid = G.scene.grid;
       gH.innerHTML = `<g class="h-grid" aria-hidden="true">${grid.rings.map((ring) =>
-        `<path class="h-grid-back" d="${ring.back}"/><path class="h-grid-front" d="${ring.front}"/>`).join('')}${grid.meridians.map((line) =>
-        `<path d="${line.d}" style="stroke-opacity:${(0.14 + (line.depth + 1) * 0.10).toFixed(3)}"/>`).join('')}</g>` + G.scene.turns.map((turn) => {
+        `<path d="${ring.d}"/>`).join('')}${grid.meridians.map((line) =>
+        `<path d="${line.d}"/>`).join('')}</g>` + G.scene.turns.map((turn) => {
         const future = turn.status === 'future';
         const title = future ? 'Possible next pass; no work or completion is implied' : turn.current ? 'Current project state' : `Recorded pass: ${turn.title || turn.label} (${turn.status}). Historical step states are not available.`;
-        return `<g class="h-turn${turn.current ? ' h-current' : future ? ' h-future' : ' h-past'}" data-pass="${esc(turn.id)}"><title>${esc(title)}</title><path class="h-plane" d="${turn.plane}"/>${turn.current ? '' : `<path class="h-track" d="${turn.d}"/>${turn.markers.map((m) => `<g class="h-marker" transform="translate(${r1(m.x)} ${r1(m.y)})">${planetSvg('later', 0, 0, 4 * m.scale, m.level)}</g>`).join('')}`}<text class="h-label" x="${r1(turn.labelX)}" y="${r1(turn.labelY)}" text-anchor="middle" style="transform-origin:${r1(turn.labelX)}px ${r1(turn.labelY)}px">${esc(turn.label)}${turn.current ? ' · current' : ''}</text></g>`;
-      }).join('') + G.scene.coils.map((coil) => `<path class="h-coil${coil.done ? ' is-done' : ''}" d="${coil.d}"><title>${esc(coil.id + ': ' + coil.title)}${coil.done ? ' · done' : ''}</title></path>`).join('');
+        return `<g class="h-turn${turn.current ? ' h-current' : future ? ' h-future' : ' h-past'}" data-pass="${esc(turn.id)}"><title>${esc(title)}</title><path class="h-plane" d="${turn.plane}"/>${turn.current ? '' : `<path class="h-track" d="${turn.d}"/>${turn.markers.map((m) => `<g class="h-marker" transform="translate(${r1(m.x)} ${r1(m.y)})">${planetSvg('later', 0, 0, 12 * m.scale, m.level)}</g>`).join('')}`}<text class="h-label" x="${r1(turn.labelX)}" y="${r1(turn.labelY)}" text-anchor="middle" style="transform-origin:${r1(turn.labelX)}px ${r1(turn.labelY)}px">${esc(turn.label)}${turn.current ? ' · current' : ''}</text></g>`;
+      }).join('');
     }
 
     /* ── a change's scope on the code map (changes-ui.js; CHANGE-LOOP.md) ──
@@ -2871,13 +2907,25 @@
 
     // ── pointer: pan, pinch, click ──
     const pts = new Map();
-    let drag = null, moved = false, pinch = null, rotationFrame = null, orbitAnchor = null;
+    let drag = null, moved = false, pinch = null, rotationFrame = null, orbitAnchor = null, viewTarget = null;
     const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    const cameraSpec = () => ({ sx: G.sx, angle: rotation, tilt, pivot: G.scene.current + .5 });
+    const nodeWorld = (n) => {
+      const t = n.s / G.K.L, a = -2.28 + t * TAU;
+      return { x: Math.cos(a) * 560, z: Math.sin(a) * 560, time: G.scene.current + t };
+    };
+    function viewOrbit() {
+      const HG = window.ItineraryHelix, o = cameraSpec(), x = visW() / 2, y = (H - bandB()) / 2;
+      const depth = viewTarget ? HG.projectWorld(viewTarget, o).depth : 0;
+      viewTarget = HG.unprojectWorld({ x: (x - view.x) / view.k, y: (y - view.y) / view.k }, depth, o);
+      return { world: viewTarget, x, y };
+    }
     function pickOrbit(e) {
       const hit = e.target.closest && e.target.closest('.gn');
-      const id = cellId || (hit && hit.dataset.id) || (orbitAnchor && orbitAnchor.id) || hoverId || focusId;
+      const id = cellId || (hit && hit.dataset.id);
       const n = G && G.byId.get(id);
-      if (!n) return null;
+      if (!n || n.kind !== 'stage') return viewOrbit();
+      viewTarget = nodeWorld(n);
       const p = { x: Number(view.x.toFixed(3)) + r1(n.x) * Number(view.k.toFixed(6)), y: Number(view.y.toFixed(3)) + r1(n.y) * Number(view.k.toFixed(6)) };
       const sat = e.target.closest('[data-sat]');
       if (sat && cellGeo && cellGeo.three && cellId === n.id) {
@@ -2886,15 +2934,21 @@
       }
       return { id: n.id, x: p.x, y: p.y };
     }
+    const pointerMode = (e, button) => window.ItineraryHelix.gestureMode({ button, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, helix: isHelix() && !cellPhase && !lensFrom });
+    function setDragMode(e, mode) {
+      if (rotationFrame) { cancelAnimationFrame(rotationFrame); rotationFrame = null; render(); }
+      const rotate = mode.startsWith('orbit');
+      if (rotate) { orbitAnchor = mode === 'orbit-object' ? pickOrbit({ target: drag.hit }) : viewOrbit(); routeClient.cancel(); pendingRoute = null; }
+      Object.assign(drag, { p: local(e), v: { ...view }, angle: rotation, tilt, mode, rotate });
+    }
     host.addEventListener('pointerdown', (e) => {
       moved = false; // every new click, including controls excluded from dragging, starts a fresh gesture
       if (e.target.closest('.g-cellcard, .g-lenswrap, .g-mv, .g-fit, .g-pop')) return;
       if (e.pointerType === 'mouse' && ![0, 1, 2].includes(e.button)) return;
       pts.set(e.pointerId, local(e));
       if (pts.size === 1) {
-        const mode = window.ItineraryHelix.gestureMode({ button: e.button, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, helix: isHelix() && !cellPhase && !lensFrom });
-        if (mode === 'orbit') { orbitAnchor = pickOrbit(e); routeClient.cancel(); pendingRoute = null; }
-        drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, tilt, relation: relFor, rotate: mode === 'orbit', mode };
+        drag = { id: e.pointerId, button: e.button, hit: e.target, relation: relFor, orbited: false };
+        setDragMode(e, pointerMode(e, e.button));
       }
       else if (pts.size === 2) {
         const [a, b] = [...pts.values()];
@@ -2916,12 +2970,15 @@
         return;
       }
       if (!drag || drag.id !== e.pointerId) return;
+      const mode = pointerMode(e, drag.button);
+      if (mode !== drag.mode) { setDragMode(e, mode); return; }
       const dx = p.x - drag.p.x, dy = p.y - drag.p.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) { moved = true; host.setPointerCapture(e.pointerId); svg.classList.add('is-panning'); hideTip(); if (anim) { cancelAnimationFrame(anim); anim = null; } }
       if (drag.rotate) {
+        drag.orbited = true;
         rotation = drag.angle + dx / Math.max(160, W) * TAU;
-        tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * 1.4);
+        tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * TAU);
         fitSnap = null; camMoved = true;
         if (!rotationFrame) rotationFrame = requestAnimationFrame(() => { rotationFrame = null; render(); });
         return;
@@ -2941,7 +2998,7 @@
       if (pts.size < 2) pinch = null;
       if (drag && drag.id === e.pointerId) drag = null;
       svg.classList.remove('is-panning');
-      if (ended && ended.rotate && moved) highlight(ended.relation || (orbitAnchor && orbitAnchor.id));
+      if (ended && ended.orbited && moved) highlight(ended.relation || cellId || (orbitAnchor && orbitAnchor.id));
     };
     host.addEventListener('pointerup', end);
     host.addEventListener('pointercancel', end);
@@ -3020,17 +3077,21 @@
       if (e.target.closest && e.target.closest('button')) return;
       const c = { x: visW() / 2, y: (H - PADB) / 2 };
       const step = e.shiftKey ? 220 : 70;
-      if (isHelix() && !e.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) orbitAnchor = pickOrbit(e);
+      if (isHelix() && !e.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) orbitAnchor = viewOrbit();
       let used = true;
-      if (e.key === '+' || e.key === '=') zoomAt(c.x, c.y, 1.3, true);
-      else if (e.key === '-' || e.key === '_') zoomAt(c.x, c.y, 1 / 1.3, true);
+      if (e.key === '+' || e.key === '=' || e.key === 'PageUp') zoomAt(c.x, c.y, 1.3, true);
+      else if (e.key === '-' || e.key === '_' || e.key === 'PageDown') zoomAt(c.x, c.y, 1 / 1.3, true);
       else if (e.key === '0' || e.key === 'Home') resetFit();
       else if (isHelix() && (e.key === 'f' || e.key === 'F')) {
         const n = G.byId.get(cellId || hoverId || focusId || (orbitAnchor && orbitAnchor.id));
-        if (n && !cellId) animateTo(centreOn(n, clampK(Math.max(view.k, fitK() * 2))), 200);
+        if (n && !cellId) {
+          if (n.kind === 'stage') viewTarget = nodeWorld(n);
+          const k = clampK(Math.max(view.k, fitK() * 2));
+          animateTo({ k, x: visW() / 2 - n.x * k, y: (H - bandB()) / 2 - n.y * k }, 200);
+        }
       }
-      else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * 0.18; fitSnap = null; camMoved = true; render(); }
-      else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { tilt = window.ItineraryHelix.clampTilt(tilt + (e.key === 'ArrowUp' ? 1 : -1) * 0.08); fitSnap = null; camMoved = true; render(); }
+      else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * Math.PI / 30; fitSnap = null; camMoved = true; render(); }
+      else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { tilt = window.ItineraryHelix.clampTilt(tilt + (e.key === 'ArrowUp' ? 1 : -1) * Math.PI / 30); fitSnap = null; camMoved = true; render(); }
       else if (e.key === 'ArrowLeft') animateTo({ k: view.k, x: view.x + step, y: view.y }, 160);
       else if (e.key === 'ArrowRight') animateTo({ k: view.k, x: view.x - step, y: view.y }, 160);
       else if (e.key === 'ArrowUp') animateTo({ k: view.k, x: view.x, y: view.y + step }, 160);
@@ -3048,6 +3109,7 @@
       if (cellId) closeCell({ instant: true, focus: false, restore: false });
       closePop(); hideTip();
       dimension = value; rotation = window.ItineraryHelix.DEFAULT_ANGLE;
+      orbitAnchor = null; viewTarget = null;
       tilt = window.ItineraryHelix.DEFAULT_TILT;
       const p = new URLSearchParams(location.search);
       if (value === '3d') p.set('dim', '3d'); else p.delete('dim');
@@ -3061,6 +3123,7 @@
     function resetFit() {
       if (anim) { cancelAnimationFrame(anim); anim = null; }
       orbitAnchor = null;
+      viewTarget = null;
       if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; tilt = window.ItineraryHelix.DEFAULT_TILT; fitted = false; fitSnap = null; camMoved = !!(cellId && !cellPhase); render(); }
       else refit();
     }

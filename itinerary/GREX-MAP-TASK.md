@@ -188,3 +188,55 @@ the first Fit click after dragging, and 2D/3D switching (zero grid in 2D, 18 gui
 No browser errors observed. Proof: `grex-spatial-grid-600.png` and `grex-spatial-grid-1280.png` in the visualization
 folder. No Python source or underlying node/connection geometry changed in this addition; the previous full
 JavaScript suite passed 121 tests before the extra grid check.
+
+### Follow-up: remove redundant coils, enlarge nodes, and correct orbit targets — 2026-10-11
+
+This supersedes the sparse two-sided grid and bounded navigation described above. The owner reported a wavy
+curve around the nodes, undersized nodes, an insufficiently dense grid, and navigation that did not actually
+follow Rhino's principles.
+
+The extra small coils were decorative representations of build pieces, fixed to an arbitrary part of the turn;
+they carried no dependency information and duplicated the piece count. They are removed. Keep the main helix:
+it communicates stage order and successive project passes. Its track and relations pass through exact visible
+node centres. The 2D track and phase washes now also sample the stage positions explicitly. Piece progress
+remains in the count, stage details and piece folders.
+
+Pipeline node radii are 3.2 times the prior size in 3D and 1.8 times in 2D. Code-map regions and files and pipeline
+file dots are 1.6 times larger. Detail files/folders are now 14/18 px dots; their CSS origin is precisely their
+centre on either label side, so a label-side change does not displace the grabbed dot. Neutral history markers
+are enlarged too, retaining their neutral state. Labels are measured with their actual font weight, grow from
+their nearest edge (all smaller zooms stay inside the reserved box), and search farther away when enlarged
+bodies exhaust nearby positions. Code-map region names are checked against the complete network.
+
+The unfilled reference cylinder has eight rings per turn and 48 meridians, showing only the far-facing half
+for the current camera elevation. It switches halves when the camera passes a pole. The demo has 17 ring arcs
+and 24 meridians: 41 guide paths, compared with 18 previously. Long history bounds ring count at 257. It stays
+behind the nodes, has no hit targets, and is omitted in 2D. Live 3D uses uniform scale rather than stretching
+its horizontal camera axis to fill the window; a rotation therefore preserves the cylinder's proportions.
+
+Navigation now follows the distinction in the official
+[Rhino 8 RotateView documentation](https://docs.mcneel.com/rhino/8/help/en-us/commands/rotateview.htm):
+ordinary right-drag orbits the view target; Ctrl + Shift + right-drag targets the grabbed object. The owner's
+left-drag object-orbit shortcut remains. Empty-space orbit uses the view target rather than a stale hovered
+node. The target is reconstructed at the viewport centre in camera space; pan and zoom adjust it. F centres
+the selected stage and establishes its target depth. Elevation is unrestricted and wraps smoothly, including
+over poles. Modifiers are re-read during a drag and each mode change rebases the gesture to prevent jumps.
+Shift + right-drag pans; Ctrl + right-drag zooms at the initial cursor. The middle button uses Rhino's documented
+[Pan preset](https://docs.mcneel.com/rhino/8/help/en-us/options/mouse.htm): middle pans, Shift/Alt rotates, Ctrl zooms.
+Arrow rotation is 6 degrees per key; Shift + arrows pans, PageUp/PageDown zoom, Home/0 resets. The collapsed Key
+describes these controls. This is still an orthographic SVG camera with world-axis yaw/elevation, not Rhino's
+entire perspective camera, configurable navigation system or CAD command set.
+
+Validation: the full JavaScript regression run passes 123 tests. Pipeline routing covers 432 hover sets /
+2,016 lines with no meeting pairs; 39 of 504 3D lines need a screen-space separation bend. Dense code-map
+collision and routing checks pass after resizing. Subsequent targeted checks cover enlarged detail dots,
+label containment at intermediate zooms, navigation mappings and worker handling; syntax/whitespace checks
+pass. No Python source changed; the preceding Python baseline remains 310 passing tests.
+
+Browser verification covers 2D/3D switching, enlarged nodes, removal of extra coils, 41 far-only grid paths,
+object-centred left-drag, full elevation, detail-file orbit, F, keyboard pan/orbit/zoom, Home, first-click Fit,
+closing details and resize between 600 and 1280 px. No browser errors observed. Detail-file drift is below
+0.2 px from rounding. Right-button
+modifier gestures and mid-drag rebasing need a manual mouse check: the browser automation exposes left-drag
+only. Proof screenshots in the visualization folder above: `grex-dense-rear-grid-3d-1280.png`,
+`grex-larger-nodes-2d-1280.png` and `grex-dense-rear-grid-600.png`.

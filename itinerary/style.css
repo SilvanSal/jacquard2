@@ -939,10 +939,11 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
 .g-cellwrap.is-open .g-sats, .g-cellwrap.is-open .g-cellcard, .g-cellwrap.is-open .g-cell-link { opacity: 1; transition: opacity .3s ease .34s; }
 .g-cell-link { position: absolute; height: 1px; background: #c9ccd1; }
 .g-sats { position: absolute; left: 0; top: 0; }
-.g-sat { position: absolute; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 999px; pointer-events: auto;
-  font-size: 11.5px; line-height: 16px; color: var(--g-ink-2); white-space: nowrap; transform: translate(-11px, -50%); }
-.g-sat.side-l { flex-direction: row-reverse; transform: translate(calc(-100% + 11px), -50%); }
-.g-sat.side-m { flex-direction: column-reverse; gap: 2px; transform: translate(-50%, calc(-100% + 11px)); }
+.g-sat { --dot-size: 14px; position: absolute; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 999px; pointer-events: auto;
+  font-size: 11.5px; line-height: 16px; color: var(--g-ink-2); white-space: nowrap; transform: translate(calc(-6px - var(--dot-size) / 2), -50%); }
+.g-sat.is-folder { --dot-size: 18px; }
+.g-sat.side-l { flex-direction: row-reverse; transform: translate(calc(-100% + 6px + var(--dot-size) / 2), -50%); }
+.g-sat.side-m { flex-direction: column-reverse; gap: 2px; transform: translate(-50%, calc(-100% + 3px + var(--dot-size) / 2)); }
 /* 3D (the helix): on a sphere round the step — further back: smaller dot, lighter; a name may sit a line above or below
    its dot (helix.js cellOrbit keeps the names apart); connectors from the body's rim, the back ones under the body */
 .g-sat.is-3d { opacity: var(--so, 1); width: max-content; }   /* (its name keeps its measured width wherever the dot is) */
@@ -952,8 +953,7 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
 .g-satln path { fill: none; stroke: #b9bdc4; stroke-width: 1; stroke-linecap: round; }
 .g-sat:hover, .g-sat:focus-visible { background: #f2f3f5; color: var(--g-ink); }
 .g-sat:focus-visible { outline-offset: 0; }
-.g-sat-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3d4148; box-shadow: 0 0 0 2.5px #fff; }
-.g-sat.is-folder .g-sat-dot { width: 11px; height: 11px; }
+.g-sat-dot { flex: none; width: var(--dot-size); height: var(--dot-size); border-radius: 50%; background: #3d4148; box-shadow: 0 0 0 2.5px #fff; }
 .g-sat.is-plan .g-sat-dot { background: #fff; border: 1px dashed var(--g-faint); }
 .g-sat.is-plan { color: var(--g-muted); }
 .g-sat-label { max-width: 190px; overflow: hidden; text-overflow: ellipsis; background: rgba(255, 255, 255, .86); border-radius: 4px; padding: 0 2px; }
@@ -2031,9 +2031,7 @@ pre.raw.rd-lines .src-l { display: block; }
 .g-tints path { fill: none; stroke-width: 105; stroke-linecap: round; opacity: .075; }
 .g-history .h-plane { fill: #91a6bc; fill-opacity: .023; stroke: #91a6bc; stroke-opacity: .15; stroke-width: .8; vector-effect: non-scaling-stroke; }
 .h-grid { pointer-events: none; }
-.h-grid path { fill: none; stroke: #b6bbc1; stroke-width: .75; vector-effect: non-scaling-stroke; }
-.h-grid .h-grid-front { stroke-opacity: .34; }
-.h-grid .h-grid-back { stroke-opacity: .14; }
+.h-grid path { fill: none; stroke: #b6bbc1; stroke-opacity: .32; stroke-width: .7; vector-effect: non-scaling-stroke; }
 .g-history:has(.h-grid) .h-plane { stroke: none; }
 .g-svg.is-cellmode .h-grid { opacity: .5; }
 .g-history .h-track { fill: none; stroke: var(--g-line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
@@ -2042,8 +2040,6 @@ pre.raw.rd-lines .src-l { display: block; }
 .h-future .h-marker { opacity: .3; }
 .h-label { font-size: 10px; transform: scale(var(--ps, 1)); font-weight: 500; fill: var(--g-muted); paint-order: stroke; stroke: var(--g-bg); stroke-width: 3px; }
 .h-current .h-label { fill: var(--g-ink); }
-.h-coil { fill: none; stroke: var(--g-muted); stroke-opacity: .32; stroke-width: 1; vector-effect: non-scaling-stroke; }
-.h-coil.is-done { stroke: var(--accent); stroke-opacity: .45; }
 .lg-helix { line-height: 1.6; max-width: 280px; }
 .g-route-status { position: absolute; left: 14px; bottom: 52px; max-width: calc(100% - 28px); margin: 0; color: var(--g-muted); font-size: 11px; pointer-events: none; }
 .g-svg[data-layout="helix"] .g-nodes .gs { transition: opacity .15s ease; }

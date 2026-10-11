@@ -68,7 +68,7 @@ test('passes are ordered from real change records, with drafts excluded and retr
   assert.deepEqual(HG.passes(data).map((p) => p.id), ['first-build', 'a', 'b']);
   const S = HG.scene({ ...data, slices: [{ id: 'S01', done: true }, { id: 'S02' }] });
   assert.equal(S.current, 2); assert.equal(S.turns.length, 4); assert.equal(S.turns[3].status, 'future');
-  assert.equal(S.coils.length, 2); assert.equal(S.coils[0].done, true);
+  assert.ok(!('coils' in S), 'piece counts are shown by the build loop, without decorative paths');
   assert.equal(JSON.stringify(S), JSON.stringify(HG.scene({ ...data, slices: [{ id: 'S01', done: true }, { id: 'S02' }] })));
 });
 
@@ -86,22 +86,23 @@ test('the projection keeps time rising, rotation changes depth and x, and all an
   assert.equal(HG.project(1, 0).y, HG.project(0, 1).y);
 });
 
-test('tilting moves the track, planes, grid and coils together and stays bounded', () => {
+test('free elevation moves the track, planes and far-side grid together, including over the poles', () => {
   const d = pipelineData(), a = HG.scene(d), b = HG.scene(d, 1, HG.DEFAULT_ANGLE, .6);
   assert.notEqual(a.K.at(600).y, b.K.at(600).y);
   assert.notEqual(a.turns[0].plane, b.turns[0].plane);
-  assert.notEqual(a.coils[0].d, b.coils[0].d);
-  assert.notEqual(a.grid.rings[0].front, b.grid.rings[0].front);
+  assert.notEqual(a.grid.rings[0].d, b.grid.rings[0].d);
   assert.equal(a.K.at(600).x, b.K.at(600).x);
-  for (const tilt of [-10, -.65, 0, .6, 10]) {
+  for (const tilt of [-10, -.65, 0, .6, Math.PI / 2, 2.5, 10]) {
     const s = HG.scene(d, 1, 1.2, tilt), wide = HG.scene(d, 2, 1.2, tilt);
-    assert.ok(s.tilt >= -.65 && s.tilt <= .75);
+    assert.ok(s.tilt >= -Math.PI && s.tilt <= Math.PI);
     assert.equal(s.K.at(900).y, wide.K.at(900).y);
     s.grid.rings.forEach((ring, i) => {
-      ring.frontPoints.forEach((p, j) => assert.equal(p.y, wide.grid.rings[i].frontPoints[j].y));
-      assert.ok(Math.hypot(ring.frontPoints.at(-1).x - ring.backPoints[0].x, ring.frontPoints.at(-1).y - ring.backPoints[0].y) < 1e-9);
-      assert.ok(Math.hypot(ring.backPoints.at(-1).x - ring.frontPoints[0].x, ring.backPoints.at(-1).y - ring.frontPoints[0].y) < 1e-9);
+      ring.points.forEach((p, j) => {
+        assert.equal(p.y, wide.grid.rings[i].points[j].y);
+        assert.ok(p.facing <= 1e-10, 'all ring samples face away from the camera');
+      });
     });
+    s.grid.meridians.forEach((line) => assert.ok(line.depth <= 1e-10, 'no front-facing meridians'));
     for (const turn of s.turns) for (const p of turn.points) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
     assert.ok(Math.abs(s.turns[0].points.at(-1).y - s.turns[1].points[0].y) < 1e-9);
   }
@@ -146,16 +147,15 @@ test('orbiting a file keeps its label clear of the stationary detail card', () =
   }
 });
 
-test('the reference cylinder rotates with the helix and stays sparse with long history', () => {
+test('the far-side cylinder is dense enough for orientation and stays bounded with long history', () => {
   const d = pipelineData(), a = HG.scene(d), b = HG.scene(d, 1, HG.DEFAULT_ANGLE + .8);
   assert.notEqual(a.grid.meridians[0].points[0].x, b.grid.meridians[0].points[0].x);
   assert.notEqual(a.grid.meridians[0].depth, b.grid.meridians[0].depth);
-  // A meridian shares the helix's radial direction and time axis, just outside its 560-unit radius.
-  const p = a.K.at(0), q = a.grid.meridians[0].points[0];
-  assert.ok(Math.abs((q.x - 720) / (p.x - 720) - 610 / 560) < 1e-9);
+  assert.equal(a.grid.rings.length, 17, 'eight rings per displayed turn');
+  assert.equal(a.grid.meridians.length, 24, 'half of 48 meridians face away');
   a.grid.meridians.forEach((line) => assert.equal(line.points[0].x, line.points[1].x));
   const many = HG.scene({ changes: Array.from({ length: 100 }, (_, i) => ({ id: `c${i}`, status: 'done' })) });
-  assert.ok(many.grid.rings.length <= 65, 'scenery remains bounded instead of adding a dense grid');
+  assert.ok(many.grid.rings.length <= 257, 'long history keeps scenery bounded');
   assert.equal(many.grid.rings.at(-1).time, many.turns.length, 'the last ring still closes the cylinder');
 });
 
@@ -180,6 +180,15 @@ test('pipeline labels clear other labels and stage bodies at narrow and wide wid
     });
     for (let i = 0; i < G.stages.length; i++) {
       const n = G.stages[i];
+      // Check the text at intermediate zooms too: a box measured only at maximum scale can miss drifting text.
+      const L = n.lab, w = Math.max(...n.lines.map((t) => t.length * 12 * .56)), h = n.lines.length * 14 + 2;
+      const x0 = L.anchor === 'start' ? L.tx : L.anchor === 'end' ? L.tx - w : L.tx - w / 2;
+      for (const scale of [1, 1.5, angle == null ? 1.5 : 2.4]) {
+        const box = { x0: L.ox + (x0 - L.ox) * scale, x1: L.ox + (x0 + w - L.ox) * scale,
+          y0: L.oy + (L.ty - L.oy) * scale, y1: L.oy + (L.ty + h - L.oy) * scale };
+        assert.ok(box.x0 >= L.x0 - 1e-7 && box.x1 <= L.x1 + 1e-7 && box.y0 >= L.y0 - 1e-7 && box.y1 <= L.y1 + 1e-7,
+          `${n.sid} escapes its reserved box at zoom label scale ${scale}`);
+      }
       for (const m of G.stages) {
         const size = [1, 1.5, 1.5, 1.95, 2.55, 3][m.level];
         const k = m.vis === 'future' || m.vis === 'skipped' ? .7 : m.vis === 'next' ? .82 : 1;

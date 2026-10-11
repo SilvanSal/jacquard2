@@ -6,12 +6,32 @@ test('Rhino mouse modifiers, 2D pan, and the left-drag orbit shortcut', () => {
   assert.equal(HG.gestureMode({ button: 2 }), 'orbit');
   assert.equal(HG.gestureMode({ button: 2, shiftKey: true }), 'pan');
   assert.equal(HG.gestureMode({ button: 2, ctrlKey: true }), 'zoom');
-  assert.equal(HG.gestureMode({ button: 2, ctrlKey: true, shiftKey: true }), 'orbit');
+  assert.equal(HG.gestureMode({ button: 2, ctrlKey: true, shiftKey: true }), 'orbit-object');
   assert.equal(HG.gestureMode({ button: 2, metaKey: true }), 'zoom');
   assert.equal(HG.gestureMode({ button: 2, helix: false }), 'pan');
-  assert.equal(HG.gestureMode({ button: 0 }), 'orbit');
+  assert.equal(HG.gestureMode({ button: 0 }), 'orbit-object');
   assert.equal(HG.gestureMode({ button: 0, shiftKey: true }), 'pan');
-  assert.equal(HG.gestureMode({ button: 1 }), 'zoom');
+  assert.equal(HG.gestureMode({ button: 1 }), 'pan');
+  assert.equal(HG.gestureMode({ button: 1, shiftKey: true }), 'orbit');
+  assert.equal(HG.gestureMode({ button: 1, altKey: true }), 'orbit');
+  assert.equal(HG.gestureMode({ button: 1, ctrlKey: true }), 'zoom');
+});
+
+test('view targets unproject at any angle; pan moves the target and orbit preserves its screen position', () => {
+  for (const tilt of [-2.5, -.4, 0, Math.PI / 2, 2.4]) for (const sx of [.5, 2]) {
+    const o = { angle: 1.1, tilt, sx, pivot: 2.5 }, original = { x: 320, z: -410, time: 2.7 };
+    const P = HG.projectWorld(original, o), Q = HG.unprojectWorld(P, P.depth, o);
+    assert.ok(Math.hypot(Q.x - original.x, Q.z - original.z) < 1e-9);
+    assert.ok(Math.abs(Q.time - original.time) < 1e-9);
+    const view = { x: 130, y: -55, k: .8 }, screen = { x: 650, y: 330 };
+    const target = HG.unprojectWorld({ x: (screen.x - view.x) / view.k, y: (screen.y - view.y) / view.k }, P.depth, o);
+    const after = HG.projectWorld(target, { ...o, angle: 2.1, tilt: tilt + .8 });
+    const next = HG.anchorView(view, screen, after);
+    assert.ok(Math.abs(next.x + after.x * next.k - screen.x) < 1e-9);
+    assert.ok(Math.abs(next.y + after.y * next.k - screen.y) < 1e-9);
+    const panTarget = HG.unprojectWorld({ x: (screen.x - view.x - 70) / view.k, y: (screen.y - view.y + 50) / view.k }, P.depth, o);
+    assert.notDeepEqual(panTarget, target, 'panning moves the view target through the scene');
+  }
 });
 
 test('a grabbed object stays at the same screen point through yaw and tilt at every zoom', () => {

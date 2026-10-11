@@ -5,12 +5,12 @@
   const TAU = Math.PI * 2;
   const DEFAULT_ANGLE = -0.48;
   const DEFAULT_TILT = Math.asin(95 / 560);
-  const clampTilt = (v) => Math.max(-0.65, Math.min(0.75, v));
-  function gestureMode({ button = 0, shiftKey = false, ctrlKey = false, metaKey = false, helix = true }) {
+  const clampTilt = (v) => Math.atan2(Math.sin(v), Math.cos(v)); // free elevation, with no pole singularity
+  function gestureMode({ button = 0, shiftKey = false, altKey = false, ctrlKey = false, metaKey = false, helix = true }) {
     const ctrl = ctrlKey || metaKey;
-    if (button === 2) return ctrl && shiftKey && helix ? 'orbit' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit';
-    if (button === 1) return 'zoom';
-    return helix && !shiftKey && !ctrl ? 'orbit' : 'pan';
+    if (button === 2) return ctrl && shiftKey && helix ? 'orbit-object' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit';
+    if (button === 1) return ctrl ? 'zoom' : (shiftKey || altKey) && helix ? 'orbit' : 'pan';
+    return helix && !shiftKey && !ctrl ? 'orbit-object' : 'pan';
   }
   const anchorView = (view, before, after) => ({ k: view.k, x: before.x - after.x * view.k, y: before.y - after.y * view.k });
   const COLOURS = ['#8fa5bc', '#8eb4a4', '#b3a0c3', '#c7b589', '#92acbf', '#b69d9c'];
@@ -38,6 +38,17 @@
     const elevation = clampTilt(tilt);
     return { x: (720 + x) * sx,
       y: 580 - pivot * 1100 - (time - pivot) * 1100 * Math.cos(elevation) / Math.cos(DEFAULT_TILT) + z * Math.sin(elevation) };
+  }
+  function projectWorld(p, o) {
+    const c = Math.cos(o.angle), s = Math.sin(o.angle), e = o.tilt, pivot = o.pivot || 0;
+    const x = p.x * c - p.z * s, z = p.x * s + p.z * c, height = (p.time - pivot) * 1100 / Math.cos(DEFAULT_TILT);
+    return { ...camera(x, z, p.time, o.sx, e, pivot), depth: z * Math.cos(e) + height * Math.sin(e) };
+  }
+  function unprojectWorld(p, depth, o) {
+    const e = o.tilt, pivot = o.pivot || 0, x = p.x / o.sx - 720;
+    const y = 580 - pivot * 1100 - p.y, height = y * Math.cos(e) + depth * Math.sin(e), z = -y * Math.sin(e) + depth * Math.cos(e);
+    const c = Math.cos(o.angle), s = Math.sin(o.angle);
+    return { x: x * c + z * s, z: -x * s + z * c, time: pivot + height * Math.cos(DEFAULT_TILT) / 1100 };
   }
   function project(t, pass, sx = 1, angle = DEFAULT_ANGLE, tilt = DEFAULT_TILT, pivot = 0) {
     const a = -2.28 + TAU * t + angle;
@@ -69,24 +80,26 @@
       fromBase: (v) => Math.max(0, Math.min(1, v)) * L, d,
       samples: (step) => Array.from({ length: Math.ceil(L / step) + 1 }, (_, i) => at(Math.min(L, i * step))) };
   }
-  // An unfilled reference cylinder, slightly outside the track and piece coils. Rings are rotationally symmetric;
-  // meridians turn with the same yaw as the helix. It is scenery, not another set of project states.
+  // An unfilled reference cylinder outside the track, with only the opposed half visible. Ring count stays bounded.
   function cylinderGrid(sx, angle, tilt, pivot, start, end) {
-    const radius = 610, step = Math.max(0.5, Math.ceil((end - start) * 2 / 64) / 2);
+    const radius = 610, step = Math.max(0.125, Math.ceil((end - start) * 8 / 256) / 8), ce = Math.cos(tilt);
     const at = (theta, time) => camera(radius * Math.cos(theta), radius * Math.sin(theta), time, sx, tilt, pivot);
     const times = [];
     for (let time = start; time < end; time += step) times.push(time);
     times.push(end);
     const rings = times.map((time) => {
-      const front = Array.from({ length: 33 }, (_, i) => at(i / 32 * Math.PI, time));
-      const back = Array.from({ length: 33 }, (_, i) => at(Math.PI + i / 32 * Math.PI, time));
-      return { time, front: path(front), back: path(back), frontPoints: front, backPoints: back };
+      const theta0 = ce >= 0 ? Math.PI : 0;
+      const points = Array.from({ length: 49 }, (_, i) => {
+        const theta = theta0 + i / 48 * Math.PI;
+        return { ...at(theta, time), facing: Math.sin(theta) * ce };
+      });
+      return { time, d: path(points), points };
     });
-    const meridians = Array.from({ length: 8 }, (_, i) => {
-      const theta = -2.28 + angle + i / 8 * TAU, depth = Math.sin(theta);
+    const meridians = Array.from({ length: 48 }, (_, i) => {
+      const theta = -2.28 + angle + i / 48 * TAU, depth = Math.sin(theta) * ce;
       const points = [at(theta, start), at(theta, end)];
       return { depth, d: path(points), points };
-    });
+    }).filter((line) => line.depth <= 1e-10);
     return { rings, meridians };
   }
   function scene(data, sx = 1, angle = DEFAULT_ANGLE, tilt = DEFAULT_TILT) {
@@ -101,19 +114,8 @@
       return { ...p, index: i, current: i === current, d: path(points), plane: path(plane, true),
         labelX: planeCentre.x, labelY: planeCentre.y + 22, markers, points };
     });
-    // One small coil for each real piece. No invented future pieces.
-    const coils = (data.slices || []).map((piece, i, list) => {
-      const t0 = 0.63 + i / Math.max(1, list.length) * 0.20;
-      const t1 = 0.63 + (i + 1) / Math.max(1, list.length) * 0.20;
-      const points = Array.from({ length: 65 }, (_, j) => {
-        const f = j / 64, t = t0 + (t1 - t0) * f, a = -2.28 + TAU * t + angle;
-        const coil = f * TAU, radius = 560 + Math.cos(coil) * 32;
-        return camera(Math.cos(a) * radius, Math.sin(a) * radius, current + t + Math.sin(coil) * 32 / 1100, sx, tilt, pivot);
-      });
-      return { id: piece.id, done: !!piece.done, title: piece.title || piece.id, d: path(points) };
-    });
     const grid = cylinderGrid(sx, angle, tilt, pivot, 0, turns.length);
-    return { K, turns, current, coils, grid, angle, tilt: clampTilt(tilt) };
+    return { K, turns, current, grid, angle, tilt: clampTilt(tilt) };
   }
   /* ── Relation lines: a star from the pointed step, one cubic each, never crossing ──
    * Every set of relation lines drawn at once shares the pointed step (or file) S as one end. Each line is ONE cubic
@@ -441,7 +443,7 @@
   }
   function cellOrbit(items, o) {
     const m = items.length, R = o.radius, yaw = (o.angle ?? DEFAULT_ANGLE) - DEFAULT_ANGLE, e = clampTilt(o.tilt ?? DEFAULT_TILT);
-    const rBody = o.body + 10, DOT = 7, LH = 9, GAP = 9;
+    const rBody = o.body + 10, DOT = 11, LH = 9, GAP = 13;
     const P = items.map((it, i) => {
       const q = orbitPoint(i, m, yaw, e);
       return { i, x: q.x * R, y: q.y * R, depth: q.depth, ux: q.x, uy: -0.8 * (1 - 2 * (i + 0.5) / Math.max(1, m)) || -1 };
@@ -493,7 +495,7 @@
     }
     return placed;
   }
-  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
+  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, projectWorld, unprojectWorld, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ItineraryHelix = api;
   else if (typeof self !== 'undefined') self.ItineraryHelix = api;
