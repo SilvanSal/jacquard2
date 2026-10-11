@@ -2000,3 +2000,19 @@ pre.raw.rd-lines .src-l { display: block; }
 .lp-key .co-new { stroke-dasharray: 2 1.6; }
 .lp-new { font-size: 11px; color: var(--accent); }
 .lp-guard .ab-btn { margin-top: 6px; }
+
+/* Phase washes sit behind everything and carry no hit targets. */
+.g-tints { pointer-events: none; }
+.g-tints path { fill: none; stroke-width: 105; stroke-linecap: round; opacity: .075; }
+.g-history .h-plane { fill: #91a6bc; fill-opacity: .023; stroke: #91a6bc; stroke-opacity: .15; stroke-width: .8; vector-effect: non-scaling-stroke; }
+.g-history .h-track { fill: none; stroke: var(--g-line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.h-past .h-track, .h-past .h-marker { opacity: .26; }
+.h-future .h-track { stroke-dasharray: 2 5; opacity: .40; }
+.h-future .h-marker { opacity: .3; }
+.h-label { font-size: 10px; transform: scale(var(--ps, 1)); font-weight: 500; fill: var(--g-muted); paint-order: stroke; stroke: var(--g-bg); stroke-width: 3px; }
+.h-current .h-label { fill: var(--g-ink); }
+.h-coil { fill: none; stroke: var(--g-muted); stroke-opacity: .32; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.h-coil.is-done { stroke: var(--accent); stroke-opacity: .45; }
+.lg-helix { line-height: 1.6; max-width: 280px; }
+.g-svg[data-layout="helix"] .g-nodes .gs { transition: opacity .15s ease; }
+@media (prefers-reduced-motion: reduce) { .g-svg[data-layout="helix"] .g-nodes .gs { transition: none; } }

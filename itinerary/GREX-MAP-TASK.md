@@ -39,3 +39,22 @@ enough that the page still reads as white and text contrast is unaffected). The 
 Organic shows both loops and stays readable on the demo and on this repository; the 3D view renders the demo's
 passes and pieces; `node --check`, `test_structure_map.cjs` (+ new deterministic tests for the oval and the helix
 projection) and `python -B -m unittest discover` pass; screenshots at 1280 and 600 px checked.
+
+## Implementation / handoff — 2026-10-11
+
+Built on `graph-mode` after the measured change-loop work. `helix.js` contains deterministic oval geometry,
+time projection, pass extraction and per-piece coils; `graph.js` reuses the existing planets, labels, halos,
+selection, cells, lens and relation routing. `app.js` supplies the already-generated change records. The map
+menu contains 2D / 3D; `?dim=3d` opens the helix. Plain repositories keep their code map.
+
+Drag rotates; Shift+drag pans; wheel/pinch zooms; Left/Right rotates from keyboard focus; Fit / 0 resets.
+The current turn fits for legibility, with earlier and possible next turns available by panning or zooming out.
+Earlier turns show neutral phase markers and their recorded change label/status. They deliberately do not
+reuse today's stage completion or test results as historical facts: those snapshots were never saved. Drafts
+and unreadable records do not create passes; retrying a change does not create another pass.
+
+Validation: 310 Python tests pass; the existing 92 UI/diagram JavaScript tests pass; the 13 map tests include
+closed clockwise geometry, both loop paths, stable placement, pass ordering/deduplication, depth/rotation,
+label clearance (including phase body ornaments and the piece count), and the real repository layout. Browser
+checks at 1280 and 600 px cover both layouts, drag and keyboard rotation, reset, Shift selection, step details,
+the document lens and returning to the map. Screenshot artifacts are saved in the Codex visualization folder.

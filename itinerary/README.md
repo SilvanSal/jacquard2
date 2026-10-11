@@ -102,15 +102,18 @@ spreads the map sideways only (sizes and heights stay). `test_structure_map.cjs`
 choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` builds it from `stages.json` +
 `state.json` every time, and it never moves on its own (no physics).
 
-- **The flow line is the owner's hand-drawn stroke, laid on its side.** `owner-spline.json` holds the stroke traced
-  from the owner's drawing (48 arc-length-equidistant points, portrait as drawn). Screens are landscape, so the map
-  turns it 90° counter-clockwise — a pure rotation with uniform scale, never mirrored, stretched or varied — so its
-  start is on the left and it reads left → right: a low hill, a long descent to the bottom, a big round belly on the
-  right (travelled counter-clockwise), and the small curl that hooks back into the middle. Steps sit along it by arc
-  length, phases as contiguous stretches with a little more space between them: the phases before the per-piece loop
-  on the hill and the descent, the build loop in the belly (the belly *is* the loop — its note "↻ every piece · 1 of 3
-  done" sits inside it), the last phase from the top of the belly into the curl, the iteration loop at the curl's end
-  ("↺ then the next change"). The stroke is light grey ahead and ink where the project has been.
+- **Organic is a closed clockwise oval.** Phases 01–06 follow one track; the return arrow closes it with
+  "then the next change". Phase 05 has an attached inner ring carrying the real piece count. The track is grey
+  ahead and ink where the project has been. Six faint washes distinguish phases. This replaces the original
+  open hand-drawn stroke, following `GREX-MAP-TASK.md`; its source drawing is retained as a reference.
+- **Map view → Dimensions → 3D** (`&dim=3d`) projects the same steps onto a helix. Time rises: one turn for the
+  first build, then one per non-draft change record in `state.changes` (from `specs/changes/`), ordered by creation
+  time and ID. Retries do not add turns. Each real piece has a small coil on the current turn. Earlier turns are
+  faint records with neutral phase markers, not reconstructed historical code or invented step results; the
+  next turn is a dotted possibility. The current pass is fitted for reading; pan or zoom out to inspect history.
+  Drag or Left/Right rotates around time; Shift+drag pans, wheel/pinch zooms, Fit or 0 restores the initial view.
+  Step details, selection, the document lens and Back/Escape keep the existing interactions. Projection is local,
+  deterministic SVG (`helix.js`), with no new library or background rotation; reduced motion is respected.
 - **Steps are circles on the stroke** (a little larger when the step weighs more: outputs, helpers, decisions), each
   name beside its circle. The names keep a free band on the stroke's exterior side (where the relation stubs lift
   off, below), so they take the other side: above the hill, above the descent, outside the curl — and, in the belly,
@@ -164,7 +167,7 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
 - **Your decisions** are a tiny dot at a circle's upper right (filled = answered, warm = waiting, open = coming up);
   the tooltip says so and the step's panel has the details.
 - **Two layouts: Organic | Linear.** The first control in the **Map view** menu (its button names the layout in
-  use) switches the map between the owner's hand-drawn line (**Organic**, the default) and **Linear** — rows with right
+  use) switches the 2D map between the closed oval (**Organic**, the default) and **Linear** — rows with right
   angles, sometimes the more legible reading. `&layout=linear|organic` links straight to one; the choice is remembered
   per browser (`localStorage`, guarded). Switching cross-fades the map (170 ms; instant with reduced motion), fits it
   again, keeps the pointed node lit and reopens an open step cell or phase card on the new map. Everything else is the

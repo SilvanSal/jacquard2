@@ -545,7 +545,7 @@
   }
 
   // ───────── model + layout ─────────
-  function buildGraph(d, layout, need, kd, sx = 1) {
+  function buildGraph(d, layout, need, kd, sx = 1, scene = null) {
     const { CAT } = d;
     if (layout === 'linear') linScale(kd);
     const feature = d.feature || '[feature]';
@@ -983,7 +983,8 @@
         lin: { rows, need: nd, zones: (z) => (z === 't' ? zt : laneN(z)), laneY, colL, colR, vias } };
     }
     if (layout === 'linear') return linear();
-    const K = stroke(sx);
+    const HG = window.ItineraryHelix;
+    const K = scene ? scene.K : HG ? HG.track(sx) : stroke(sx);
     const isLoopPh = (ph) => CAT.stages.some((s) => s.phase === ph.id && s.per_slice);
     const li = phases.findIndex(isLoopPh);
     const part = (q) => (li < 0 ? 'pre' : phases.indexOf(q.ph) < li ? 'pre' : phases.indexOf(q.ph) === li ? 'loop' : 'post');
@@ -1000,13 +1001,19 @@
       const [a, b] = RG[g];
       ix.forEach((i, k) => { uOf[i] = ix.length === 1 ? (a + b) / 2 : a + (b - a) * (w[k] / u); });
     });
-    const pos = uOf;
+    // A closed clockwise oval: phases stay contiguous, with air between them.
+    // The helix shares this sequence; only its projection changes.
+    let progress = 0;
+    const weights = seq.map((q, i) => { if (i) progress += 1 + (q.ph !== seq[i - 1].ph ? PGAP : 0); return progress; });
+    const pos = HG ? weights.map((w) => 0.025 + 0.91 * w / Math.max(1, progress)) : uOf;
     const sOf = (v) => K.fromBase(v);   // a share of the unstretched stroke: the step keeps its height when stretched
     const LH = 14;                       // step label line height
     const stages = seq.map(({ a, ph }, i) => {
       const s = sOf(pos[i]);
       const g = K.at(s);
-      return makeStage(a, ph, i, g.x, g.y, s, { th: g.th, part: part(seq[i]), out: K.right(s).map((v) => -v), rgt: K.right(s) });
+      const n = makeStage(a, ph, i, g.x, g.y, s, { th: g.th, part: part(seq[i]), out: K.right(s).map((v) => -v), rgt: K.right(s), depth: g.depth || 0 });
+      if (scene) n.R *= g.scale;
+      return n;
     });
     liveAlerts(stages);
 
@@ -1018,12 +1025,13 @@
      * halos, the names placed so far and (lightly) the file trees; the cheapest wins. Boxes are measured as drawn
      * at the fitted view (names grow up to LS_MAX when zoomed out). ── */
     const PF = `600 10px ${font}`, EF = `500 10px ${font}`;
+    const nameScale = scene ? 2.4 : LS_MAX, phaseScale = scene ? 2.2 : PS_MAX;
     const strokePts = K.samples(5);
     const SB = strokePts.reduce((o, p) => ({ x0: Math.min(o.x0, p.x), y0: Math.min(o.y0, p.y), x1: Math.max(o.x1, p.x), y1: Math.max(o.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
     // obstacles: points with a weight (the stroke 22 · the stub band 9)
     const obst = strokePts.map((p) => ({ x: p.x, y: p.y, w: 22 }));
     for (let s0 = 0; s0 <= K.L; s0 += 9) [12, LANE[0] + 2, LANE[1] + 2, LANE[2] + 1].forEach((dd) => { const q = K.off(s0, dd); obst.push({ x: q.x, y: q.y, w: 9 }); });
-    const circles = stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: coreR(n.vis, n.R) + 3, h: ['current', 'waiting'].includes(n.vis) ? n.R * reach(n) * 1.05 : ['partial', 'next'].includes(n.vis) ? n.R * reach(n) * 0.8 : 0 }));
+    const circles = stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: ornOut(n) + 3, h: ['current', 'waiting'].includes(n.vis) ? n.R * reach(n) * 1.05 : ['partial', 'next'].includes(n.vis) ? n.R * reach(n) * 0.8 : 0 }));
     const hard = [], soft = [];
     const inter = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
     function cost(b, self, wSoft = 0.02) {
@@ -1032,10 +1040,10 @@
       for (const q of circles) {
         if (q.id === self) continue;
         const dx = Math.max(b.x0 - q.x, 0, q.x - b.x1), dy = Math.max(b.y0 - q.y, 0, q.y - b.y1), dq = Math.hypot(dx, dy);
-        if (dq < q.r + 2) c += 60;
+        if (dq < q.r + 2) c += 100000;
         else if (dq < q.h) c += 30;           // another step's living halo
       }
-      hard.forEach((h) => { c += inter(b, h) * 0.5; });
+      hard.forEach((h) => { const area = inter(b, h); if (area > 0) c += 100000 + area; });
       soft.forEach((h) => { c += inter(b, h) * wSoft; });
       // the map is wider than tall and fitted by its height: a name that reaches past the stroke's top or bottom
       // makes the whole map smaller (sideways it costs less)
@@ -1077,11 +1085,11 @@
       // in the belly the names go outside the loop, beyond the stub band (inside, the loop is too narrow); elsewhere
       // on the side away from the stub band
       const outer = n.part === 'loop';
-      [[1, outer ? 12 : 0, [0, 12, 26]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
+      [[1, outer ? 12 : 0, [0, 12, 26, 55, 95]], [-1, outer ? 0 : 10, [LANE[2] - cr, LANE[2] + 12 - cr, 80, 125]]].forEach(([sgn, sideCost, fars]) => [0, 25, -25, 50, -50, 75, -75].forEach((ang) => fars.forEach((far, fi) => {
         const uu = rot([n.out[0] * sgn, n.out[1] * sgn], ang * DEG);
         const dd = Math.max(cr, ornOut(n) - 3) + 7 + far;   // clear of its phase's body (planetSvg: ornaments, ring, orbit)
         if (sgn < 0) far = fi * 12;
-        const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, LS_MAX, n.x);
+        const lab = lean(n.x + uu[0] * dd, n.y + uu[1] * dd, uu[0], uu[1], w, h, nameScale, n.x);
         let c = sideCost + Math.abs(ang) / 25 * 1.6 + far / 12 * 1.4 + cost(lab, n.id);
         let tree = null;
         if (n.items.length) {
@@ -1130,7 +1138,7 @@
           const w = numW + Math.max(...lines.map(capW)), h = lines.length * 13 - 1;
           [[1, inn ? 6 : 0, [LANE[2] + 10, LANE[2] + 24, LANE[2] + 41, LANE[2] + 63]], [-1, inn ? 0 : 5, [30, 46, 64, 86]]].forEach(([sgn, sc0, dds]) => [0, 30, -30, 60, -60].forEach((ang) => dds.forEach((dd, di) => {
             const uu = rot([o[0] * sgn, o[1] * sgn], ang * DEG);
-            const b = lean(back.x + uu[0] * dd, back.y + uu[1] * dd, uu[0], uu[1], w, h, PS_MAX);
+            const b = lean(back.x + uu[0] * dd, back.y + uu[1] * dd, uu[0], uu[1], w, h, phaseScale);
             const dOwn = near(b, own), dFor = near(b, foreign);
             // two phase names never stack: each keeps a clear field round it from the others
             const fat = { x0: b.x0 - 22, y0: b.y0 - 18, x1: b.x1 + 22, y1: b.y1 + 18 };
@@ -1144,13 +1152,13 @@
       regions.push({ ph, index, lines: best.lines, numW, lx: best.b.tx, ly: best.b.ty + 9.5, ox: best.b.ox, oy: best.b.oy, anchor: best.b.anchor, box: best.b });
     });
     // a quiet label near a point (the loops' notes), placed by the same rule
-    function note(x, y, text, dirs, extra = 0, grid = 0) {
-      const w = measure(text, EF) + text.length * 0.3, h = 12;
+    function note(x, y, text, dirs, extra = 0, grid = 0, lines = [text]) {
+      const w = Math.max(...lines.map((t) => measure(t, EF) + t.length * 0.3)), h = 12 * lines.length;
       let best = null;
       const offs = [[0, 0]];
       for (let gx = -grid; gx <= grid; gx += 20) for (let gy = -grid; gy <= grid; gy += 16) if (gx || gy) offs.push([gx, gy]);
       offs.forEach(([gx, gy]) => dirs.forEach(([ux, uy], k) => [0, 10, 22].forEach((dd) => {
-        const b = lean(x + gx + ux * dd, y + gy + uy * dd, ux, uy, w, h, PS_MAX);
+        const b = lean(x + gx + ux * dd, y + gy + uy * dd, ux, uy, w, h, phaseScale);
         const c = k * 1.5 + dd / 10 + Math.hypot(gx, gy) / 25 + cost(b, null) + extra;
         if (!best || c < best.c) best = { c, b };
       })));
@@ -1163,8 +1171,15 @@
     stages.forEach((n, i) => { if (reached(n)) front = i; });
     const last = stages[stages.length - 1];
     const sEnd = front < 0 ? 0 : front === stages.length - 1 && past(last) ? K.L : stages[front].s;
-    edges.push({ id: 'e:stroke', a: '', b: '', cls: 'e-flow e-stroke', d: K.d(0, K.L) });
-    if (sEnd > 0) edges.push({ id: 'e:trail', a: '', b: '', cls: 'e-flow e-stroke is-trail', d: K.d(0, sEnd) });
+    const addFlow = (id, cls, end) => {
+      if (!scene) { edges.push({ id, a: '', b: '', cls, d: K.d(0, end) }); return; }
+      for (let s = 0, i = 0; s < end; s += 60, i++) {
+        const e = Math.min(end, s + 60), depth = K.at((s + e) / 2).depth;
+        edges.push({ id: `${id}:${i}`, a: '', b: '', cls, opacity: 0.72 + depth * 0.28, d: K.d(s, e) });
+      }
+    };
+    addFlow('e:stroke', 'e-flow e-stroke', K.L);
+    if (sEnd > 0) addFlow('e:trail', 'e-flow e-stroke is-trail', sEnd);
     // each step's own stretch of the line (from the step before to the step after), drawn while it is pointed at
     stages.forEach((n, i) => {
       const s0 = i ? stages[i - 1].s : 0, s1 = stages[i + 1] ? stages[i + 1].s : K.L;
@@ -1182,15 +1197,24 @@
       for (let s0 = a.s - 60; s0 <= b.s + 60; s0 += 10) { const p = K.at(s0); cx += p.x; cy += p.y; k++; }
       cx /= k; cy /= k;
       const text = sl.length ? `↻ every piece · ${piecesDone} of ${sl.length} done` : '↻ every piece';
-      const lb = note(cx, cy, text, [[0, 0]], 0, 100);
-      edges.push({ id: `e:loop:${a.id}`, a: a.id, b: b.id, cls: 'e-loop e-note e-pieces', label: text, lx: lb.tx, ly: lb.ty + 9, anchor: lb.anchor, ox: lb.ox, oy: lb.oy, always: true, tip: ph.loop || 'Repeats for every piece' });
+      // An attached inner ring makes the piece loop visible without hovering.
+      const mid = K.at((a.s + b.s) / 2);
+      if (!scene && HG) { cx = mid.x + (720 * sx - mid.x) * 0.40; cy = mid.y + (370 - mid.y) * 0.40; }
+      const labelLines = sl.length ? ['↻ every piece', `${piecesDone} of ${sl.length} done`] : [text];
+      const lb = note(cx, cy, text, [[0, 0]], 0, 180, labelLines);
+      const ringPath = !scene && HG ? HG.path(Array.from({ length: 81 }, (_, i) => ({ x: cx + 160 * sx * Math.cos(i / 80 * TAU), y: cy + 80 * Math.sin(i / 80 * TAU) })), true) : null;
+      edges.push({ id: `e:loop:${a.id}`, a: a.id, b: b.id, cls: 'e-loop e-pieces', d: ringPath, arrow: !!ringPath, label: text, labelLines, labelBox: lb, lx: lb.tx, ly: lb.ty + 9, anchor: lb.anchor, ox: lb.ox, oy: lb.oy, always: true, tip: ph.loop || 'Repeats for every piece' });
+      if (ringPath) {
+        const dx = mid.x - cx, dy = mid.y - cy, q = 1 / Math.sqrt((dx / (160 * sx)) ** 2 + (dy / 80) ** 2);
+        edges.push({ id: 'e:piece-attach', a: a.id, b: b.id, cls: 'e-loop e-pieces', d: `M${r1(mid.x)} ${r1(mid.y)} L${r1(cx + dx * q)} ${r1(cy + dy * q)}` });
+      }
       grow(lb);
     }
     // the iteration loop: the curl at the end of the stroke, with its note; the ways back appear while you point
     const curl = K.at(K.L), curl2 = K.at(K.L - 60);
     const cxl = (curl.x + curl2.x) / 2, cyl = (curl.y + curl2.y) / 2;
     const nb = note(cxl, cyl, '↺ then the next change', [[1, 0], [0, -1], [-1, 0], [0, 1]], 0, 40);
-    edges.push({ id: 'e:iter-label', a: last.id, b: last.id, cls: 'e-loop e-iter e-note', label: '↺ then the next change', lx: nb.tx, ly: nb.ty + 9, anchor: nb.anchor, ox: nb.ox, oy: nb.oy, always: true });
+    edges.push({ id: 'e:iter-label', a: last.id, b: stages[0].id, cls: 'e-loop e-iter', d: !scene && HG ? K.d(last.s, K.L) + ' ' + K.d(0, stages[0].s) : null, arrow: !scene && !!HG, label: '↺ then the next change', lx: nb.tx, ly: nb.ty + 9, anchor: nb.anchor, ox: nb.ox, oy: nb.oy, always: true });
     grow(nb);
     // the ways back, the relations (what a step reads, who reads what it makes) and the neighbourhoods
     const adj = relate(stages);
@@ -1212,6 +1236,7 @@
     const M = 22, MY = 8;
     const bounds = { x: fit.x0 - M, y: fit.y0 - MY, w: fit.x1 - fit.x0 + 2 * M, h: fit.y1 - fit.y0 + 2 * MY };
     grow(fit);
+    if (scene) scene.turns.forEach((turn) => turn.points.forEach((p) => grow({ x0: p.x - 80, x1: p.x + 80, y0: p.y - 80, y1: p.y + 80 })));
     const extent = { x: ext.x0 - M, y: ext.y0 - M, w: ext.x1 - ext.x0 + 2 * M, h: ext.y1 - ext.y0 + 2 * M };
     // what the relation chords route around: every name / note box (as drawn at its largest), the circles, the stroke
     // (a step's name is a little wider when it lights up in semibold / bold: its box is widened on its free side)
@@ -1226,7 +1251,7 @@
       const w = measure(m.label, AF) + 8;
       return { owner: m.owner, x0: m.hx < 0 ? m.x - w : m.x - 4, x1: m.hx < 0 ? m.x + 4 : m.x + w, y0: m.y - 7, y1: m.y + 7 };
     });
-    return { layout: 'organic', sx, vfit: { y0: SB.y0 - 100, y1: SB.y1 + 84 }, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
+    return { layout: scene ? 'helix' : 'organic', scene, sx, vfit: { y0: SB.y0 - 100, y1: SB.y1 + 84 }, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
   }
 
   // ───────── the structure map: the project's code (plain mode; the "Code" map of a Jacquard project) ─────────
@@ -1745,7 +1770,7 @@
     const R = n.R, v = n.vis;
     const live = v === 'current' && !reduced();
     const uid = 'h-' + String(n.sid).replace(/[^\w-]/g, '_');
-    const hs = stepHalo(n, uid, live);
+      const hs = stepHalo(n, uid, live);
     const halo = (hs ? `<g class="${HK[v] || 'hk-ink'}">${hs}</g>` : '') + (n.alert ? tremSvg(n, n.alert.live && !reduced()) : '');
     // its phase's body, the header's planet at the map's size (planetSvg)
     const core = stepBody(n);
@@ -2014,13 +2039,18 @@
     let saved = null;          // the view before the panel opened
     let anim = null;
     let layout = layoutPref();
+    let dimension = new URLSearchParams(location.search).get('dim') === '3d' ? '3d' : '2d';
+    let rotation = window.ItineraryHelix ? window.ItineraryHelix.DEFAULT_ANGLE : 0;
     /* Which map: the pipeline (time) or the code (the project's structure, buildStructure). A Jacquard project shows
      * the pipeline unless ?map=code; a plain project has only the code. regionKey: the region open on the code map. */
     let mapKind = new URLSearchParams(location.search).get('map') === 'code' ? 'code' : 'pipeline';
     let regionKey = null, regionSaved = null;
     const plainOnly = () => !!(api.mode && api.mode() === 'plain');
     const isCode = () => plainOnly() || mapKind === 'code';
-    const sxable = (g) => !!g && (g.layout === 'organic' || !!g.plain);
+    const sxable = (g) => !!g && (g.layout === 'organic' || g.layout === 'helix' || !!g.plain);
+    const isHelix = () => !isCode() && dimension === '3d' && !!window.ItineraryHelix;
+    const buildPipeline = (data, sx) => buildGraph(data, isHelix() ? 'organic' : layout, null, null, sx,
+      isHelix() ? window.ItineraryHelix.scene(data, sx, rotation) : null);
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -2035,7 +2065,7 @@
           ${blurs}
           <pattern id="g-hatch" width="2.6" height="2.6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="co-hatch-l" width="1.1" height="2.6"/></pattern>
         </defs>
-        <g class="g-vp"><g class="g-regions"></g><g class="g-edges"></g><g class="g-rails" aria-hidden="true"></g><g class="g-nodes"></g><g class="g-ovl" aria-hidden="true"></g></g>
+        <g class="g-vp"><g class="g-history"></g><g class="g-tints" aria-hidden="true"></g><g class="g-regions"></g><g class="g-edges"></g><g class="g-rails" aria-hidden="true"></g><g class="g-nodes"></g><g class="g-ovl" aria-hidden="true"></g></g>
       </svg>
       <div class="g-cellwrap" hidden><div class="g-cellbody"></div><div class="g-cell-link" aria-hidden="true"></div>
         <div class="g-cellcard" role="dialog" aria-modal="false" aria-labelledby="g-cell-title"></div></div>
@@ -2049,7 +2079,8 @@
             <div class="mv-sec g-mv-kind" hidden><span class="mv-h" id="g-mv-kh">Map</span>
               <div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-kh"><button type="button" class="vt" data-mapkind="pipeline" aria-pressed="true" title="The pipeline: its phases and steps">Pipeline</button><button type="button" class="vt" data-mapkind="code" aria-pressed="false" title="The code: its regions, files, imports and calls">Code</button></div></div>
             <div class="mv-sec g-mv-lay"><span class="mv-h" id="g-mv-lh">Layout</span>
-              <div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-lh">${layBtn('organic', 'Organic', 'The hand-drawn line')}${layBtn('linear', 'Linear', 'Rows and right angles')}</div></div>
+              <div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-lh">${layBtn('organic', 'Organic', 'A closed oval with a loop for each piece')}${layBtn('linear', 'Linear', 'Rows and right angles')}</div></div>
+            <div class="mv-sec g-mv-dim"><span class="mv-h" id="g-mv-dh">Dimensions</span><div class="vtoggle ltoggle" role="group" aria-labelledby="g-mv-dh"><button type="button" class="vt" data-mapdim="2d" aria-pressed="${dimension === '2d'}">2D</button><button type="button" class="vt" data-mapdim="3d" aria-pressed="${dimension === '3d'}">3D</button></div></div>
             <button type="button" class="mv-item" data-mv="now"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="7.5"/></svg><span class="mv-now-t">Centre on current work</span></button>
             <div class="mv-sec"><button type="button" class="mv-disc" aria-expanded="false" aria-controls="g-mv-key">Key<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button>
               <div class="g-key" id="g-mv-key" hidden>
@@ -2063,6 +2094,8 @@
             <span class="lg-skip">${lgState('skipped')}Skipped</span>
           </div>
           <div class="lg-more lg-grow">
+            <span class="lg-mo">Six faint tints identify phases 01–06.</span>
+            <span class="lg-mo lg-helix">3D: time rises · one turn per recorded pass · drag or ← / → to rotate · Shift+drag to pan · wheel to zoom · 0 to reset. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
@@ -2104,6 +2137,7 @@
     const svg = host.querySelector('.g-svg');
     const vp = host.querySelector('.g-vp');
     const gR = host.querySelector('.g-regions'), gE = host.querySelector('.g-edges'), gN = host.querySelector('.g-nodes'), gL = host.querySelector('.g-rails'), gO = host.querySelector('.g-ovl');
+    const gH = host.querySelector('.g-history'), gT = host.querySelector('.g-tints');
     const tip = host.querySelector('.g-tip'), pop = host.querySelector('.g-pop');
     const cellWrap = host.querySelector('.g-cellwrap'), cellBody = host.querySelector('.g-cellbody'), cellCard = host.querySelector('.g-cellcard'), cellLink = host.querySelector('.g-cell-link');
     const lensWrap = host.querySelector('.g-lenswrap'), lensHost = host.querySelector('.g-lenshost');
@@ -2114,7 +2148,11 @@
     // a docked composer (Ask / Brief / Change) takes the right edge while a cell or the lens is open: they lay out in the rest
     let dockPx = 0, dockWanted = false;
     const visW = () => Math.max(120, W - inset - (dockWanted ? dockPx : 0));
-    const kMin = () => Math.min(0.3, fitK() * 0.8);
+    const kMin = () => {
+      const min = Math.min(0.3, fitK() * 0.8);
+      // Zoom out far enough to see recorded passes, while Fit favours the readable current turn.
+      return isHelix() && G ? Math.min(min, visW() / G.extent.w * .85, H / G.extent.h * .85) : min;
+    };
     // file pebbles and their labels show only well past the fitted view (relative to it, so a larger or smaller map
     // or pane doesn't change that), and never below the scale where the pebbles are drawn at their true size
     const lodK = () => Math.min(K_MAX * 0.9, Math.max(LOD_MIN, fitK() * LOD_REL));
@@ -2132,8 +2170,8 @@
       vp.setAttribute('transform', `translate(${r1(view.x)} ${r1(view.y)}) scale(${Math.round(view.k * 1000) / 1000})`);
       svg.classList.toggle('lod-1', view.k >= lodK());
       svg.classList.toggle('lod-0', view.k < 0.42);
-      svg.style.setProperty('--ls', Math.min(LS_MAX, Math.max(1, 0.8 / view.k)).toFixed(3));
-      svg.style.setProperty('--ps', Math.min(PS_MAX, Math.max(1, 0.85 / view.k)).toFixed(3));
+      svg.style.setProperty('--ls', Math.min(isHelix() ? 2.4 : LS_MAX, Math.max(1, (isHelix() ? 1 : 0.8) / view.k)).toFixed(3));
+      svg.style.setProperty('--ps', Math.min(isHelix() ? 2.2 : PS_MAX, Math.max(1, (isHelix() ? 1 : 0.85) / view.k)).toFixed(3));
       svg.style.setProperty('--hw', Math.min(0.75, Math.max(0.4, 0.62 * view.k)).toFixed(2));   // halo strands: finer when far away
       if (relFor && zoomStep() !== relStep && G.byId.get(relFor)) highlight(relFor);
       if (G && warmStep !== null && zoomStep() !== warmStep) warm();
@@ -2203,7 +2241,7 @@
     // guess in proportion, then the line through the two (the names do not stretch, so the width is not quite
     // proportional to it)
     function stretch(data) {
-      const buildAt = (sx) => (G.plain ? buildStructure(data, sx, regionKey) : buildGraph(data, layout, null, null, sx));
+      const buildAt = (sx) => (G.plain ? buildStructure(data, sx, regionKey) : buildPipeline(data, sx));
       const g1 = G.sx === 1 ? G : buildAt(1), w1 = fitWOf(g1);
       const s1 = sxClamp(goalW() / w1);
       let sx = s1, g = s1 === 1 ? g1 : buildAt(s1);
@@ -2248,7 +2286,7 @@
       fitSnap = f;
       const n = nowNode();
       // only when the whole map is too small to read does it drift towards "now"
-      if (!n || (f.k >= 0.42 || visW() >= 620) || api.keepFit && api.keepFit()) return;   // only on narrow panes (under 620 px wide)
+      if (isHelix() || !n || (f.k >= 0.42 || visW() >= 620) || api.keepFit && api.keepFit()) return;   // helix already enlarges its labels; keep every phase in view
       const k = Math.min(1, f.k * 1.3);
       if (k > f.k * 1.05) setTimeout(() => { if (view.k === f.k && view.x === f.x) animateTo(contain(centreOn(n, k)), 1100); }, reduced() ? 0 : 700);
     }
@@ -2265,7 +2303,7 @@
         if ((!fitted || untouched()) && W && H && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) stretch(data);
         const g = G;
         g.adj = { get: (id) => (g.byId.has(id) ? new Set(related(g.byId.get(id)).keys()) : undefined) };
-      } else if (layout === 'linear') {
+      } else if (layout === 'linear' && !isHelix()) {
         // the gutters are made as tall as the most lanes any hover needs (routing depends only on the x layout); the
         // lanes are sized for the scale the map will be fitted at (two rounds: the fit depends a little on them)
         let kd = G && G.layout === 'linear' ? G.kd : 0.45;
@@ -2277,20 +2315,21 @@
           kd = k;
         }
       } else {
-        G = buildGraph(data, layout, null, null, sxCur);
+        G = buildPipeline(data, sxCur);
         // as fitted: stretched to the window (rebuilt only when the window asks for a clearly different stretch)
         if ((!fitted || untouched()) && W && H && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) stretch(data);
       }
-      svg.dataset.layout = code ? 'structure' : layout;
+      svg.dataset.layout = code ? 'structure' : G.layout;
       svg.classList.toggle('is-code', code);
       if (svgTitle.textContent !== (code ? CODE_TITLE : PIPE_TITLE)) { svgTitle.textContent = code ? CODE_TITLE : PIPE_TITLE; host.setAttribute('aria-label', code ? 'Map of the code' : 'Map of the pipeline'); }
       syncMenu();
+      drawTrackContext();
       relMemo = new Map(); strokeGrid = null; warmStep = null;
       if (code) { gR.innerHTML = ''; gE.innerHTML = structEdgesSvg(G); } else gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
         return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.lines[0])}</tspan>${r.lines[1] ? `<tspan x="${r1(r.anchor === 'end' ? r.lx : r.lx + r.numW)}" dy="13">${esc(r.lines[1])}</tspan>` : ''}</text></g>`;
       }).join('');
-      if (!code) gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${esc(e.label)}</text>` : ''}</g>`).join('');
+      if (!code) gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.opacity == null ? '' : ` opacity="${e.opacity.toFixed(3)}"`}${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${(e.labelLines || [e.label]).map((line, i) => `<tspan x="${r1(e.lx)}" dy="${i ? 12 : 0}">${esc(line)}</tspan>`).join('')}</text>` : ''}</g>`).join('');
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
@@ -2312,6 +2351,23 @@
       drawOverlay();
       apply();
       warm();
+    }
+
+    function drawTrackContext() {
+      const HG = window.ItineraryHelix;
+      gH.innerHTML = ''; gT.innerHTML = '';
+      if (!HG || !G || G.plain) return;
+      gT.innerHTML = G.regions.map((r) => {
+        const own = G.stages.filter((n) => n.phase.id === r.ph.id);
+        if (!own.length) return '';
+        return `<path d="${G.K.d(Math.max(0, own[0].s - 50), Math.min(G.K.L, own[own.length - 1].s + 50))}" stroke="${HG.COLOURS[r.index % 6]}"/>`;
+      }).join('');
+      if (!G.scene) return;
+      gH.innerHTML = G.scene.turns.map((turn) => {
+        const future = turn.status === 'future';
+        const title = future ? 'Possible next pass; no work or completion is implied' : turn.current ? 'Current project state' : `Recorded pass: ${turn.title || turn.label} (${turn.status}). Historical step states are not available.`;
+        return `<g class="h-turn${turn.current ? ' h-current' : future ? ' h-future' : ' h-past'}" data-pass="${esc(turn.id)}"><title>${esc(title)}</title><path class="h-plane" d="${turn.plane}"/>${turn.current ? '' : `<path class="h-track" d="${turn.d}"/>${turn.markers.map((m) => `<g class="h-marker" transform="translate(${r1(m.x)} ${r1(m.y)})">${planetSvg('later', 0, 0, 4 * m.scale, m.level)}</g>`).join('')}`}<text class="h-label" x="${r1(turn.labelX)}" y="${r1(turn.labelY)}" text-anchor="middle" style="transform-origin:${r1(turn.labelX)}px ${r1(turn.labelY)}px">${esc(turn.label)}${turn.current ? ' · current' : ''}</text></g>`;
+      }).join('') + G.scene.coils.map((coil) => `<path class="h-coil${coil.done ? ' is-done' : ''}" d="${coil.d}"><title>${esc(coil.id + ': ' + coil.title)}${coil.done ? ' · done' : ''}</title></path>`).join('');
     }
 
     /* ── a change's scope on the code map (changes-ui.js; CHANGE-LOOP.md) ──
@@ -2889,10 +2945,12 @@
       if (src) {
         o += near.map((r) => stretchSvg(r, Z)).join('');
         if (far.length) {
+          const oval = G.layout === 'organic' && !!window.ItineraryHelix;
           // a line keeps to one side of the stroke at both its ends (a bridge, never an S across it): first the
           // exterior, unless the other side faces the two steps clearly better; then each line in turn tries the other
           // side, and keeps it when the whole picture gets cheaper (fewer crossings, more clearance)
           const pref = far.map((r) => {
+            if (oval) return -1; // clockwise oval: its left side is the empty interior
             const face = (sg) => [[r.a, r.b], [r.b, r.a]].reduce((t, [q, p]) => {
               const oo = G.K.right(q.s), dx = p.x - q.x, dy = p.y - q.y, l = Math.hypot(dx, dy) || 1;
               return t + sg * (oo[0] * dx + oo[1] * dy) / l;
@@ -2922,8 +2980,8 @@
           const typed = (sIn) => far.map((r) => (r.cls === 'out' ? -sIn : sIn));
           let sides = pref.slice(), best = run(sides);
           // (the code map has no stroke to keep to one side of: its stubs aim freely, one routing is enough)
-          if (!G.plain && far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
-          for (let i = 0; i < (G.plain ? 0 : far.length); i++) {
+          if (!G.plain && !oval && far.some((r) => r.cls === 'out') && far.some((r) => r.cls !== 'out')) [typed(1), typed(-1)].forEach((t) => { const r = run(t); if (r.cost < best.cost) { best = r; sides = t; } });
+          for (let i = 0; i < (G.plain || oval ? 0 : far.length); i++) {
             const t = sides.slice(); t[i] = -t[i];
             const r = run(t);
             if (r.cost < best.cost) { best = r; sides = t; }
@@ -3104,13 +3162,13 @@
 
     // ── pointer: pan, pinch, click ──
     const pts = new Map();
-    let drag = null, moved = false, pinch = null;
+    let drag = null, moved = false, pinch = null, rotationFrame = null;
     const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     svg.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       pts.set(e.pointerId, local(e));
       moved = false;
-      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId };
+      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, rotate: isHelix() && !e.shiftKey && !cellId && !lensFrom };
       else if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k, v: Object.assign({}, view), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
@@ -3134,6 +3192,12 @@
       const dx = p.x - drag.p.x, dy = p.y - drag.p.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
       if (!moved) { moved = true; svg.setPointerCapture(e.pointerId); svg.classList.add('is-panning'); hideTip(); if (anim) { cancelAnimationFrame(anim); anim = null; } }
+      if (drag.rotate) {
+        rotation = drag.angle + dx / Math.max(160, W) * TAU;
+        fitSnap = null;
+        if (!rotationFrame) rotationFrame = requestAnimationFrame(() => { rotationFrame = null; render(); });
+        return;
+      }
       view = { k: view.k, x: drag.v.x + dx, y: drag.v.y + dy };
       apply();
     });
@@ -3216,7 +3280,8 @@
       let used = true;
       if (e.key === '+' || e.key === '=') zoomAt(c.x, c.y, 1.3, true);
       else if (e.key === '-' || e.key === '_') zoomAt(c.x, c.y, 1 / 1.3, true);
-      else if (e.key === '0') refit();
+      else if (e.key === '0') resetFit();
+      else if (isHelix() && !e.shiftKey && !cellId && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * 0.18; fitSnap = null; render(); }
       else if (e.key === 'ArrowLeft') animateTo({ k: view.k, x: view.x + step, y: view.y }, 160);
       else if (e.key === 'ArrowRight') animateTo({ k: view.k, x: view.x - step, y: view.y }, 160);
       else if (e.key === 'ArrowUp') animateTo({ k: view.k, x: view.x, y: view.y + step }, 160);
@@ -3227,6 +3292,26 @@
     // switching the layout: a short cross-fade (instant with reduced motion); an open cell or phase card reopens on
     // the new map, the pointed node stays lit, the whole map is fitted again
     let swapTimer = null;
+    function setDimension(value) {
+      if ((value !== '2d' && value !== '3d') || value === dimension || isCode()) return;
+      const keep = cellPhase ? { phase: cellPhase } : cellId ? { id: cellId } : null;
+      closeLens({ silent: true });
+      if (cellId) closeCell({ instant: true, focus: false, restore: false });
+      closePop(); hideTip();
+      dimension = value; rotation = window.ItineraryHelix.DEFAULT_ANGLE;
+      const p = new URLSearchParams(location.search);
+      if (value === '3d') p.set('dim', '3d'); else p.delete('dim');
+      history.replaceState(history.state, '', location.pathname + '?' + p.toString().replace(/%2F/gi, '/') + location.hash);
+      swapView(() => {
+        fitted = false; fitSnap = null; saved = null; render();
+        if (keep && keep.phase) openPhase(keep.phase);
+        else if (keep && G.byId.has(keep.id)) openCell(keep.id);
+      });
+    }
+    function resetFit() {
+      if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; fitted = false; fitSnap = null; render(); }
+      else refit();
+    }
     function setLayout(l) {
       if (l === layout || (l !== 'linear' && l !== 'organic')) return;
       layout = l;
@@ -3258,7 +3343,7 @@
     // the one map control besides the menu: fit the whole map (zooming is the wheel, a pinch, or + / − / 0 on the map)
     host.querySelector('.g-fit').addEventListener('click', () => {
       if (cellId) closeCell({ restore: false, instant: true, focus: false });
-      refit();
+      resetFit();
     });
     // ── the Map view menu: layout, centre on current work, the key and appearance (one small button by the zoom
     // buttons; everything here used to be permanent chrome). A disclosure panel: Esc or a click outside closes it
@@ -3276,7 +3361,7 @@
     // the pipeline is in sight on the code map), and the menu holds the rest
     function syncMv() {
       const t = mvB.querySelector('.g-mv-t'), code = isCode();
-      const name = layout === 'linear' ? 'Linear' : 'Organic';
+      const name = isHelix() ? '3D helix' : layout === 'linear' ? 'Linear' : 'Organic oval';
       if (plainOnly()) { t.textContent = 'code'; mvB.setAttribute('aria-label', 'Map view: the code map'); return; }
       t.innerHTML = `<span class="mv-k${code ? '' : ' on'}">pipeline</span><span class="mv-dot" aria-hidden="true"> · </span><span class="mv-k${code ? ' on' : ''}">code</span>`;
       mvB.setAttribute('aria-label', code ? 'Map view: the code map (the pipeline map is one click away)' : `Map view: the pipeline map, ${name} layout (the code map is one click away)`);
@@ -3286,7 +3371,10 @@
       const code = isCode();
       mvP.querySelector('.g-mv-kind').hidden = plainOnly();
       mvP.querySelectorAll('[data-mapkind]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mapkind === (code ? 'code' : 'pipeline'))));
-      mvP.querySelector('.g-mv-lay').hidden = code;
+      mvP.querySelector('.g-mv-lay').hidden = code || isHelix();
+      mvP.querySelector('.g-mv-dim').hidden = code;
+      mvP.querySelectorAll('[data-mapdim]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mapdim === dimension)));
+      mvP.querySelector('.lg-helix').hidden = !isHelix();
       mvP.querySelectorAll('#g-mv-key > *').forEach((el) => { const want = el.classList.contains('lg-code') ? !code : code; if (el.hidden !== want) el.hidden = want; });
       mvP.querySelector('.mv-now-t').textContent = code ? 'Centre on the latest change' : 'Centre on current work';
       syncMv();
@@ -3348,6 +3436,7 @@
       if (opts.instant) { clearTimeout(swapTimer); svg.classList.remove('is-swapping'); go(); } else swapView(go);
     }
     mvP.querySelectorAll('[data-mapkind]').forEach((b) => b.addEventListener('click', () => setMap(b.dataset.mapkind)));
+    mvP.querySelectorAll('[data-mapdim]').forEach((b) => b.addEventListener('click', () => setDimension(b.dataset.mapdim)));
     mvB.addEventListener('click', () => {
       const open = mvP.hidden;
       mvOpen(open);
@@ -3882,6 +3971,8 @@
       get cellOpen() { return !!cellId; },
       get view() { return Object.assign({}, view); },
       get layout() { return layout; },
+      get dimension() { return dimension; },
+      setDimension,
       setLayout,
       // the code map (buildStructure): which map is shown, and the region open on it
       setMap,
@@ -3895,5 +3986,5 @@
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure };
+  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph };
 })();

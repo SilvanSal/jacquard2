@@ -52,7 +52,8 @@ A graph of **elements** with **typed relations**, built deterministically by `bu
 ### 3.2 Views on the model
 | View | Question it answers |
 |---|---|
-| Map — organic (owner's hand-drawn stroke) / linear (orthogonal rows) | Where are we in the process, and how do the steps relate? |
+| Map — organic (closed oval) / linear (orthogonal rows) | Where are we in the process, and how do the steps relate? |
+| Map — 3D helix (in the map menu) | How does the process repeat as the project changes over time? |
 | Top bar — planets (phases) and moons (steps), focus+context | How far along are we, and when did what happen / how long did it take? |
 | Cell (enlarged node + organic veil) | What is this step, what happened in it? |
 | Document lens (ego network) | What does this file draw on, and what builds on it? |

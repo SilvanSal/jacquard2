@@ -674,6 +674,7 @@
     get lens() { return lensApi; },
     data: () => ({
       CAT, feature: STATE && STATE.project.feature, files: graphFiles(), folders: new Set((STATE && STATE.folders) || []), slices: slices(),
+      changes: (STATE && STATE.changes) || [],
       status: (id) => (STATE ? stageStatus(id) : 'later'),
       stageFiles: (id) => stState(id).files || [],
       decisions: (id) => stState(id).decisions || [],

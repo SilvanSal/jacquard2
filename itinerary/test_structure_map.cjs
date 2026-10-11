@@ -14,10 +14,112 @@ function load() {
     matchMedia: () => ({ matches: false }),
   });
   window.matchMedia = context.matchMedia;
+  vm.runInContext(fs.readFileSync(require.resolve('./helix.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('./graph.js'), 'utf8'), context);
   return window.ItineraryGraph;
 }
 const GX = load();
+const HG = require('./helix.js');
+function pipelineData(file = './demo/state.json') {
+  const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return {
+    CAT: JSON.parse(fs.readFileSync('./stages.json', 'utf8')), feature: state.project.feature,
+    files: new Map([...Object.values(state.stages).flatMap((s) => s.files || []), ...(state.other_files || [])].map((f) => [f.path, f])),
+    folders: new Set(state.folders || []), slices: state.slices || [], changes: state.changes || [],
+    status: (id) => state.stages[id]?.status || 'later', stageFiles: (id) => state.stages[id]?.files || [],
+    decisions: (id) => state.stages[id]?.decisions || [],
+  };
+}
+
+test('the organic pipeline is a closed clockwise oval with an attached piece ring and a return arrow', () => {
+  const d = pipelineData(), K = HG.track();
+  assert.ok(Math.hypot(K.at(0).x - K.at(K.L).x, K.at(0).y - K.at(K.L).y) < 1e-6);
+  const G = GX.pipelineLayout(d, 'organic', null, null, 1);
+  assert.equal(G.stages.length, d.CAT.stages.length);
+  assert.equal(snap(G), snap(GX.pipelineLayout(d, 'organic', null, null, 1)));
+  const piece = G.edges.find((e) => e.id.startsWith('e:loop:'));
+  assert.match(piece.d, / Z$/); assert.match(piece.label, /1 of 3 done/);
+  assert.ok(G.edges.find((e) => e.id === 'e:piece-attach').d);
+  const again = G.edges.find((e) => e.id === 'e:iter-label');
+  assert.ok(again.d && again.arrow); assert.equal(again.b, G.stages[0].id);
+  // Clockwise orientation in screen coordinates (positive signed area).
+  const P = K.samples(20);
+  assert.ok(P.slice(1).reduce((a, p, i) => a + P[i].x * p.y - p.x * P[i].y, 0) > 0);
+});
+
+test('oval and helix keep node heights and sizes when only the window width changes', () => {
+  const d = pipelineData();
+  for (const dim of ['oval', 'helix']) {
+    const make = (sx) => GX.pipelineLayout(d, 'organic', null, null, sx, dim === 'helix' ? HG.scene(d, sx) : null);
+    const A = make(1), B = make(2);
+    A.stages.forEach((n, i) => { assert.equal(n.y, B.stages[i].y); assert.equal(n.R, B.stages[i].R); });
+    assert.ok(B.bounds.w > A.bounds.w);
+  }
+});
+
+test('passes are ordered from real change records, with drafts excluded and retries deduplicated', () => {
+  const data = { changes: [
+    { record: { id: 'b', created: '2026-10-11', status: 'running', title: 'Second' } },
+    { record: { id: 'draft', status: 'draft' } },
+    { record: { id: 'a', created: '2026-10-10', status: 'done', title: 'First' } },
+    { record: { id: 'b', created: '2026-10-11', status: 'stopped', title: 'Second' } },
+    { error: 'unreadable', record: { id: 'bad', status: 'running' } },
+  ] };
+  assert.deepEqual(HG.passes(data).map((p) => p.id), ['first-build', 'a', 'b']);
+  const S = HG.scene({ ...data, slices: [{ id: 'S01', done: true }, { id: 'S02' }] });
+  assert.equal(S.current, 2); assert.equal(S.turns.length, 4); assert.equal(S.turns[3].status, 'future');
+  assert.equal(S.coils.length, 2); assert.equal(S.coils[0].done, true);
+  assert.equal(JSON.stringify(S), JSON.stringify(HG.scene({ ...data, slices: [{ id: 'S01', done: true }, { id: 'S02' }] })));
+});
+
+test('the projection keeps time rising, rotation changes depth and x, and all angles stay finite', () => {
+  for (const angle of [0, 0.5, 1.5, 3, 5]) {
+    let y = Infinity;
+    for (let i = 0; i <= 100; i++) {
+      const p = HG.project(i / 100, 2, 0.5, angle);
+      assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+      assert.ok(p.y < y); y = p.y;
+      assert.ok(p.scale > .9 && p.scale < 1.1);
+    }
+  }
+  assert.notEqual(HG.project(.4, 0, 1, 0).x, HG.project(.4, 0, 1, 1).x);
+  assert.equal(HG.project(1, 0).y, HG.project(0, 1).y);
+});
+
+test('pipeline labels clear other labels and stage bodies at narrow and wide widths', () => {
+  const d = pipelineData();
+  for (const sx of [.5, 1, 2.5]) for (const angle of [null, HG.DEFAULT_ANGLE, 1.7, 3.2]) {
+    const G = GX.pipelineLayout(d, 'organic', null, null, sx, angle == null ? null : HG.scene(d, sx, angle));
+    const note = G.edges.find((e) => e.labelBox);
+    G.stages.forEach((n) => assert.ok(!overlap(n.lab, note.labelBox), `piece count covers ${n.sid} at ${sx}, ${angle}`));
+    G.regions.forEach((r, i) => {
+      G.stages.forEach((n) => assert.ok(!overlap(r.box, n.lab), `phase ${r.ph.id} covers ${n.sid} name at ${sx}, ${angle}`));
+      G.regions.slice(i + 1).forEach((q) => assert.ok(!overlap(r.box, q.box), `phase ${r.ph.id} covers ${q.ph.id} at ${sx}, ${angle}`));
+    });
+    for (let i = 0; i < G.stages.length; i++) {
+      const n = G.stages[i];
+      for (const m of G.stages) {
+        const size = [1, 1.5, 1.5, 1.95, 2.55, 3][m.level];
+        const k = m.vis === 'future' || m.vis === 'skipped' ? .7 : m.vis === 'next' ? .82 : 1;
+        const distance = Math.hypot(Math.max(n.lab.x0 - m.x, 0, m.x - n.lab.x1), Math.max(n.lab.y0 - m.y, 0, m.y - n.lab.y1));
+        assert.ok(distance >= size * m.R * k, `${n.sid} name covers ${m.sid} body at ${sx}, ${angle}`);
+      }
+      for (const m of G.stages.slice(i + 1)) assert.ok(!overlap(n.lab, m.lab), `${n.sid} and ${m.sid} names at ${sx}, ${angle}`);
+    }
+  }
+});
+
+test('the real repository pipeline renders deterministically and history expands the pan extent', () => {
+  const d = pipelineData('./state.json');
+  const A = GX.pipelineLayout(d, 'organic', null, null, 1);
+  assert.equal(snap(A), snap(GX.pipelineLayout(d, 'organic', null, null, 1)));
+  d.changes = [{record: {id:'one', status:'done', created:'2026-10-01'}}, {record: {id:'two', status:'running', created:'2026-10-02'}}];
+  const scene = HG.scene(d);
+  const G = GX.pipelineLayout(d, 'organic', null, null, 1, scene);
+  assert.equal(G.scene.turns.length, 4);
+  assert.ok(G.extent.h > G.bounds.h * 2);
+  assert.ok(G.edges.filter((e) => e.cls.includes('e-flow')).some((e) => e.opacity < .6));
+});
 
 // a synthetic project: 13 regions (one of them large), 330 files, imports and calls between them (seeded, stable)
 function project() {
