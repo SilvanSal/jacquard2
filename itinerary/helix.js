@@ -8,11 +8,17 @@
   const clampTilt = (v) => Math.atan2(Math.sin(v), Math.cos(v)); // free elevation, with no pole singularity
   function gestureMode({ button = 0, shiftKey = false, altKey = false, ctrlKey = false, metaKey = false, helix = true }) {
     const ctrl = ctrlKey || metaKey;
-    if (button === 2) return ctrl && shiftKey && helix ? 'orbit-object' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit';
+    if (button === 2) return ctrl && shiftKey && helix ? 'orbit-object' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit-object';
     if (button === 1) return ctrl ? 'zoom' : (shiftKey || altKey) && helix ? 'orbit' : 'pan';
-    return 'pan'; // primary drag moves the map; secondary drag turns the camera
+    return helix && !shiftKey ? 'cylinder' : 'pan';
   }
   const anchorView = (view, before, after) => ({ k: view.k, x: before.x - after.x * view.k, y: before.y - after.y * view.k });
+  // Move along the helix axis in world units, never along the camera's vertical plane.
+  // No division by cos(tilt): travelling still works when looking straight down the axis.
+  function cylinderTravel(axis, angle, dx, dy, width, zoom) {
+    return { angle: angle + dx / Math.max(160, width) * TAU,
+      world: { x: 0, z: 0, time: axis.time + dy * Math.cos(DEFAULT_TILT) / (1100 * zoom) } };
+  }
   const COLOURS = ['#8fa5bc', '#8eb4a4', '#b3a0c3', '#c7b589', '#92acbf', '#b69d9c'];
   const r = (x) => Math.round(x * 10) / 10;
   const pointText = (p) => `${r(p.x)} ${r(p.y)}`;
@@ -495,7 +501,7 @@
     }
     return placed;
   }
-  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, projectWorld, unprojectWorld, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
+  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, cylinderTravel, projectWorld, unprojectWorld, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ItineraryHelix = api;
   else if (typeof self !== 'undefined') self.ItineraryHelix = api;

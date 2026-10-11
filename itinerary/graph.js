@@ -2185,7 +2185,7 @@
           </div>
           <div class="lg-more lg-grow">
             <span class="lg-mo">Six faint tints identify phases 01–06.</span>
-            <span class="lg-mo lg-helix">3D: left-drag pans · right-drag orbits the view target · Ctrl + Shift + right-drag orbits the grabbed object · Shift + right-drag pans · Ctrl + right-drag zooms · modifiers can change during a drag · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
+            <span class="lg-mo lg-helix">3D: left-drag travels around and along the helix cylinder, keeping tilt · right-drag tilts and orbits at a fixed distance around the object under the pointer when the drag starts (empty space uses the view target) · Shift + drag pans · Ctrl + right-drag zooms · modifiers can change during a drag · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
@@ -2256,7 +2256,8 @@
       return { k: v.k, x, y };
     }
     function apply() {
-      view = clampView(view);
+      // A camera gesture must preserve its axis/pivot. Screen bounds would slide that pivot during orbit.
+      if (!(isHelix() && camMoved && orbitAnchor)) view = clampView(view);
       vp.setAttribute('transform', `translate(${view.x.toFixed(3)} ${view.y.toFixed(3)}) scale(${view.k.toFixed(6)})`);
       svg.classList.toggle('lod-1', view.k >= lodK());
       svg.classList.toggle('lod-0', view.k < 0.42);
@@ -2449,7 +2450,7 @@
             const items = G.nodes.filter((m) => m.owner === n.sid), i = items.findIndex((it) => it.id === orbitAnchor.satId);
             if (i >= 0) { const p = orbitOf(n, cellGeo, items)[i]; cellGeo.cx = orbitAnchor.x - p.x; cellGeo.cy = orbitAnchor.y - p.y; }
           }
-          if (orbitAnchor && orbitAnchor.world) { cellGeo.cx = view.x + n.x * view.k; cellGeo.cy = view.y + n.y * view.k; }
+          if (orbitAnchor && (orbitAnchor.world || orbitAnchor.id !== n.id)) { cellGeo.cx = view.x + n.x * view.k; cellGeo.cy = view.y + n.y * view.k; }
           else view = { k: view.k, x: cellGeo.cx - n.x * view.k, y: cellGeo.cy - n.y * view.k };
           orbitCell(n); markCell(cellId); highlight(cellId);
         } else {
@@ -2921,25 +2922,36 @@
       return { world: viewTarget, x, y };
     }
     function pickOrbit(e) {
-      const hit = e.target.closest && e.target.closest('.gn');
-      const id = cellId || (hit && hit.dataset.id);
-      const n = G && G.byId.get(id);
-      if (!n || n.kind !== 'stage') return viewOrbit();
-      viewTarget = nodeWorld(n);
-      const p = { x: Number(view.x.toFixed(3)) + r1(n.x) * Number(view.k.toFixed(6)), y: Number(view.y.toFixed(3)) + r1(n.y) * Number(view.k.toFixed(6)) };
+      const hit = e.target.closest && e.target.closest('.gn, .ga');
       const sat = e.target.closest('[data-sat]');
+      const body = e.target.closest('.g-cellgrow');
+      const id = sat || body ? cellId : hit && hit.dataset.id;
+      const n = G && G.byId.get(id);
+      if (!n) return viewOrbit();
+      const owner = n.kind === 'stage' ? n : G.nodes.find((m) => m.kind === 'stage' && m.sid === n.owner);
+      const o = cameraSpec(), depth = owner ? window.ItineraryHelix.projectWorld(nodeWorld(owner), o).depth : 0;
+      viewTarget = n.kind === 'stage' ? nodeWorld(n) : window.ItineraryHelix.unprojectWorld(n, depth, o);
+      const p = { x: Number(view.x.toFixed(3)) + r1(n.x) * Number(view.k.toFixed(6)), y: Number(view.y.toFixed(3)) + r1(n.y) * Number(view.k.toFixed(6)) };
       if (sat && cellGeo && cellGeo.three && cellId === n.id) {
         const items = G.nodes.filter((m) => m.owner === n.sid), i = items.findIndex((it) => it.id === sat.dataset.sat);
         if (i >= 0) { const q = orbitOf(n, cellGeo, items)[i]; return { id: n.id, satId: sat.dataset.sat, x: p.x + q.x, y: p.y + q.y }; }
       }
       return { id: n.id, x: p.x, y: p.y };
     }
+    function cylinderOrbit() {
+      const HG = window.ItineraryHelix, focus = viewOrbit();
+      const world = { x: 0, z: 0, time: focus.world.time }, p = HG.projectWorld(world, cameraSpec());
+      viewTarget = world;
+      // Keep the axis exactly where it already appears; switching from an object orbit never jumps.
+      return { world, x: view.x + p.x * view.k, y: view.y + p.y * view.k };
+    }
     const pointerMode = (e, button) => window.ItineraryHelix.gestureMode({ button, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, helix: isHelix() && !cellPhase && !lensFrom });
     function setDragMode(e, mode) {
       if (rotationFrame) { cancelAnimationFrame(rotationFrame); rotationFrame = null; render(); }
-      const rotate = mode.startsWith('orbit');
-      if (rotate) { orbitAnchor = mode === 'orbit-object' ? pickOrbit({ target: drag.hit }) : viewOrbit(); routeClient.cancel(); pendingRoute = null; }
-      Object.assign(drag, { p: local(e), v: { ...view }, angle: rotation, tilt, mode, rotate });
+      const rotate = mode === 'cylinder' || mode.startsWith('orbit');
+      if (rotate) { orbitAnchor = mode === 'cylinder' ? cylinderOrbit() : mode === 'orbit-object' ? pickOrbit({ target: drag.hit }) : viewOrbit(); routeClient.cancel(); pendingRoute = null; }
+      Object.assign(drag, { p: local(e), v: { ...view }, angle: rotation, tilt, mode, rotate,
+        axis: mode === 'cylinder' ? { ...orbitAnchor.world } : null });
     }
     host.addEventListener('pointerdown', (e) => {
       moved = false; // every new click, including controls excluded from dragging, starts a fresh gesture
@@ -2977,8 +2989,14 @@
       if (!moved) { moved = true; host.setPointerCapture(e.pointerId); svg.classList.add('is-panning'); hideTip(); if (anim) { cancelAnimationFrame(anim); anim = null; } }
       if (drag.rotate) {
         drag.orbited = true;
-        rotation = drag.angle + dx / Math.max(160, W) * TAU;
-        tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * TAU);
+        if (drag.mode === 'cylinder') {
+          const next = window.ItineraryHelix.cylinderTravel(drag.axis, drag.angle, dx, dy, W, drag.v.k);
+          rotation = next.angle; tilt = drag.tilt;
+          orbitAnchor.world = next.world; viewTarget = next.world;
+        } else {
+          rotation = drag.angle + dx / Math.max(160, W) * TAU;
+          tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * TAU);
+        }
         fitSnap = null; camMoved = true;
         if (!rotationFrame) rotationFrame = requestAnimationFrame(() => { rotationFrame = null; render(); });
         return;

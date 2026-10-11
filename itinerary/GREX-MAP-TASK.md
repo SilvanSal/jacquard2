@@ -262,3 +262,38 @@ and 35 px vertically while every cylinder path retains its geometry; Fit respond
 appear. Physical right-drag remains outside the browser automation's supported inputs; its event-handler
 behaviour is covered by the new integration harness. Screenshot: `grex-smaller-3d-nodes-pan-orbit.png` in the
 visualization folder above. This supersedes the left-drag shortcut documented in earlier follow-ups.
+
+### Canonical mouse navigation: cylinder travel versus object orbit — 2026-10-11
+
+The owner clarified the intended gestures. This specification supersedes every earlier left/right mapping
+and Rhino interpretation in this file:
+
+- Hold left and move horizontally: travel around an imaginary cylinder sharing the helix's centre axis.
+  Move vertically: travel along that axis. Keep the current elevation and radius; never tilt or use a node
+  as the pivot for this gesture. These motions also apply while a 3D detail is open.
+- Hold right over an object: orbit and tilt around that object's centre at a constant radius. Choose the
+  object at pointer-down and retain it until release, even when pointer capture changes the event target.
+  A stage, map file/folder, detail body or detail satellite can be the pivot. Empty space uses the view target.
+- Shift + drag still pans, Ctrl + right-drag zooms, and wheel/pinch zoom remain available. Plain right-drag
+  needs no modifier. 2D keeps its existing pan behaviour. The smaller 3D nodes from the preceding fix remain.
+
+Implementation: cylinder travel fixes a world-space point on x=z=0, changes yaw and translates that point
+along the time/height axis. The axis keeps its existing screen position when starting a drag, preventing
+a jump after object orbit. Vertical displacement uses world units and does not divide by cos(elevation),
+so it remains finite when looking down the cylinder. At that angle, axial travel has no visible displacement
+under the existing orthographic projection. Object orbit uses rigid yaw/elevation with unchanged zoom and
+a fixed screen anchor. Its orthographic camera can stay on the pivot ray at constant radius; this does not
+introduce a perspective camera. Camera updates bypass the screen-bounds clamp so it cannot displace a pivot.
+An open detail follows cylinder travel or another object's pivot instead of overriding the camera anchor.
+
+Validation: 14 navigation tests and 23 map tests pass. The pointer integration tests execute the production
+handlers and production anchor correction, checking distinct buttons (including pointermove button=-1),
+unchanged tilt/zoom during cylinder travel, world-axis travel at six elevations including both poles,
+object retention, background fallback, map/detail file targeting and modifier rebasing without jumps.
+Projection checks establish fixed-radius rigid orbit. The map sweep still covers 432 hover sets / 2,016
+lines with no meeting pairs, with 48 of 504 3D connectors using separation bends. Syntax checks pass.
+Browser verification confirms that a 50 px vertical left-drag moves the scene 49.278 px along the projected
+axis without changing grid geometry; horizontal left-drag changes yaw rather than translating the map.
+Detail travel, Close and Fit respond, and no browser errors appear. Physical right-drag is not available
+through the browser automation; the production event harness covers it. Proof screenshot:
+`grex-cylinder-travel-object-orbit.png` in the visualization folder recorded above.
