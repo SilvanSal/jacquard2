@@ -228,8 +228,9 @@
       known, turn, turns: num(budget.turns), lines: diffLines, linesBudget: num(budget.lines), files: diffFiles,
       step: stepIndex, stepNo: step, steps, stepTitle, checks, frozenTouched, note: (last && last.note) || S.note || '',
       at: (last && last.at) || S.at || null,
+      source: (last && last.source) || 'reported',
       overLines: !!over.lines || (diffLines != null && num(budget.lines) != null && diffLines > num(budget.lines)),
-      overTurns: !!over.turns || (turn != null && num(budget.turns) != null && turn > num(budget.turns)),
+      overTurns: !!over.turns || (turn != null && num(budget.turns) != null && turn >= num(budget.turns)),
       failing: list(last && last.failing), regressions: list(S.regressions), errors: list(S.errors),
       entries: lines.length,
     };
@@ -238,6 +239,7 @@
   function statusText(sum) {
     if (!sum) return 'change';
     const parts = ['change'];
+    if (sum.known && sum.source) parts.push(sum.source);
     if (sum.step != null) parts.push(sum.steps ? `step ${sum.step} of ${sum.steps}` : `step ${sum.step}`);
     if (sum.turn != null) parts.push(sum.turns ? `turn ${sum.turn} of ${sum.turns}` : `turn ${sum.turn}`);
     if (sum.step == null && sum.turn == null) parts.push('starting');

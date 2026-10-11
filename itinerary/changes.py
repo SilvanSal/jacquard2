@@ -19,7 +19,7 @@ CLI (used by Claude inside the loop; --root defaults to $CLAUDE_PROJECT_DIR, els
         --diff-lines L --diff-files F --touched p1,p2 [--note TEXT] [--root DIR]      (exit 3 = stop condition)
     python itinerary/changes.py status <id> [--root DIR]
 
-Nothing here runs code, queues an action or changes the deterministic model. Pure standard library.
+Named recipe checks run through loop_checks.py; the deterministic model is never edited here. Pure standard library.
 """
 from __future__ import annotations
 
@@ -268,7 +268,7 @@ _REV_FIELDS = ("title", "intent", "done_when", "frozen", "tests_read_only", "bud
 
 
 def _revision(item: dict) -> str:
-    payload = {k: item.get(k) for k in _REV_FIELDS}
+    payload = {k: item.get(k) for k in (*_REV_FIELDS, "feedback", "recipe_approval", "run")}
     content = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -540,6 +540,11 @@ def set_status(project_root: Path, change_id: str, status: object, expected_revi
         raise ChangeError("status must be one of " + ", ".join(STATUSES))
     if via == "page" and status in ("approved", "running"):
         raise ChangeError("approve through review; a change starts running when Claude activates it")
+    if status == "done" and (Path(project_root) / ".grex/recipe.json").exists():
+        import loop_checks
+        summary = loop_checks.review_summary(project_root, change_id)
+        if summary["open"]:
+            raise ChangeError("current code is not verified: " + "; ".join(summary["open"]))
 
     def mutate(item):
         if status != item["status"] and status not in TRANSITIONS[item["status"]]:
@@ -1044,6 +1049,17 @@ def loop_ready(project_root: Path, change: dict, known: dict | None = None) -> d
     return {"scope": checked["scope"], "review": review, "hash": checked["hash"]}
 
 
+def tiny_scope(scope):
+    """A reviewed Run click may approve a one-file, one-sentence change; runtime budget still applies."""
+    if not isinstance(scope, dict):
+        return False
+    touches = scope.get("touch", [])
+    return (len(touches) == 1 and not touches[0].get("new") and not scope.get("untested")
+            and 0 < scope.get("estimate", {}).get("lines", 0) <= 12
+            and 0 < len(scope.get("plan", [])) <= 2
+            and all(s.get("kind") != "cover" for s in scope["plan"]))
+
+
 def activate(project_root: Path, change_id: str, known: dict | None = None) -> dict:
     """Switch the guard on for this change (active.json) and mark it running."""
     project_root = Path(project_root)
@@ -1054,6 +1070,13 @@ def activate(project_root: Path, change_id: str, known: dict | None = None) -> d
         raise ChangeError(f"change {current.get('change')} is running; deactivate it first")
     paths = guard_paths(project_root, change, ready["scope"], ready["review"], known)
     active = {"change": change_id, "frozen": paths["frozen"], "checks": paths["checks"]}
+    import loop_checks
+    rec = loop_checks.approved_recipe(project_root, required=False)
+    if rec:
+        active["recipe_version"] = rec["version"]
+        active["checks"] = sorted(set(active["checks"]) | {p for p in loop_checks.evaluator_paths(project_root, rec)
+                                                         if (project_root / p).is_file()})
+        active["protected_hashes"] = loop_checks.protected_hashes(project_root, active)
     with actions.InboxLock(active_path(project_root)):
         _write_json(active_path(project_root), active)
     if change["status"] != "running":
@@ -1080,6 +1103,8 @@ def deactivate(project_root: Path, change_id: str | None = None, reason: str | N
     change = read_change(project_root, change_id)
     if change["status"] == "running":
         change = set_status(project_root, change_id, "stopped", None, reason=reason, via="cli")
+    import loop_checks
+    loop_checks.write_resume(project_root, change_id, stop_reason=reason or "stopped by person")
     return change
 
 
@@ -1129,12 +1154,25 @@ def parse_check(raw: str) -> dict:
 
 def record_progress(project_root: Path, change_id: str, *, step: int, turn: int, checks: list[dict],
                     diff_lines: int, diff_files: int, touched: list[str], note: str | None = None,
-                    known: dict | None = None) -> tuple[dict, list[str]]:
+                    known: dict | None = None, receipts: list[str] | None = None,
+                    hypothesis: str | None = None, next_action: str | None = None) -> tuple[dict, list[str]]:
     """Append one progress line; frozen_touched is computed here from the record. -> (entry, stop reasons)."""
     project_root = Path(project_root)
     change = read_change(project_root, change_id)
     if change["status"] not in ("approved", "running", "stopped"):
         raise ChangeError(f"a {change['status']} change has no loop to record (approve and activate it first)")
+    import loop_checks
+    previous, _ = read_progress(project_root, change_id)
+    if previous and turn < max(e["turn"] for e in previous):
+        raise ChangeError("turn accounting cannot go backwards on resume")
+    candidate = None
+    if receipts:
+        measured, candidate = loop_checks.measured_checks(project_root, change_id, receipts)
+        checks = [dict(c, source="reported") for c in checks] + measured
+        actual = loop_checks.actual_diff(project_root, change_id)
+        diff_lines, diff_files, touched = actual["lines"], actual["files"], actual["touched"]
+    else:
+        checks = [dict(c, source="reported") for c in checks]
     for name, v in (("step", step), ("turn", turn), ("diff lines", diff_lines), ("diff files", diff_files)):
         if not isinstance(v, int) or isinstance(v, bool) or v < 0:
             raise ChangeError(f"{name} must be a whole number (0 or more)")
@@ -1150,6 +1188,8 @@ def record_progress(project_root: Path, change_id: str, *, step: int, turn: int,
     for t in touched[:MAX_TOUCHED]:
         rel = clean_path(t, project_root)
         if rel is None:
+            if receipts:
+                continue  # Git-measured hidden paths still count toward the budget; they have no public map node.
             raise ChangeError(f"--touched {t[:80]!r} is not a project path")
         if rel not in clean:
             clean.append(rel)
@@ -1165,9 +1205,15 @@ def record_progress(project_root: Path, change_id: str, *, step: int, turn: int,
             isinstance(s.get("check"), dict) and s["check"].get("value") == c and s.get("step") == step
             for s in plan_steps(scope, review))]
     frozen_touched = [t for t in clean if path_matches(t, guard["frozen"]) or path_matches(t, guard["checks"])]
+    if receipts and active and "protected_hashes" in active:
+        frozen_touched = loop_checks.protected_changed(project_root, active)
     entry = {"at": _now_iso(), "step": step, "turn": turn, "checks": checks,
              "diff": {"lines": diff_lines, "files": diff_files}, "touched": clean,
              "frozen_touched": frozen_touched, "note": (note or "").strip()}
+    if receipts:
+        entry.update(receipts=receipts, candidate=candidate, source="measured")
+    else:
+        entry["source"] = "reported"
     path = _progress_path(project_root, change_id)
     with actions.InboxLock(path):
         with open(path, "a", encoding="utf-8", newline="\n") as fh:
@@ -1190,6 +1236,9 @@ def record_progress(project_root: Path, change_id: str, *, step: int, turn: int,
         stops.append(f"diff budget exceeded: {diff_lines} > {budget['lines']} lines")
     if turn >= budget["turns"]:
         stops.append(f"turn budget reached: {turn} of {budget['turns']}")
+    loop_checks.write_resume(project_root, change_id, hypothesis=hypothesis, next_action=next_action,
+                             stop_reason="budget" if diff_lines > budget["lines"] else
+                             "turns" if turn >= budget["turns"] else None)
     return entry, stops
 
 
@@ -1266,6 +1315,7 @@ def progress_summary(change: dict, review: dict | None, entries: list[dict], err
             "at": last.get("at"), "step": last["step"], "turn": last["turn"], "status": _line_status(last),
             "checks": {s: sum(1 for c in last["checks"] if c["status"] == s) for s in CHECK_STATUSES},
             "failing": [c["check"] for c in last["checks"] if c["status"] != "pass"][:20],
+            "source": last.get("source", "reported"), "receipts": last.get("receipts", []),
             "note": last.get("note") or ""},
         "steps": steps,
         "turns": turns,
@@ -1322,7 +1372,8 @@ def guard_state(project_root: Path) -> dict:
 def change_state(project_root: Path, change: dict, known: dict, active_id: str | None) -> dict:
     cid = change["id"]
     rec = {k: change.get(k) for k in ("id", "title", "intent", "done_when", "frozen", "tests_read_only", "budget",
-                                      "pointers", "status", "created", "updated", "revision", "scout", "loop", "stopped")}
+                                      "pointers", "status", "created", "updated", "revision", "scout", "loop", "stopped",
+                                      "feedback", "recipe_approval", "run")}
     rec["file"] = f"specs/changes/{cid}/change.json"
     scope = validate_scope(project_root, cid, known, change)
     rec["scope"] = scope
@@ -1335,7 +1386,31 @@ def change_state(project_root: Path, change: dict, known: dict, active_id: str |
                            file=f"specs/changes/{cid}/progress.jsonl")
     plan = plan_steps(scope["scope"], review) if scope["valid"] else []
     rec["plan"] = plan
-    rec["node_status"] = node_status(rec["effective"] or {}, plan, entries, project_root)
+    rec["tiny"] = tiny_scope(scope["scope"]) if scope["valid"] else False
+    import loop_checks
+    current, tree = loop_checks.current_results(project_root, cid)
+    valid = {r["id"] for r in current}
+    if rec["progress"].get("last") and rec["progress"]["last"].get("source") == "measured":
+        last = rec["progress"]["last"]
+        if any(rid not in valid for rid in last.get("receipts", [])):
+            last["source"] = "earlier measurement"
+            last["checks"] = {"pass": 0, "fail": 0, "error": 0}
+    measured = []
+    for entry in entries:
+        cs = [c for c in entry["checks"] if c.get("receipt") in valid and c.get("source") == "measured"]
+        if cs:
+            measured.append(dict(entry, checks=cs))
+    rec["node_status"] = node_status(rec["effective"] or {}, plan, measured, project_root)
+    rec["reported_node_status"] = node_status(rec["effective"] or {}, plan, entries, project_root)
+    rec["verification"] = loop_checks.review_summary(project_root, cid, current=(current, tree)) if loop_checks.read_receipts(project_root, cid) else None
+    rec["resume"] = loop_checks.read_resume(project_root, cid)
+    try:
+        recipe = loop_checks.recipe(project_root, required=False)
+        rec["recipe"] = recipe
+        rec["recipe_approved"] = bool(recipe and any(c.get("recipe_approval", {}).get("version") == recipe["version"]
+                                                    for c in list_changes(project_root)))
+    except ChangeError as exc:
+        rec["recipe_error"] = str(exc)
     rec["active"] = active_id == cid
     return rec
 
@@ -1398,7 +1473,8 @@ def _brief_lines(change: dict) -> list[str]:
 def _cli(project_root: Path, session_root: Path) -> tuple[str, str]:
     tools = problems._shown(HERE, session_root)
     proj = problems._shown(Path(project_root), session_root)
-    return f'python -B "{tools}/changes.py"', f'--root "{proj}"'
+    python = Path(sys.executable).resolve().as_posix()
+    return f'"{python}" -B "{tools}/changes.py"', f'--root "{proj}"'
 
 
 def check_can_scout(change: dict) -> None:
@@ -1439,7 +1515,11 @@ def scout_preamble(change: dict, project_root: Path, session_root: Path, state: 
         "",
         "1. Explore read-only: the code that implements the intent, its callers and callees, the tests that exercise it "
         "and its configuration. Do not create, edit, move or delete any project file except the scope file below; do "
-        "not run commands that write (formatters, installs, migrations, git commands that change the tree).",
+        "not run commands that write (formatters, installs, migrations, git commands that change the tree). "
+        "The only additional permitted draft is `.grex/recipe.json`: reuse existing scripts, never install or run them. "
+        "Recipe JSON: {version:1, commands:{name:{command:[executable,args...],cwd:'.',timeout:120,category:'logic',"
+        "paths:[evaluator files]}}, setup:[], fixtures:[], fast:[names], full:[names], start:name|null, readiness:name|null}. "
+        "The person reviews command text and approves the content hash once. Do not edit an existing approved recipe.",
         f"2. Write `{scope_file}` as JSON with exactly these keys: `touch`, `verify`, `frozen` (lists of entries), "
         "`estimate` `{\"lines\": N, \"files\": N}`, `untested` (ids), `plan` (steps), `notes` (text). An entry is "
         "`{\"id\": \"file:src/a.py\", \"why\": \"…\", \"evidence\": [{\"path\": \"src/a.py\", \"line\": 12, "
@@ -1467,6 +1547,14 @@ def scout_preamble(change: dict, project_root: Path, session_root: Path, state: 
         "check), the estimate against the budget, the untested targets, and anything in the code that contradicts the "
         "brief.",
     ]
+    if change.get("feedback"):
+        lines += ["Feedback observation: " + change["feedback"]["observation"]]
+        if change["feedback"].get("intermittent"):
+            lines += ["Record repeated observations and uncertainty. Propose a retained check and human confirmation; "
+                      "do not promise or fake an always-failing deterministic baseline."]
+        else:
+            lines += ["Plan the first cover step to CREATE a reproduction check and prove it FAILS on unchanged "
+                      "starting code. The last step proves that SAME check passes, retained as a regression test."]
     return "\n".join(lines)
 
 
@@ -1557,6 +1645,42 @@ def loop_preamble(change: dict, project_root: Path, session_root: Path, state: d
         "Report: one line per step (kind · title · checks), the final checks, the diff against the budget, the turns "
         "used, any violation, and the reviewer's findings.",
     ]
+    import loop_checks
+    rec = loop_checks.recipe(project_root, required=False)
+    if rec:
+        # Replace the reporting instructions, preserving the brief/scope and existing end review.
+        start = next(i for i, line in enumerate(lines) if line.startswith("2. Baseline:"))
+        end = next(i for i, line in enumerate(lines) if line.startswith("5. End,"))
+        resume = loop_checks.read_resume(project_root, cid)
+        measured = [
+            "2. Read resume.json first; retain its cumulative budget and failed approaches. Do not repeat completed steps. "
+            "The page launcher runs approved setup/fixtures and start+readiness before handing you the task; "
+            "an interactive chat must arrange those commands when needed. Classify environment trouble "
+            "before editing logic. Recipe commands: " + ", ".join(rec["data"]["commands"]),
+            f"Capture baseline with `{cli} check {cid} <name> --phase baseline {root_arg}`. "
+            "The helper snapshots code, runs the command, and prints a receipt id; do not invent outcomes.",
+            "3. Work through the approved plan in small steps. Run fast/relevant checks frequently and full checks "
+            "at milestones and finally. Never weaken checks or modify frozen paths. New tests may be created during "
+            "preparation; after their baseline measurement the recipe/evaluator files are frozen. A changed evaluator "
+            "needs review and a new comparison, never mix old results. Repeated failure means reconsider the diagnosis.",
+            f"4. Use `{cli} check {cid} <name> {root_arg}` then `{cli} progress {cid} --step N --turn T "
+            f"--receipt r-N --diff-lines 0 --diff-files 0 --hypothesis \"…\" --next \"…\" {root_arg}`. "
+            "Diff and outcome come from the runner; T is cumulative, starting after the last recorded turn. "
+            "Stop on exit 3. Never reset the budget on resume.",
+            f"Before finishing, run every acceptance/full check with `{cli} check {cid} <name> --phase final {root_arg}`. "
+            "The final receipt must belong to the final code. Do not call an interrupted or unchecked task done.",
+            "Resume packet: " + json.dumps(resume, ensure_ascii=False),
+        ]
+        if (change.get("feedback") or {}).get("intermittent"):
+            measured.insert(1, "This observation is intermittent. Preserve repeated observations and uncertainty; "
+                            "do not claim a deterministic reproduction. Retain a relevant check and request the "
+                            "person's confirmation after testing; only the page can record that human confirmation.")
+        elif change.get("feedback"):
+            measured.insert(1, f"For this feedback task create the reproduction test before any fix. Name it with "
+                            f"`{cli} reproduction {cid} <name> {root_arg}` and measure it using `check {cid} <name> "
+                            "--phase baseline --expect fail`. This proves the starting failure; retain the same test "
+                            "and measure --phase final after the fix. Intermittent observations remain uncertain.")
+        lines[start:end] = measured
     return "\n".join(lines)
 
 
@@ -1617,11 +1741,36 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--diff-files", type=int, required=True)
     p.add_argument("--touched", default="", help="comma-separated project paths changed so far")
     p.add_argument("--note", default=None)
+    p.add_argument("--receipt", action="append", default=[], help="runner receipt id; results are resolved from receipts.jsonl")
+    p.add_argument("--hypothesis", default=None)
+    p.add_argument("--next", default=None)
+    check = sub.add_parser("check", parents=[common], help="run an approved named recipe command and capture its result")
+    check.add_argument("id")
+    check.add_argument("name")
+    check.add_argument("--phase", choices=("baseline", "step", "final"), default="step")
+    check.add_argument("--expect", choices=("pass", "fail"), default=None)
+    reproduction = sub.add_parser("reproduction", parents=[common], help="name the feedback task's reproduction check")
+    reproduction.add_argument("id")
+    reproduction.add_argument("name")
+    cleanup = sub.add_parser("cleanup", parents=[common], help="remove only this task's private candidate refs")
+    cleanup.add_argument("id")
     s = sub.add_parser("status", parents=[common], help="print a short summary")
     s.add_argument("id")
     args = ap.parse_args(argv)
     root = Path(args.root) if args.root else _default_root()
     try:
+        if args.cmd in ("check", "reproduction", "cleanup"):
+            import loop_checks
+            if args.cmd == "check":
+                r = loop_checks.run_check(root, args.id, args.name, args.phase, args.expect)
+                print(f"{r['id']} · {r['check']} · measured {r['category']} · {r['duration_ms']} ms · {r['candidate']['commit'][:8]}")
+                return 0 if r['valid'] and (r['exit'] == 0 if args.expect != 'fail' else r['category'] == 'logic' and r['exit'] not in (0, None)) else 1
+            if args.cmd == "reproduction":
+                loop_checks.set_reproduction(root, args.id, args.name)
+                print("reproduction check recorded")
+            else:
+                print(f"removed {loop_checks.cleanup(root, args.id)} private candidate refs; checkout and index unchanged")
+            return 0
         if args.cmd == "validate-scope":
             change = read_change(root, args.id)
             result = validate_scope(root, args.id, None, change)
@@ -1650,7 +1799,8 @@ def main(argv: list[str] | None = None) -> int:
             touched = [t for t in (x.strip() for x in args.touched.split(",")) if t]
             entry, stops = record_progress(root, args.id, step=args.step, turn=args.turn, checks=checks,
                                            diff_lines=args.diff_lines, diff_files=args.diff_files,
-                                           touched=touched, note=args.note)
+                                           touched=touched, note=args.note, receipts=args.receipt,
+                                           hypothesis=args.hypothesis, next_action=args.next)
             counts = {st: sum(1 for c in entry["checks"] if c["status"] == st) for st in CHECK_STATUSES}
             print(f"recorded step {entry['step']} turn {entry['turn']}: {counts['pass']} pass, {counts['fail']} fail, "
                   f"{counts['error']} error; diff {entry['diff']['lines']} lines in {entry['diff']['files']} file(s)")

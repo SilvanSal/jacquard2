@@ -123,7 +123,21 @@
         const note = document.createElement('div'); note.className = 'fb-note';
         const text = document.createElement('p'); text.textContent = item.text || 'Audio feedback';
         const time = document.createElement('small'); time.textContent = 'Saved · ' + new Date(item.created_at).toLocaleString();
-        note.append(text, time); el.history.appendChild(note);
+        const make = document.createElement('button'); make.type = 'button'; make.className = 'link'; make.textContent = 'make this a change';
+        const detail = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = 'reproduction';
+        const label = document.createElement('label'), intermittent = document.createElement('input'); intermittent.type = 'checkbox';
+        label.append(intermittent, document.createTextNode(' Happens intermittently')); detail.append(summary, label);
+        make.addEventListener('click', async () => {
+          make.disabled = true;
+          try {
+            const response = await fetch('/__changes', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Itinerary-Token': api.config().token},
+              body: JSON.stringify({operation: 'feedback-change', feedback: item.id, state: api.stateParam(), intermittent: intermittent.checked})});
+            const result = await response.json();
+            if (!response.ok || !result.ok) throw new Error(result.error || 'Could not make the change');
+            open(false); window.ItineraryChanges?.fromFeedback(result.change, make);
+          } catch (error) { status(error.message, true); } finally { make.disabled = false; }
+        });
+        note.append(text, time, make, detail); el.history.appendChild(note);
       }
       el.speech.textContent = speech.available ? 'Offline speech · ' + speech.model : speech.error;
     } catch (error) { el.speech.textContent = error.message; }

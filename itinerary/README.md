@@ -746,6 +746,44 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 ## Files
 
+**Measured changes.** Saved feedback has “make this a change”. Scout drafts scope and a repository recipe;
+review the recipe once, then Run starts installed Claude Code with your subscription. Stop terminates the process
+Grex started. The panel groups final measurements by requested behaviour, with logs/diff and resume details deeper
+inside. API/provider credentials refuse launch. See [CHANGE-LOOP.md](CHANGE-LOOP.md) for the contract and verification
+limits; this extends the previous chat-only loop.
+
+The repository's `.grex/recipe.json` names existing scripts. Example:
+
+```json
+{
+  "version": 1,
+  "commands": {
+    "unit": {"command": ["python", "-B", "-m", "unittest", "discover"], "paths": ["tests"], "timeout": 120}
+  },
+  "setup": [], "fixtures": [], "fast": ["unit"], "full": ["unit"]
+}
+```
+
+Use actual executable paths where needed. Commands accept argv or shell text, a project-confined `cwd`, and
+evaluator files/folders under `paths`; their contents also identify the evaluator. Optional `start` names a service
+command and requires `readiness`, which must poll until ready within its timeout. Environment commands can use
+`category: "environment"` and `transient: true` for one retry. Generated fixtures/build outputs belong in ignored
+paths, so checks cannot silently change the application candidate. Editing the recipe requires approval again;
+editing it during a run is refused.
+
+```text
+python itinerary/changes.py check CHANGE_ID unit --phase final --root PATH
+python itinerary/changes.py progress CHANGE_ID --step 1 --turn 1 --receipt r-1 --diff-lines 0 --diff-files 0 --root PATH
+python itinerary/changes.py reproduction CHANGE_ID unit --root PATH
+python itinerary/changes.py cleanup CHANGE_ID --root PATH
+```
+
+`--phase baseline --expect fail` records a feedback reproduction before fixing application code; `--phase final`
+establishes the final result. Measured progress derives outcomes/diff from receipts and Git; turns stay cumulative.
+Records live in `specs/changes/` and `.grex/runtime/`; keep `.grex/runtime/` ignored. Candidate refs are local and
+independent of branch commits. `demonstrate_subscription.py` is an opt-in disposable smoke test after signing into
+Claude Code. It uses subscription usage; a successful live launch remains to be verified on this machine.
+
 `index.html` · `app.js` · `graph.js` · `lens.js` (the Document lens) · `actions-ui.js` (selection and composer) ·
 `actions.py` (context and inbox) · `problems.py` / `problems-ui.js` (problems and their views; drawing is `views/`) ·
 `changes.py` (change-loop records, scope validation, progress CLI; the guard is `hooks/change-guard.sh`) · `style.css` · `theme.js` (the page) ·

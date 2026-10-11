@@ -250,6 +250,39 @@
     render();
     api.toast(`abandoned the change “${c.title}”`);
   }
+
+  async function runtimeAction(operation, extra = {}) {
+    const c = current();
+    if (!c || P.busy) return;
+    P.busy = true; P.err = ''; P.msg = operation === 'run' ? 'checking your subscription and starting…' : 'working…'; render();
+    const { status, j } = await postTo('/__changes', { operation, id: c.id, revision: c.revision, ...extra });
+    P.busy = false;
+    if (status !== 200 || !j.ok) { P.err = j.error || 'could not complete this action'; P.msg = ''; render(); return; }
+    if (j.change) patchLocal(j.change);
+    if (operation === 'evidence') P.evidence = j.text || '(no output)';
+    P.msg = j.message || (operation === 'run' ? 'running with your Claude subscription.' : operation === 'approve-recipe' ? 'recipe approved.' : 'saved.');
+    if (api.changed) api.changed();
+    render(true);
+  }
+
+  function verificationHtml(c) {
+    const v = c.raw.verification, recipe = c.raw.recipe;
+    let h = '';
+    if (recipe) h += `<details class="ab-advanced"><summary>repository commands ${c.raw.recipe_approved ? '· approved' : '· approval needed'}</summary><pre class="pb-pre">${esc(JSON.stringify(recipe.data, null, 2))}</pre>${c.raw.recipe_approved ? '' : '<button type="button" class="ab-btn" data-lp-recipe>approve these commands</button>'}</details>`;
+    if (c.raw.recipe_error) h += `<p class="ab-f-h">${esc(c.raw.recipe_error)}</p>`;
+    if (v) {
+      h += `<details class="ab-advanced"${c.status === 'stopped' ? ' open' : ''}><summary>what the checks establish</summary><p>${esc(v.request)}</p>`;
+      h += v.groups.map((g) => `<div class="ab-f"><strong>${esc(g.check)}</strong>${g.receipts.length ? g.receipts.map((r) => `<p class="ab-f-h">measured ${r.exit === 0 ? 'pass' : r.category} · ${esc(r.phase)} · ${esc(r.candidate.commit.slice(0, 8))} <button type="button" class="link" data-lp-log="${esc(r.id)}">output</button></p>`).join('') : '<p class="ab-f-h">no measurement for the current code</p>'}</div>`).join('');
+      h += `<p>${v.open.length ? 'still open: ' + v.open.map(esc).join(' · ') : 'all final checks passed on this candidate'}</p><button type="button" class="link" data-lp-diff>what changed · diff</button>`;
+      if (c.rec.feedback && c.rec.feedback.intermittent) h += c.rec.feedback.confirmed ? '<p class="ab-f-h">intermittent observation confirmed by you; this does not establish a deterministic reproduction.</p>' : '<p class="ab-f-h">This observation remains uncertain. After testing it yourself: <button type="button" class="link" data-lp-confirm-observation>confirm after testing</button></p>';
+      if (v.receipts.length) h += `<details><summary>earlier measurements</summary>${v.receipts.map((r) => `<p class="ab-f-h">${esc(r.check)} · ${esc(r.category)} · ${esc(r.candidate.commit.slice(0, 8))} <button type="button" class="link" data-lp-log="${esc(r.id)}">output</button></p>`).join('')}</details>`;
+      h += '</details>';
+    }
+    const resume = c.raw.resume;
+    if (resume && resume.at) h += `<details class="ab-advanced"><summary>continue from here${resume.stop_reason ? ' · ' + esc(resume.stop_reason) : ''}</summary><p>${esc(resume.next_action || '')}</p>${resume.pivot ? `<p>${esc(resume.pivot)}</p>` : ''}<p class="ab-f-h">${esc(resume.remaining.turns)} turns remaining · ${esc(resume.hypothesis || '')}</p>${c.rec.run ? '<button type="button" class="link" data-lp-runlog>session output</button>' : ''}</details>`;
+    if (P.evidence) h += `<details class="ab-advanced" open><summary>output or diff</summary><pre class="pb-pre">${esc(P.evidence)}</pre></details>`;
+    return h;
+  }
   const budgetOf = (c) => {
     const r = Object.assign({ lines: 100, turns: 20 }, (c.review && c.review.budget) || c.rec.budget || {}, budgetEdit[c.id] || {});
     return { lines: Number(r.lines) || 100, turns: Number(r.turns) || 20 };
@@ -405,6 +438,7 @@
     const b = r.budget || {};
     return `<details class="ab-advanced lp-brief"><summary>the brief</summary><dl class="lp-dl">
       <dt>intent</dt><dd>${esc(r.intent || r.title || '')}</dd>
+      ${r.feedback ? `<dt>reported while testing</dt><dd>${esc(r.feedback.page_url || '')}${r.feedback.intermittent ? ' · intermittent, confirmation needed' : ''}</dd>` : ''}
       ${Array.isArray(r.pointers) && r.pointers.length ? `<dt>starting points</dt><dd>${r.pointers.map((id) => esc(labelOf(id))).join(', ')}</dd>` : ''}
       <dt>done when</dt><dd>${dw.length ? dw.map((x) => (x.kind === 'proposed' ? 'claude proposes checks' : `<code>${esc(x.value)}</code>`)).join(', ') : '—'}</dd>
       <dt>must not change</dt><dd>${(r.frozen || []).length ? r.frozen.map((x) => `<code>${esc(x)}</code>`).join(', ') : '—'}${r.tests_read_only !== false ? ' · existing tests read-only' : ''}</dd>
@@ -466,7 +500,7 @@
     h += meter(s.turn != null ? `turn ${s.turn}${s.turns ? ` of ${s.turns}` : ''}` : 'turns: not reported', s.turn, s.turns, s.overTurns);
     h += meter(s.lines != null ? `${s.lines} of ${s.linesBudget || '?'} lines${s.files != null ? ` · ${s.files} file${s.files === 1 ? '' : 's'}` : ''}` : 'diff: not reported', s.lines, s.linesBudget, s.overLines);
     const ck = s.checks;
-    if (ck.pass + ck.fail + ck.error) h += `<p class="lp-checksum"><span class="st-green">${ck.pass} pass</span>${ck.fail ? ` · <span class="st-red">${ck.fail} fail</span>` : ''}${ck.error ? ` · <span class="st-regressed">${ck.error} error</span>` : ''}</p>`;
+    if (ck.pass + ck.fail + ck.error) h += `<p class="lp-checksum">${esc(s.source)} · <span class="st-green">${ck.pass} pass</span>${ck.fail ? ` · <span class="st-red">${ck.fail} fail</span>` : ''}${ck.error ? ` · <span class="st-regressed">${ck.error} error</span>` : ''}</p>`;
     if (s.note) h += `<p class="ab-f-h lp-note">“${esc(s.note)}”</p>`;
     return h;
   }
@@ -484,6 +518,7 @@
     const focusKey = el.panel.contains(document.activeElement) ? keyOf(document.activeElement) : null;
     const scroll = el.panel.scrollTop;
     const title = c ? c.title : 'new change';
+    if (c && c.rec.run && c.rec.run.reset_at) P.msg = 'subscription limit · reset ' + new Date(Number(c.rec.run.reset_at) * 1000).toLocaleString();
     let body = '';
     const q = queued(c);
     const sub = c ? `${STATUS[c.status] || c.status}${q && ['draft', 'scouting', 'approved'].includes(c.status) ? ` · ${q.verb} queued for claude` : ''}` : 'not saved yet';
@@ -491,8 +526,10 @@
     else {
       body += briefSummaryHtml(c);
       if (mode === 'scouting') body += '<p class="lp-wait"><span class="pv-dot" aria-hidden="true"></span>claude scouts with your next chat message: it reads the whole project and proposes the scope. it appears here and on the code map.</p>';
-      if (mode === 'review' || mode === 'approved' || mode === 'run' || mode === 'finish') body += scopeHtml(c, mode);
+      if (mode === 'review' && c.raw.tiny) body += `<p>${esc(c.scope.plan.map((s) => s.title).join('; '))} · about ${esc(c.scope.estimate.lines)} lines</p><details class="ab-advanced"><summary>scope and checks</summary>${scopeHtml(c, mode)}</details>`;
+      else if (mode === 'review' || mode === 'approved' || mode === 'run' || mode === 'finish') body += scopeHtml(c, mode);
       if (mode === 'finish') body += finishHtml(c);
+      body += verificationHtml(c);
       if (mode === 'abandoned') body += '<p class="ab-f-h">this change was abandoned. its records stay in specs/changes/ for reference.</p>';
     }
     if (P.step) body += stepHtml(P.step);
@@ -503,7 +540,7 @@
       <div class="ab-err" role="alert" tabindex="-1"${P.err ? '' : ' hidden'}>${esc(P.err)}</div>
       <footer class="ab-c-foot lp-foot"></footer>
       <p class="ab-c-hint lp-msg" role="status" aria-live="polite">${esc(P.msg)}</p>
-      <p class="ab-c-note">${mode === 'run' ? 'the loop runs in your chat session. this page only reads its progress.' : 'nothing runs from this page: each request reaches claude with your next chat message.'}</p>`;
+      <p class="ab-c-note">${c && c.rec.run && c.rec.run.owned ? 'Claude Code runs locally using your logged-in subscription. Subscription limits apply.' : 'Run starts local Claude Code with your subscription; send to chat uses your next message.'} <a href="https://code.claude.com/docs/en/authentication#authentication-precedence" target="_blank" rel="noopener">authentication</a></p>`;
     renderFoot(c, mode);
     el.panel.scrollTop = scroll;
     if (focusKey) { const t = [...el.panel.querySelectorAll('button, input, select, summary')].find((x) => keyOf(x) === focusKey); if (t) t.focus({ preventScroll: true }); }
@@ -556,7 +593,7 @@
       ${why ? `<p class="lp-note">${esc(why)}</p>` : ''}
       ${note ? `<p class="ab-f-h">the reviewer’s note</p><blockquote class="lp-review">${esc(note)}</blockquote>` : '<p class="ab-f-h">no reviewer note yet.</p>'}
       <p class="lp-yours">approve and commit is yours — this page never commits or pushes.</p>
-      <p class="ab-f-h">what actually changed: the receipts are in messages${p && p.action ? ', opened at the loop’s request' : ''}; a structured field change offers “check what changed” there.</p>
+      <p class="ab-f-h">review the measured checks below, then inspect the diff. reported progress alone does not verify the current code.</p>
       <button type="button" class="ab-btn" data-lp-history>messages</button></div>`;
   }
   function stepHtml(s) {
@@ -576,7 +613,7 @@
     const f = el.panel.querySelector('.lp-foot');
     if (!f) return;
     const dis = P.busy ? ' disabled' : '';
-    const ab = c && !['abandoned', 'done'].includes(c.status) ? (P.confirm
+    const ab = c && !['abandoned', 'done', 'running'].includes(c.status) ? (P.confirm
       ? `<span class="lp-confirm">abandon this change? <button type="button" class="ab-btn" data-lp-abandon-yes${dis}>yes, abandon</button><button type="button" class="ab-btn" data-lp-abandon-no>keep it</button></span>`
       : `<button type="button" class="ab-btn lp-abandon" data-lp-abandon${dis}>abandon…</button>`) : '';
     let acts = '';
@@ -589,9 +626,9 @@
         return;
       }
       if (mode === 'scouting') acts = '<button type="button" class="ab-btn" data-lp-scout>scout again…</button>';
-      if (mode === 'review') acts = `${c.errors && c.errors.length ? '<button type="button" class="ab-btn" data-lp-scout>scout again…</button>' : ''}${c.scope ? `<button type="button" class="ab-btn ab-primary" data-lp-approve${dis}>approve</button>` : ''}`;
-      if (mode === 'approved') acts = `<button type="button" class="ab-btn ab-primary" data-lp-loop${dis}>start loop…</button>`;
-      if (mode === 'finish' && c.status === 'stopped') acts = `<button type="button" class="ab-btn" data-lp-loop${dis}>start the loop again…</button>`;
+      if (mode === 'review') acts = `${c.errors && c.errors.length ? '<button type="button" class="ab-btn" data-lp-scout>scout again…</button>' : ''}${c.scope ? `<button type="button" class="ab-btn ab-primary" ${c.raw.tiny ? 'data-lp-quick' : 'data-lp-approve'}${dis}>${c.raw.tiny ? 'use this small change' : 'approve'}</button>` : ''}`;
+      if (mode === 'approved' || mode === 'finish' && c.status === 'stopped') acts = `<button type="button" class="ab-btn ab-primary" data-lp-run${dis}${c.raw.recipe_approved ? '' : ' disabled'}>${c.rec.run && c.rec.run.reason === 'provider limit' ? 'continue after the reset' : c.status === 'stopped' ? 'continue' : 'run'}</button><details class="ab-advanced"><summary>use your chat instead</summary><button type="button" class="ab-btn" data-lp-loop${dis}>send to chat…</button><label><input type="checkbox" data-lp-subscription> use my subscription · remove API billing variables for this run</label></details>`;
+      if (mode === 'run') acts = `<button type="button" class="ab-btn" data-lp-stop${dis}>stop</button>`;
     }
     f.innerHTML = `${ab}<span class="ab-c-acts">${acts}</span>`;
   }
@@ -612,6 +649,14 @@
     if (d.lpScout !== undefined) { prepare('scout'); return; }
     if (d.lpLoop !== undefined) { prepare('loop'); return; }
     if (d.lpApprove !== undefined) { approve(); return; }
+    if (d.lpRecipe !== undefined) { runtimeAction('approve-recipe'); return; }
+    if (d.lpConfirmObservation !== undefined) { runtimeAction('confirm-observation'); return; }
+    if (d.lpRun !== undefined) { runtimeAction('run', {use_subscription: !!el.panel.querySelector('[data-lp-subscription]:checked')}); return; }
+    if (d.lpStop !== undefined) { runtimeAction('stop'); return; }
+    if (d.lpQuick !== undefined) { runtimeAction('quick-review'); return; }
+    if (d.lpLog) { runtimeAction('evidence', {receipt: d.lpLog}); return; }
+    if (d.lpRunlog !== undefined) { runtimeAction('evidence', {kind: 'run'}); return; }
+    if (d.lpDiff !== undefined) { runtimeAction('evidence'); return; }
     if (d.lpSend !== undefined) { sendStep(); return; }
     if (d.lpStepback !== undefined) { P.step = null; render(); return; }
     if (d.lpAbandon !== undefined) { P.confirm = true; render(); const y = el.panel.querySelector('[data-lp-abandon-no]'); if (y) y.focus(); return; }
@@ -777,6 +822,7 @@
     // "Change…" in the tray: a new brief from the basket (any number of pointers, also none)
     openBrief(from, pointers) { if (api) openPanel(null, from, pointers || api.basket() || []); },
     open(id, from) { if (api && byId(id)) openPanel(id, from); },
+    fromFeedback(record, from) { if (!api) return; patchLocal(record); openPanel(record.id, from); },
     closePanel,
     get panelOpen() { return P.open; },
     // the page's levels changed (app.js): the detail closed again → a panel that stepped aside for it returns
@@ -790,10 +836,11 @@
     statusLine() {
       if (!api) return null;
       const L = LG();
-      const c = all().find((x) => x.status === 'running') || null;
+      const c = all().find((x) => x.status === 'running') || all().find((x) => x.status === 'stopped' && x.rec.run) || null;
       if (!c) return null;
       const s = L.summarize(c.raw);
-      return { id: c.id, text: L.statusText(s), warn: s.frozenTouched.length > 0 || s.overLines || s.overTurns, title: c.title };
+      const stop = c.status === 'stopped' && c.rec.run && c.rec.run.reason;
+      return { id: c.id, text: stop ? `change · ${stop === 'done' ? 'ready to review' : stop}` : L.statusText(s), warn: s.frozenTouched.length > 0 || s.overLines || s.overTurns, title: c.title };
     },
   };
 })();

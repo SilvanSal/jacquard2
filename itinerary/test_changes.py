@@ -371,9 +371,9 @@ class ReviewAndLoopTests(Base):
         self.assertEqual(len(entries), 3)
         last = entries[-1]
         self.assertEqual(last["frozen_touched"], ["src/api.py", "tests/test_core.py"])
-        self.assertEqual(last["checks"], [{"check": "tests/test_rounding.py", "status": "fail"},
-                                          {"check": "pytest tests/test_core.py", "status": "pass"}])
-        self.assertEqual(set(last), {"at", "step", "turn", "checks", "diff", "touched", "frozen_touched", "note"})
+        self.assertEqual(last["checks"], [{"check": "tests/test_rounding.py", "status": "fail", "source": "reported"},
+                                          {"check": "pytest tests/test_core.py", "status": "pass", "source": "reported"}])
+        self.assertEqual(set(last), {"at", "step", "turn", "checks", "diff", "touched", "frozen_touched", "note", "source"})
         self.assertEqual(entries[1]["note"], "pinned")
         rc, out, _ = cli("status", cid, "--root", self.root)
         self.assertEqual(rc, 0)
@@ -485,7 +485,8 @@ class StateSectionTests(Base):
         self.assertEqual(rec["progress"]["last"]["step"], 2)
         self.assertEqual(rec["progress"]["diff"], {"lines": 4, "files": 1})
         self.assertEqual(rec["progress"]["budget"], {"lines": 100, "turns": 20})
-        self.assertEqual(rec["node_status"]["file:src/core.py"], "green")
+        self.assertEqual(rec["node_status"]["file:src/core.py"], "unknown")
+        self.assertEqual(rec["reported_node_status"]["file:src/core.py"], "green")
         self.assertEqual(rec["node_status"]["file:tests/test_rounding.py"], "unknown")
         self.assertNotIn("file:src/api.py", rec["node_status"], "the brief froze it: hatched, not coloured")
         self.assertIn("file:src/api.py", rec["effective"]["frozen"])

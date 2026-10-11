@@ -79,6 +79,8 @@ import intent
 import problems
 import research_checks
 import feedback
+import loop_checks
+import loop_runner
 
 _spec = importlib.util.spec_from_file_location("itinerary_build_state", HERE / "build-state.py")
 bs = importlib.util.module_from_spec(_spec)
@@ -215,6 +217,8 @@ class Handler(SimpleHTTPRequestHandler):
         if rel.replace("\\", "/").strip("/") == "itinerary/feedback" or rel.replace("\\", "/").startswith("itinerary/feedback/"):
             return True
         parts = [p for p in rel.replace("\\", "/").split("/") if p]
+        if "changes" in parts and "specs" in parts and parts[-1].endswith(".log"):
+            return True  # Raw command/conversation logs are available only through the token-guarded endpoint.
         for i, p in enumerate(parts):
             if p == ".pipeline-state" and i > 0 and parts[i - 1] == "specs":
                 rest = parts[i + 1:]
@@ -1010,7 +1014,8 @@ class Handler(SimpleHTTPRequestHandler):
         req = self._guarded_json(MAX_ACTION_BODY)
         if req is None:
             return
-        operations = ("list", "create", "update", "status", "review", "abandon")
+        operations = ("list", "create", "update", "status", "review", "abandon", "feedback-change",
+                      "approve-recipe", "run", "stop", "check", "review-result", "evidence", "quick-review", "confirm-observation")
         if not isinstance(req, dict) or req.get("operation") not in operations:
             self._json(400, {"ok": False, "error": "unknown change operation (" + " | ".join(operations) + ")"})
             return
@@ -1022,6 +1027,66 @@ class Handler(SimpleHTTPRequestHandler):
         operation = req["operation"]
         result: dict = {}
         try:
+            if operation in ("feedback-change", "approve-recipe", "run", "stop", "check", "review-result", "evidence", "quick-review", "confirm-observation"):
+                if operation == "feedback-change":
+                    item = loop_checks.from_feedback(project, FEEDBACK_ROOT, req.get("feedback"), key,
+                                                     req.get("intermittent") is True)
+                else:
+                    item = changes.read_change(project, req.get("id"))
+                    if operation not in ("review-result", "evidence", "stop") and req.get("revision") != item["revision"]:
+                        raise changes.ChangeConflict("the change changed; reload before continuing")
+                    if operation == "approve-recipe":
+                        item = loop_checks.approve_recipe(project, item["id"], item["revision"])
+                    elif operation == "confirm-observation":
+                        def confirm(c):
+                            if not c.get("feedback", {}).get("intermittent"):
+                                raise changes.ChangeError("this observation is not intermittent")
+                            c["feedback"]["confirmed"] = changes._now_iso()
+                        item = changes._mutate(project, item["id"], item["revision"], confirm)
+                    elif operation == "quick-review":
+                        state = self._load_model_state(key, force=True)
+                        scope = changes.validate_scope(project, item["id"], changes.known_ids(state), item)
+                        if not changes.tiny_scope(scope.get("scope")):
+                            raise changes.ChangeError("this change needs scope review")
+                        item, _ = changes.review_change(project, item["id"], item["revision"],
+                                                        budget={"lines": min(12, item["budget"]["lines"]),
+                                                                "turns": item["budget"]["turns"]},
+                                                        known=changes.known_ids(state))
+                    elif operation == "run":
+                        result["run"] = loop_runner.start(project, item["id"], ROOT,
+                                                          use_subscription=req.get("use_subscription") is True)
+                        item = changes.read_change(project, item["id"])
+                    elif operation == "stop":
+                        result.update(loop_runner.stop(project, item["id"]))
+                        item = changes.read_change(project, item["id"])
+                    elif operation == "check":
+                        result["receipt"] = loop_checks.run_check(project, item["id"], req.get("name"),
+                                                                  req.get("phase", "final"), req.get("expect"))
+                    elif operation == "review-result":
+                        result["verification"] = loop_checks.review_summary(project, item["id"])
+                    elif operation == "evidence":
+                        if req.get("receipt"):
+                            receipt = next((r for r in loop_checks.read_receipts(project, item["id"])
+                                            if r["id"] == req["receipt"]), None)
+                            if not receipt:
+                                raise changes.ChangeError("receipt not found")
+                            path = project / receipt["output"]
+                            if not path.resolve().is_relative_to(changes.change_dir(project, item["id"]).resolve()):
+                                raise changes.ChangeError("invalid receipt output path")
+                            result["text"] = path.read_text(encoding="utf-8", errors="replace")[-128000:]
+                        elif req.get("kind") == "run":
+                            path = changes.change_dir(project, item["id"]) / "claude.log"
+                            if not path.resolve().is_relative_to(changes.change_dir(project, item["id"]).resolve()):
+                                raise changes.ChangeError("invalid session output path")
+                            result["text"] = path.read_text(encoding="utf-8", errors="replace")[-128000:] if path.exists() else "No local session output yet."
+                        else:
+                            resume = loop_checks.read_resume(project, item["id"])
+                            base = resume.get("base") or "HEAD"
+                            tree = loop_checks.working_tree(project)
+                            result["text"] = loop_checks.git(project, ["diff", "--no-ext-diff", base, tree]).decode(errors="replace")[:128000]
+                _last.pop(key, None)
+                self._json(200, {"ok": True, "change": item, **result})
+                return
             if operation == "list":
                 self._json(200, {"ok": True, "changes": changes.list_changes(project)})
                 return
@@ -1050,6 +1115,9 @@ class Handler(SimpleHTTPRequestHandler):
                                                      scope_hash=req.get("scope_hash"), known=known)
                 result["review"] = review
             else:
+                run = loop_runner.state(project)
+                if run.get("change") == req.get("id") and run.get("status") in ("starting", "running", "stopping"):
+                    raise changes.ChangeError("stop this page's Claude process before abandoning the change")
                 item = changes.abandon_change(project, req.get("id"), req.get("revision"))
         except changes.ChangeConflict as e:
             self._json(409, {"ok": False, "error": str(e), "change": getattr(e, "current", None)})
@@ -1135,6 +1203,9 @@ def main() -> int:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        loop_runner.shutdown()
+        srv.server_close()
     return 0
 
 

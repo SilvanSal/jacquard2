@@ -4,6 +4,10 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const L = require('./change-logic.js');
 
+test('a reached turn budget warns, including exactly the limit', () => {
+  assert.equal(L.summarize({budget:{lines:100,turns:20}, progress:[{turn:20,step:1,checks:[],diff:{lines:1,files:1}}]}).overTurns, true);
+});
+
 const files = [
   { path: 'src/billing/invoice.py', region: 'src' }, { path: 'src/billing/round.py', region: 'src' },
   { path: 'src/api/routes.py', region: 'src' }, { path: 'tests/test_invoice.py', region: 'tests' },
@@ -96,7 +100,7 @@ test('summarize: changes.py progress summary against the budget, the plan and th
   assert.deepEqual(s.checks, { pass: 2, fail: 1, error: 0 });
   assert.deepEqual(s.frozenTouched, ['src/api/routes.py']);
   assert.equal(s.overLines, true); assert.equal(s.overTurns, false);
-  assert.equal(L.statusText(s), 'change · step 2 of 2 · turn 7 of 20');
+  assert.equal(L.statusText(s), 'change · reported · step 2 of 2 · turn 7 of 20');
   assert.equal(L.fraction(s.lines, s.linesBudget), 1.4);
 });
 

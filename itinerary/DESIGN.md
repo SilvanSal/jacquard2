@@ -36,7 +36,8 @@ Two ideas carry it:
   overviews follow the **C4 model** conventions. Our own visual language (organic map, halos) is used only for
   lifecycle and provenance views and never imitates UML.
 - **Local and safe.** Localhost only, token-protected actions, project-confined paths, no shell interpolation,
-  nothing runs in the background on the person's behalf.
+  background work starts only with an explicit Run. Grex owns and can stop that local Claude Code process;
+  the approved repository commands and subscription login are checked first. Ordinary browsing launches nothing.
 
 ## 3. The core (build this first, keep it small)
 
