@@ -6,6 +6,13 @@
   const DEFAULT_ANGLE = -0.48;
   const DEFAULT_TILT = Math.asin(95 / 560);
   const clampTilt = (v) => Math.max(-0.65, Math.min(0.75, v));
+  function gestureMode({ button = 0, shiftKey = false, ctrlKey = false, metaKey = false, helix = true }) {
+    const ctrl = ctrlKey || metaKey;
+    if (button === 2) return ctrl && shiftKey && helix ? 'orbit' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit';
+    if (button === 1) return 'zoom';
+    return helix && !shiftKey && !ctrl ? 'orbit' : 'pan';
+  }
+  const anchorView = (view, before, after) => ({ k: view.k, x: before.x - after.x * view.k, y: before.y - after.y * view.k });
   const COLOURS = ['#8fa5bc', '#8eb4a4', '#b3a0c3', '#c7b589', '#92acbf', '#b69d9c'];
   const r = (x) => Math.round(x * 10) / 10;
   const pointText = (p) => `${r(p.x)} ${r(p.y)}`;
@@ -50,10 +57,12 @@
       return { ...p, th: Math.atan2(b.y - a.y, b.x - a.x) };
     };
     const right = (s) => { const p = at(s); return [-Math.sin(p.th), Math.cos(p.th)]; };
-    const d = (s0, s1) => {
+    const d = (s0, s1, stops = []) => {
       if (s0 > s1) [s0, s1] = [s1, s0];
       const n = Math.max(2, Math.ceil((s1 - s0) / 16));
-      return path(Array.from({ length: n + 1 }, (_, i) => at(s0 + (s1 - s0) * i / n)));
+      const samples = Array.from({ length: n + 1 }, (_, i) => s0 + (s1 - s0) * i / n);
+      samples.push(...stops.filter((s) => s >= s0 && s <= s1));
+      return path([...new Set(samples)].sort((a, b) => a - b).map(at));
     };
     return { L, sx, helix, at, right, outward: (s) => right(s).map((v) => -v),
       off: (s, dd) => { const p = at(s), q = right(s); return { x: p.x + q[0] * dd, y: p.y + q[1] * dd }; },
@@ -169,6 +178,13 @@
   }
   const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
   function starRoutes(o) {
+    if (o.projection) {
+      const spec = o.projection, ends = new Map(spec.ends.map((p) => [p.id, p])), times = new Map(spec.times);
+      o = Object.assign({}, o, { view: {
+        project: (g) => attachEnds(liftRoute(g, times.get(g.a), times.get(g.b), spec.camera, 32), ends.get(g.a), ends.get(g.b)),
+        end: (id) => ends.get(id),
+      } });
+    }
     const byId = new Map(o.nodes.map((n) => [n.id, n])), S = byId.get(o.src), Z = o.Z, labels = o.labels || [];
     const rels = o.rels.map((r, i) => ({ i, cls: r.cls, a: byId.get(r.a), b: byId.get(r.b) })).filter((r) => r.a && r.b && r.a !== r.b && (r.a === S || r.b === S));
     rels.forEach((r) => { r.T = r.a === S ? r.b : r.a; r.th = Math.atan2(r.T.y - S.y, r.T.x - S.x); r.dist = Math.hypot(r.T.x - S.x, r.T.y - S.y); });
@@ -351,6 +367,43 @@
   }
   // a route lifted: height runs linearly (monotonic) from its origin step's time to its target step's time
   const liftRoute = (route, timeA, timeB, o, n = 48) => routePath(route, n).map((p) => ({ ...lift(p, timeA + (timeB - timeA) * p.t, o), t: p.t }));
+  // Plan-space rims project to ellipses; the nodes are billboarded circles. Join the actual screen centres under
+  // their bodies, with the old rim sample kept inside the body. Thus a relation cannot skim around its own node.
+  function attachEnds(points, a, b) {
+    const inside = (p, n) => {
+      const dx = p.x - n.x, dy = p.y - n.y, d = Math.hypot(dx, dy), f = Math.min(1, Math.max(0, (n.body ?? n.r) - 1) / (d || 1));
+      return { ...p, x: n.x + dx * f, y: n.y + dy * f };
+    };
+    const P = points.slice();
+    P[0] = inside(P[0], a); P[P.length - 1] = inside(P[P.length - 1], b);
+    return [{ ...P[0], x: a.x, y: a.y }, ...P, { ...P[P.length - 1], x: b.x, y: b.y }];
+  }
+  function projectRoutes(routes, spec) {
+    const ends = new Map(spec.ends.map((p) => [p.id, p])), times = new Map(spec.times);
+    return routes.map((g) => {
+      const P = attachEnds(liftRoute(g, times.get(g.a), times.get(g.b), spec.camera, 32), ends.get(g.a), ends.get(g.b));
+      if (!g.w) return P;
+      const A = P[0], B = P.at(-1), L = Math.hypot(B.x - A.x, B.y - A.y) || 1, nx = -(B.y - A.y) / L, ny = (B.x - A.x) / L;
+      return P.map((p, i) => { const t = i / (P.length - 1), f = 4 * t * (1 - t) * g.w * L; return { ...p, x: p.x + nx * f, y: p.y + ny * f }; });
+    });
+  }
+  function rimArrow(points, end) {
+    // Walk backwards from the centre to the first segment outside the billboard's rim, then intersect it exactly.
+    for (let i = points.length - 2; i >= 0; i--) {
+      const p = points[i], q = points[i + 1];
+      if (Math.hypot(p.x - end.x, p.y - end.y) <= end.r) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, x = p.x - end.x, y = p.y - end.y;
+      const A = dx * dx + dy * dy, B = 2 * (x * dx + y * dy), C = x * x + y * y - end.r * end.r;
+      const t = Math.max(0, Math.min(1, (-B - Math.sqrt(Math.max(0, B * B - 4 * A * C))) / (2 * A || 1)));
+      const l = Math.hypot(dx, dy) || 1;
+      return { pt: { x: p.x + dx * t, y: p.y + dy * t }, u: [dx / l, dy / l] };
+    }
+    // An almost end-on view can put the complete connector inside the large billboard. Keep the arrow on the
+    // rim in the direction of the other end rather than leaving a hidden arrow at the centre.
+    const dx = points[0].x - end.x, dy = points[0].y - end.y, l = Math.hypot(dx, dy);
+    const ux = l ? dx / l : 0, uy = l ? dy / l : -1;
+    return { pt: { x: end.x + ux * end.r, y: end.y + uy * end.r }, u: [-ux, -uy] };
+  }
   /* A step's detail (the cell) in 3D: its files and folders sit on a small sphere round the step, in the helix's own
    * space — the same yaw and tilt as the camera (turning the helix turns them), orthographic like the track. Screen
    * px relative to the step's centre; y grows downwards; depth > 0 is towards the viewer. Then, on screen: dots keep
@@ -392,7 +445,7 @@
       P.forEach(outOfBody);
       if (!moved) break;
     }
-    const placed = [], boxes = [];
+    const placed = [], boxes = (o.obstacles || []).slice();
     const area = (a, b) => Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)) * Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0));
     const hitsDisc = (b, cx, cy, r) => Math.hypot(Math.max(b.x0 - cx, 0, cx - b.x1), Math.max(b.y0 - cy, 0, cy - b.y1)) < r;
     const order = P.slice().sort((p, q) => q.depth - p.depth || p.i - q.i);
@@ -401,7 +454,9 @@
       const natural = p.x >= -4 ? 'r' : 'l';
       let best = null;
       if (o.labels !== false && w > 0) {
-        for (const side of [natural, natural === 'r' ? 'l' : 'r']) for (const off of [0, -14, 14, -28, 28, -42, 42, -56, 56]) {
+        const offsets = [0, -14, 14, -28, 28, -42, 42, -56, 56];
+        if (o.obstacles?.length) offsets.push(-84, 84, -112, 112);
+        for (const side of [natural, natural === 'r' ? 'l' : 'r']) for (const off of offsets) {
           const x0 = side === 'r' ? p.x + GAP : p.x - GAP - w;
           const b = { x0, x1: x0 + w, y0: p.y + off - LH, y1: p.y + off + LH };
           let cost = Math.abs(off) * 2 + (side === natural ? 0 : 40);
@@ -417,7 +472,8 @@
     }
     return placed;
   }
-  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, orbitPoint, cellOrbit };
+  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ItineraryHelix = api;
+  else if (typeof self !== 'undefined') self.ItineraryHelix = api;
 })();

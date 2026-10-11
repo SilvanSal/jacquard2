@@ -126,6 +126,20 @@ test('3D cell: the files sit on a sphere that turns with the camera; names clear
   assert.ok(a.some((p, i) => Math.abs(p.y - c[i].y) > 5));
 });
 
+test('orbiting a file keeps its label clear of the stationary detail card', () => {
+  const card = { x0: 230, x1: 620, y0: -210, y1: 250 };
+  const items = [{ w: 190 }, { w: 180 }];
+  for (const angle of [0, 0.8, 1.6, 3.2, 4.8]) {
+    const options = { radius: 160, body: 90, angle, tilt: 0.3 };
+    const original = HG.cellOrbit(items, options);
+    const placed = HG.cellOrbit(items, { ...options, obstacles: [card] });
+    placed.forEach((p, i) => {
+      assert.ok(!overlap(p.box, card), 'label stays outside the card');
+      assert.deepEqual([p.x, p.y], [original[i].x, original[i].y], 'label placement does not move the grabbed file');
+    });
+  }
+});
+
 test('halos move by transform and opacity only, continuing from the shared clock (no SMIL)', () => {
   const now = GX.stateIcon({ id: 'n', vis: 'current', R: 6 });
   assert.ok(!/<animate/.test(now) && /class="halo hv-current is-live" style="--t:[\d.]+"/.test(now) && /class="hl/.test(now));
@@ -294,7 +308,7 @@ test('relation lines: one cubic each from the pointed step\'s rim, tangent to it
   }
 });
 
-test('3D lines are the 2D lines lifted: the same plan, height monotonic between the two steps (bent lines reported)', () => {
+test('3D lines attach to visible centres; interiors keep the lifted plan and monotonic height (bends reported)', () => {
   const d = pipelineData();
   let bent = 0, all = 0;
   for (const [angle, tilt] of CAMERAS) for (const sx of [0.5, 1]) {
@@ -305,15 +319,23 @@ test('3D lines are the 2D lines lifted: the same plan, height monotonic between 
       const R = GX.relationSet(G3, m, 0.65, G2);
       R.routes.forEach((r, i) => {
         all++;
+        const Q = R.drawn[i], a = G3.byId.get(r.a), b = G3.byId.get(r.b);
+        assert.ok(Math.hypot(Q[0].x - a.x, Q[0].y - a.y) < 1e-9, 'starts at the actual billboard centre');
+        assert.ok(Math.hypot(Q.at(-1).x - b.x, Q.at(-1).y - b.y) < 1e-9, 'ends at the actual billboard centre');
+        for (const [poly, end] of [[Q, R.rim(r.b)], [Q.slice().reverse(), R.rim(r.a)]]) {
+          const arrow = HG.rimArrow(poly, end);
+          assert.ok(Math.abs(Math.hypot(arrow.pt.x - end.x, arrow.pt.y - end.y) - end.r) < 1e-6, 'arrow remains visible on the rim');
+          assert.ok((end.x - arrow.pt.x) * arrow.u[0] + (end.y - arrow.pt.y) * arrow.u[1] > 0, 'arrow points into its own node');
+        }
         if (r.w) { bent++; return; }     // bent on screen to keep apart from another line (see helix.js starRoutes)
         const tA = S.current + G2.byId.get(r.a).s / G2.K.L, tB = S.current + G2.byId.get(r.b).s / G2.K.L;
-        const Q = R.drawn[i], P = HG.routePath(r, Q.length - 1);
+        const P = HG.routePath(r, Q.length - 3);
         let prev = null;
-        Q.forEach((q, j) => {
+        Q.slice(2, -2).forEach((q, j) => { // two screen-attachment samples at each end lie under the billboard body
           const X = q.x / sx - 720, Zw = q.depth * 560;
           const time = o.pivot + (580 - o.pivot * 1100 + Zw * Math.sin(e) - q.y) / (1100 * Math.cos(e) / Math.cos(HG.DEFAULT_TILT));
           const xp = X * Math.cos(o.angle) + Zw * Math.sin(o.angle), zp = -X * Math.sin(o.angle) + Zw * Math.cos(o.angle);
-          assert.ok(Math.abs(xp * sx + 720 * sx - P[j].x) < 1e-6 && Math.abs(zp * 330 / 560 + 370 - P[j].y) < 1e-6, 'plan view = the 2D line');
+          assert.ok(Math.abs(xp * sx + 720 * sx - P[j + 1].x) < 1e-6 && Math.abs(zp * 330 / 560 + 370 - P[j + 1].y) < 1e-6, 'plan view = the 2D line');
           if (prev != null) assert.ok(tB >= tA ? time >= prev - 1e-9 : time <= prev + 1e-9, 'height runs one way');
           prev = time;
         });
@@ -322,6 +344,15 @@ test('3D lines are the 2D lines lifted: the same plan, height monotonic between 
   }
   console.log(`# 3D: ${bent} of ${all} lines bent on screen to stay apart`);
   assert.ok(bent <= all * 0.15);
+});
+
+test('the 3D pipeline track has an exact vertex at every node centre after rotation and tilt', () => {
+  const d = pipelineData();
+  for (const [angle, tilt] of CAMERAS) {
+    const G = GX.pipelineLayout(d, 'organic', null, null, 1, HG.scene(d, 1, angle, tilt));
+    const vertices = G.edges.filter((e) => e.cls.includes('e-stroke')).flatMap((e) => samplePath(e.d));
+    for (const n of G.stages) assert.ok(vertices.some((p) => Math.hypot(p.x - n.x, p.y - n.y) < .08), `track must pass through ${n.id}`);
+  }
 });
 
 test('the code map\'s relation lines never meet either (overview and a region)', () => {

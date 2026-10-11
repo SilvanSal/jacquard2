@@ -1183,7 +1183,7 @@
       if (!scene) { edges.push({ id, a: '', b: '', cls, d: K.d(0, end) }); return; }
       for (let s = 0, i = 0; s < end; s += 60, i++) {
         const e = Math.min(end, s + 60), depth = K.at((s + e) / 2).depth;
-        edges.push({ id: `${id}:${i}`, a: '', b: '', cls, opacity: 0.72 + depth * 0.28, d: K.d(s, e) });
+        edges.push({ id: `${id}:${i}`, a: '', b: '', cls, opacity: 0.72 + depth * 0.28, d: K.d(s, e, stages.map((n) => n.s)) });
       }
     };
     addFlow('e:stroke', 'e-flow e-stroke', K.L);
@@ -1191,7 +1191,7 @@
     // each step's own stretch of the line (from the step before to the step after), drawn while it is pointed at
     stages.forEach((n, i) => {
       const s0 = i ? stages[i - 1].s : 0, s1 = stages[i + 1] ? stages[i + 1].s : K.L;
-      edges.push({ id: `e:seg:${n.id}`, a: n.id, b: n.id, cls: 'e-seg', d: K.d(s0, s1) });
+      edges.push({ id: `e:seg:${n.id}`, a: n.id, b: n.id, cls: 'e-seg', d: K.d(s0, s1, stages.map((m) => m.s)) });
     });
 
     // ── loops: no curves of their own — the belly and the curl of the stroke are the loops ──
@@ -1876,24 +1876,28 @@
    * lines are planned on (G itself in 2D), k: the zoom. In the helix the check runs on the lines as projected: each
    * planned curve lifted (plan kept, height linear from the origin step's time to the target's) and projected by the
    * camera; a pair the projection makes cross gets other bows in plan. Returns starRoutes' result and the source. */
-  function relationSet(G, m, k, P = G) {
+  function relationInput(G, m, k, P = G) {
     const HG = window.ItineraryHelix, L = relLinesOf(G, m), lines = L.near.concat(L.far), src = L.src;
     const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-    if (!src || !lines.length) return { src, routes: [], drawn: [], crossings: 0, Z: { head: cl(5.2 / k, 4.5, 13) } };
+    if (!src || !lines.length) return { src: src && src.id, nodes: [], rels: [], Z: { head: cl(5.2 / k, 4.5, 13) } };
     let input;
     if (G.plain) {
       input = { mixedBows: true, nodes: G.nodes.filter((n) => n.R).map((n) => ({ id: n.id, x: n.x, y: n.y, r: (n.cr || n.R) + 3 })),
         rels: lines.map((l) => ({ a: l.a.id, b: l.b.id, cls: l.cls })), labels: (G.labs || []).map((b) => Object.assign({ lit: true }, b)),
         Z: { head: cl(5.2 / k, 4.5, 13), clr: 6 / k, hMin: 14 / k, hMax: 140 / k, touch: 1.5 / k } };
     } else input = ovalRouteInput(P, lines, k);
-    let view = null;
     if (G.layout === 'helix') {
       const S = G.scene, len = P.K.L, o3 = { sx: G.sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 };
       const timeOf = (id) => S.current + P.byId.get(id).s / len;
-      view = { project: (r) => HG.liftRoute(r, timeOf(r.a), timeOf(r.b), o3, 32),
-        end: (id) => { const n = G.byId.get(id); return { x: n.x, y: n.y, r: ornOut(n) + 3 }; } };
+      input.projection = { camera: o3, times: P.stages.map((n) => [n.id, timeOf(n.id)]),
+        ends: G.stages.map((n) => ({ id: n.id, x: n.x, y: n.y, r: ornOut(n) + 3, body: coreR(n.vis, n.R) })) };
     }
-    return Object.assign(HG.starRoutes(Object.assign({}, input, { src: src.id, view })), { src, Z: input.Z });
+    return Object.assign(input, { src: src.id });
+  }
+  function relationSet(G, m, k, P = G) {
+    const input = relationInput(G, m, k, P);
+    if (!input.rels.length) return { src: G.byId.get(input.src), routes: [], drawn: [], crossings: 0, Z: input.Z };
+    return Object.assign(window.ItineraryHelix.starRoutes(input), { src: G.byId.get(input.src), Z: input.Z });
   }
   function relLinesOf(G, m) {
     if (G.plain) return structRelOf(G, m);
@@ -2147,7 +2151,7 @@
           </div>
           <div class="lg-more lg-grow">
             <span class="lg-mo">Six faint tints identify phases 01–06.</span>
-            <span class="lg-mo lg-helix">3D: time rises · one turn per recorded pass · drag sideways to rotate, vertically to tilt · ← / → rotate, ↑ / ↓ tilt · Shift+drag or Shift+arrows to pan · wheel to zoom · 0 to reset. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
+            <span class="lg-mo lg-helix">3D: right-drag or left-drag to orbit the grabbed object · Shift + right-drag to pan · Ctrl + right-drag to zoom · Ctrl + Shift + right-drag to orbit the object under the cursor · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate/tilt, Shift+arrows pan · F frames the pointed object · 0 or Home resets. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
@@ -2219,7 +2223,7 @@
     }
     function apply() {
       view = clampView(view);
-      vp.setAttribute('transform', `translate(${r1(view.x)} ${r1(view.y)}) scale(${Math.round(view.k * 1000) / 1000})`);
+      vp.setAttribute('transform', `translate(${view.x.toFixed(3)} ${view.y.toFixed(3)}) scale(${view.k.toFixed(6)})`);
       svg.classList.toggle('lod-1', view.k >= lodK());
       svg.classList.toggle('lod-0', view.k < 0.42);
       svg.style.setProperty('--ls', Math.min(isHelix() ? 2.4 : LS_MAX, Math.max(1, (isHelix() ? 1 : 0.8) / view.k)).toFixed(3));
@@ -2382,7 +2386,7 @@
       if (svgTitle.textContent !== (code ? CODE_TITLE : PIPE_TITLE)) { svgTitle.textContent = code ? CODE_TITLE : PIPE_TITLE; host.setAttribute('aria-label', code ? 'Map of the code' : 'Map of the pipeline'); }
       syncMenu();
       drawTrackContext();
-      relMemo = new Map(); warmStep = null;
+      relMemo = new Map(); routeResults.clear(); routeClient.cancel(); routeGeneration++; pendingRoute = null; warmStep = null;
       if (code) { gR.innerHTML = ''; gE.innerHTML = structEdgesSvg(G); } else gR.innerHTML = G.regions.map((r) => {
         const st = api.phaseStatus(r.ph.id);
         return `<g class="g-region ph-${esc(st)}"><text class="plabel" x="${r1(r.lx)}" y="${r1(r.ly)}" text-anchor="${r.anchor || 'start'}" style="transform-origin:${r1(r.ox ?? r.lx)}px ${r1(r.oy ?? r.ly)}px"><tspan class="pnum">${String(r.index + 1).padStart(2, '0')}</tspan><tspan dx="9">${esc(r.lines[0])}</tspan>${r.lines[1] ? `<tspan x="${r1(r.anchor === 'end' ? r.lx : r.lx + r.numW)}" dy="13">${esc(r.lines[1])}</tspan>` : ''}</text></g>`;
@@ -2392,6 +2396,10 @@
       gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
       if ((!fitted || untouched()) && W && H) initialView();
+      if (camMoved && orbitAnchor && G.byId.has(orbitAnchor.id)) {
+        const target = G.byId.get(orbitAnchor.id);
+        view = window.ItineraryHelix.anchorView(view, orbitAnchor, { x: r1(target.x), y: r1(target.y) });
+      }
       if (hadFocus) { const el = gN.querySelector(`[data-id="${CSS.escape(hadFocus)}"]`); if (el) el.focus({ preventScroll: true }); }
       if (cellPhase) {
         if (!phaseNodes(cellPhase).length) closeCell({ instant: true, focus: false });
@@ -2402,6 +2410,10 @@
         else if (camMoved && cellGeo && cellGeo.three) {
           // the camera turned with the cell open: the step stays where the cell is, its satellites turn round it
           if (anim) { cancelAnimationFrame(anim); anim = null; }
+          if (orbitAnchor && orbitAnchor.satId) {
+            const items = G.nodes.filter((m) => m.owner === n.sid), i = items.findIndex((it) => it.id === orbitAnchor.satId);
+            if (i >= 0) { const p = orbitOf(n, cellGeo, items)[i]; cellGeo.cx = orbitAnchor.x - p.x; cellGeo.cy = orbitAnchor.y - p.y; }
+          }
           view = { k: view.k, x: cellGeo.cx - n.x * view.k, y: cellGeo.cy - n.y * view.k };
           orbitCell(n); markCell(cellId); highlight(cellId);
         } else {
@@ -2515,6 +2527,7 @@
       return r;
     }
     function highlight(id) {
+      if (!id) { routeNotice.hidden = true; routeClient.cancel(); pendingRoute = null; }
       const nb0 = id && G && G.adj.get(id);
       const n = nb0 && G.byId.get(id);
       hlOwner = n ? (n.kind === 'stage' ? n.sid : n.owner) : null;
@@ -2596,7 +2609,7 @@
       if (warmIdle !== null && window.cancelIdleCallback) window.cancelIdleCallback(warmIdle);
       warmIdle = null;
       const generation = ++warmGeneration;
-      if (!G) return;
+      if (!G || G.layout !== 'linear') return; // curved routes are requested in a worker only for the pointed node
       warmStep = zoomStep();
       const list = G.plain ? G.nodes.filter((n) => (n.kind === 'sfile' && !n.lone) || n.landmark) : G.nodes.filter((n) => n.kind === 'stage' || (n.readers && n.readers.length));
       let i = 0;
@@ -2620,6 +2633,11 @@
      * step's rim to the other's, never crossing another. 2D and the code map draw each as that one cubic; 3D draws the
      * same curve lifted into the helix and projected, lighter the further back. The arrowhead sits on the target's rim. */
     let planMemo = null;
+    const routeResults = new Map(), routeClient = window.ItineraryRouting.create();
+    let routeGeneration = 0, pendingRoute = null, routePreview = null;
+    const routeNotice = document.createElement('p');
+    routeNotice.className = 'g-route-status'; routeNotice.setAttribute('role', 'status'); routeNotice.hidden = true;
+    host.appendChild(routeNotice);
     // the flat oval a 3D view's lines are planned on: the 2D layout of the same steps at the same stretch (cached)
     function ovalPlan() {
       if (G.layout !== 'helix') return G;
@@ -2628,25 +2646,50 @@
       return planMemo.G;
     }
     function starSvg(m) {
-      const R = relationSet(G, m, Math.exp(zoomStep() / 8), ovalPlan()), Z = R.Z;
+      const key = m.id + '@' + zoomStep();
+      let R = routeResults.get(key);
+      if (!R) {
+        if (!(drag && moved && drag.rotate) && pendingRoute !== key) {
+          pendingRoute = key;
+          routeNotice.hidden = true;
+          const generation = routeGeneration, input = relationInput(G, m, Math.exp(zoomStep() / 8), ovalPlan());
+          routeClient.request(input, (result) => {
+            if (generation !== routeGeneration || pendingRoute !== key) return;
+            pendingRoute = null;
+            if (!result) {
+              if (relFor === m.id) { routeNotice.textContent = 'Couldn’t draw these connections. Try another angle.'; routeNotice.hidden = false; }
+              return;
+            }
+            routeResults.set(key, Object.assign(result, { Z: input.Z, ends: input.projection && input.projection.ends })); relMemo.delete(key);
+            if (input.projection) routePreview = { id: m.id, routes: result.routes };
+            if (relFor === m.id && G.byId.has(m.id)) gL.innerHTML = relSvg(G.byId.get(m.id), related(G.byId.get(m.id)));
+          });
+        }
+        if (drag && moved && drag.rotate && G.layout === 'helix' && routePreview && routePreview.id === m.id
+            && routePreview.routes.every((r) => G.byId.has(r.a) && G.byId.has(r.b))) {
+          const input = relationInput(G, m, Math.exp(zoomStep() / 8), ovalPlan());
+          R = { routes: routePreview.routes, drawn: window.ItineraryHelix.projectRoutes(routePreview.routes, input.projection), ends: input.projection.ends, Z: input.Z };
+        } else return '';
+      }
+      const Z = R.Z;
       if (!R.routes.length) return '';
       if (G.layout !== 'helix') {
         return R.routes.map((r) => `<path class="rc rc-${r.cls}" data-from="${esc(r.a)}" data-to="${esc(r.b)}" d="${r.d}"/>`
           + headSvg(r.B.pt, -r.B.u[0], -r.B.u[1], Z.head, r.cls) + (r.cls === 'both' ? headSvg(r.A.pt, -r.A.u[0], -r.A.u[1], Z.head, r.cls) : '')).join('');
       }
       const pt = (p) => `${r1(p.x)} ${r1(p.y)}`;
-      const dir = (p, q) => { const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l]; };
+      const ends = new Map(R.ends.map((e) => [e.id, e]));
       return R.routes.map((r, i) => {
         const Q = R.drawn[i], n = Q.length;
         const depth = Q.reduce((a, q) => a + q.depth, 0) / n, op = 0.42 + 0.58 * (depth + 1) / 2;
-        const uB = dir(Q[n - 2], Q[n - 1]), uA = dir(Q[1], Q[0]);
+        const B = window.ItineraryHelix.rimArrow(Q, ends.get(r.b)), A = window.ItineraryHelix.rimArrow(Q.slice().reverse(), ends.get(r.a));
         return `<g opacity="${op.toFixed(2)}"><path class="rc rc-${r.cls}" data-from="${esc(r.a)}" data-to="${esc(r.b)}" d="M${Q.map(pt).join(' L')}"/>`
-          + headSvg(Q[n - 1], uB[0], uB[1], Z.head, r.cls) + (r.cls === 'both' ? headSvg(Q[0], uA[0], uA[1], Z.head, r.cls) : '') + '</g>';
+          + headSvg(B.pt, B.u[0], B.u[1], Z.head, r.cls) + (r.cls === 'both' ? headSvg(A.pt, A.u[0], A.u[1], Z.head, r.cls) : '') + '</g>';
       }).join('');
     }
     function relSvg(m, rel) {
       const memo = m.id + '@' + zoomStep(), Z = relSizes();
-      if (relMemo.has(memo)) return relMemo.get(memo);
+      if (relMemo.has(memo) && (G.layout === 'linear' || routeResults.has(memo))) return relMemo.get(memo);
       const P = (p) => `${r1(p.x)} ${r1(p.y)}`;
       // the rings: every related step (the pointed one the strongest; a file: a ring round its dot)
       let o = '';
@@ -2825,20 +2868,38 @@
 
     // ── pointer: pan, pinch, click ──
     const pts = new Map();
-    let drag = null, moved = false, pinch = null, rotationFrame = null;
+    let drag = null, moved = false, pinch = null, rotationFrame = null, orbitAnchor = null;
     const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
-    svg.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
+    function pickOrbit(e) {
+      const hit = e.target.closest && e.target.closest('.gn');
+      const id = cellId || (hit && hit.dataset.id) || (orbitAnchor && orbitAnchor.id) || hoverId || focusId;
+      const n = G && G.byId.get(id);
+      if (!n) return null;
+      const p = { x: Number(view.x.toFixed(3)) + r1(n.x) * Number(view.k.toFixed(6)), y: Number(view.y.toFixed(3)) + r1(n.y) * Number(view.k.toFixed(6)) };
+      const sat = e.target.closest('[data-sat]');
+      if (sat && cellGeo && cellGeo.three && cellId === n.id) {
+        const items = G.nodes.filter((m) => m.owner === n.sid), i = items.findIndex((it) => it.id === sat.dataset.sat);
+        if (i >= 0) { const q = orbitOf(n, cellGeo, items)[i]; return { id: n.id, satId: sat.dataset.sat, x: p.x + q.x, y: p.y + q.y }; }
+      }
+      return { id: n.id, x: p.x, y: p.y };
+    }
+    host.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.g-cellcard, .g-lenswrap, .g-mv, .g-fit, .g-pop')) return;
+      if (e.pointerType === 'mouse' && ![0, 1, 2].includes(e.button)) return;
       pts.set(e.pointerId, local(e));
       moved = false;
-      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, tilt, relation: relFor, rotate: isHelix() && !e.shiftKey && !cellPhase && !lensFrom };
+      if (pts.size === 1) {
+        const mode = window.ItineraryHelix.gestureMode({ button: e.button, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, helix: isHelix() && !cellPhase && !lensFrom });
+        if (mode === 'orbit') { orbitAnchor = pickOrbit(e); routeClient.cancel(); pendingRoute = null; }
+        drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, tilt, relation: relFor, rotate: mode === 'orbit', mode };
+      }
       else if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k, v: Object.assign({}, view), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
         drag = null;
       }
     });
-    svg.addEventListener('pointermove', (e) => {
+    host.addEventListener('pointermove', (e) => {
       const p = local(e);
       if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
       if (pinch && pts.size === 2) {
@@ -2854,7 +2915,7 @@
       if (!drag || drag.id !== e.pointerId) return;
       const dx = p.x - drag.p.x, dy = p.y - drag.p.y;
       if (!moved && Math.hypot(dx, dy) < 4) return;
-      if (!moved) { moved = true; svg.setPointerCapture(e.pointerId); svg.classList.add('is-panning'); hideTip(); if (anim) { cancelAnimationFrame(anim); anim = null; } }
+      if (!moved) { moved = true; host.setPointerCapture(e.pointerId); svg.classList.add('is-panning'); hideTip(); if (anim) { cancelAnimationFrame(anim); anim = null; } }
       if (drag.rotate) {
         rotation = drag.angle + dx / Math.max(160, W) * TAU;
         tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * 1.4);
@@ -2862,17 +2923,32 @@
         if (!rotationFrame) rotationFrame = requestAnimationFrame(() => { rotationFrame = null; render(); });
         return;
       }
+      if (drag.mode === 'zoom') {
+        const k = clampK(drag.v.k * Math.exp(-dy * 0.008)), f = k / drag.v.k;
+        view = { k, x: drag.p.x - (drag.p.x - drag.v.x) * f, y: drag.p.y - (drag.p.y - drag.v.y) * f };
+        apply(); return;
+      }
       view = { k: view.k, x: drag.v.x + dx, y: drag.v.y + dy };
       apply();
     });
     const end = (e) => {
+      const ended = drag && drag.id === e.pointerId ? drag : null;
+      if (ended && ended.rotate && rotationFrame) { cancelAnimationFrame(rotationFrame); rotationFrame = null; render(); }
       pts.delete(e.pointerId);
       if (pts.size < 2) pinch = null;
       if (drag && drag.id === e.pointerId) drag = null;
       svg.classList.remove('is-panning');
+      if (ended && ended.rotate && moved) highlight(ended.relation || (orbitAnchor && orbitAnchor.id));
     };
-    svg.addEventListener('pointerup', end);
-    svg.addEventListener('pointercancel', end);
+    host.addEventListener('pointerup', end);
+    host.addEventListener('pointercancel', end);
+    host.addEventListener('lostpointercapture', end);
+    host.addEventListener('click', (e) => { if (moved) { e.preventDefault(); e.stopImmediatePropagation(); moved = false; } }, true);
+    host.addEventListener('contextmenu', (e) => {
+      if (!isHelix() || e.target.closest('.g-cellcard, .g-mv, .g-fit, .g-pop, .g-lenswrap')) return;
+      e.preventDefault();
+      if (moved) { moved = false; e.stopImmediatePropagation(); }
+    }, true);
     svg.addEventListener('click', (e) => {
       if (moved) { moved = false; return; }
       const g = e.target.closest('.gn');
@@ -2921,7 +2997,7 @@
       focusId = g.dataset.id;
       if (!cellId) highlight(focusId);
       // keyboard focus brings the node into view; a click never moves the map
-      if (e.target.matches(':focus-visible')) { ensureVisible(G.byId.get(focusId)); showTip(focusId, 0); }
+      if (!camMoved && e.target.matches(':focus-visible')) { ensureVisible(G.byId.get(focusId)); showTip(focusId, 0); }
     });
     host.addEventListener('focusout', (e) => {
       if (e.relatedTarget && host.contains(e.relatedTarget)) return;
@@ -2941,10 +3017,15 @@
       if (e.target.closest && e.target.closest('button')) return;
       const c = { x: visW() / 2, y: (H - PADB) / 2 };
       const step = e.shiftKey ? 220 : 70;
+      if (isHelix() && !e.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(e.key)) orbitAnchor = pickOrbit(e);
       let used = true;
       if (e.key === '+' || e.key === '=') zoomAt(c.x, c.y, 1.3, true);
       else if (e.key === '-' || e.key === '_') zoomAt(c.x, c.y, 1 / 1.3, true);
-      else if (e.key === '0') resetFit();
+      else if (e.key === '0' || e.key === 'Home') resetFit();
+      else if (isHelix() && (e.key === 'f' || e.key === 'F')) {
+        const n = G.byId.get(cellId || hoverId || focusId || (orbitAnchor && orbitAnchor.id));
+        if (n && !cellId) animateTo(centreOn(n, clampK(Math.max(view.k, fitK() * 2))), 200);
+      }
       else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * 0.18; fitSnap = null; camMoved = true; render(); }
       else if (isHelix() && !e.shiftKey && !cellPhase && !lensFrom && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { tilt = window.ItineraryHelix.clampTilt(tilt + (e.key === 'ArrowUp' ? 1 : -1) * 0.08); fitSnap = null; camMoved = true; render(); }
       else if (e.key === 'ArrowLeft') animateTo({ k: view.k, x: view.x + step, y: view.y }, 160);
@@ -2975,6 +3056,8 @@
       });
     }
     function resetFit() {
+      if (anim) { cancelAnimationFrame(anim); anim = null; }
+      orbitAnchor = null;
       if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; tilt = window.ItineraryHelix.DEFAULT_TILT; fitted = false; fitSnap = null; camMoved = !!(cellId && !cellPhase); render(); }
       else refit();
     }
@@ -3221,7 +3304,9 @@
     const satW = (it) => Math.min(190, measure(it.label || '', `400 11.5px ${FONT()}`)) + 4;
     const satBody = (n, L) => ornOut(Object.assign({}, n, { R: L.RB })) + 4;
     const orbitOf = (n, L, items) => window.ItineraryHelix.cellOrbit(items.map((it) => ({ w: L.narrow ? 0 : satW(it) })),
-      { radius: L.Rs, body: satBody(n, L), angle: rotation, tilt, labels: !L.narrow });
+      { radius: L.Rs, body: satBody(n, L), angle: rotation, tilt, labels: !L.narrow,
+        obstacles: [{ x0: L.card.left - L.cx - 8, x1: L.card.left + L.card.width - L.cx + 8,
+          y0: L.card.top - L.cy - 8, y1: L.card.top + L.card.maxH - L.cy + 8 }] });
     const satStyle = (p) => `left:${r1(p.x)}px;top:${r1(p.y)}px;z-index:${p.z};--so:${p.opacity.toFixed(2)};--ds:${p.scale.toFixed(2)};--ly:${p.ly}px`;
     function satLines(O, L) {
       const rb = L.RB * 1.2 + 3;
@@ -3639,8 +3724,18 @@
         if (sxable(G) && Math.abs(wantSx() - G.sx) / G.sx >= 0.01) sxTimer = setTimeout(() => { if (G && (!fitted || untouched())) render(); }, 90);
       }
       else if (W && H && G) {
-        if (cellPhase) { cellGeo = phaseLayout(cellPhase); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(null); }
-        else if (cellId && G.byId.get(cellId)) { cellGeo = cellLayout(G.byId.get(cellId)); cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(G.byId.get(cellId)); }
+        if (cellId) {
+          if (anim) { cancelAnimationFrame(anim); anim = null; }
+          orbitAnchor = null;
+          if (cellPhase) {
+            cellGeo = phaseLayout(cellPhase); view = { ...cellGeo.view };
+            cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(null);
+          } else if (G.byId.has(cellId)) {
+            const n = G.byId.get(cellId); cellGeo = cellLayout(n);
+            view = { k: cellGeo.k, x: cellGeo.cx - n.x * cellGeo.k, y: cellGeo.cy - n.y * cellGeo.k };
+            cellWrap.classList.toggle('is-narrow', cellGeo.narrow); fillCell(n);
+          }
+        }
         apply();
       }
       if (deferred && W && H && G) { const f = deferred; deferred = null; f(); }
@@ -3703,5 +3798,5 @@
     };
   }
 
-  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph, relLinesOf, relationSet };
+  window.ItineraryGraph = { create, stateIcon, layoutPref, veilMarkup, planetSvg, structureLayout: buildStructure, pipelineLayout: buildGraph, relLinesOf, relationInput, relationSet };
 })();

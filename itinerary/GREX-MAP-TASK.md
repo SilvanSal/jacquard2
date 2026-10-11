@@ -124,3 +124,42 @@ change. No browser errors observed. The headless paint figures above are Claude'
 profile in this continuation. Proof screenshots: `grex-3d-detail-600.png` and `grex-3d-detail-1280.png` in the
 Codex visualization folder. The router's finite candidate search is tested against these layouts, not a proof
 that every arbitrary graph or future camera projection has a crossing-free solution.
+
+### Follow-up: responsive routing and Rhino-style navigation — 2026-10-11
+
+The owner reported another unresponsive page, connections skirting nodes, and asked to orbit around the grabbed
+object using Rhino's navigation principles. Curved connection searches no longer run synchronously during hover
+or camera changes. `routing-client.js` requests only the active object in `routing-worker.js`; a new hover or
+camera cancels the previous worker, and late results cannot overwrite the current view. Each request has a
+four-second deadline and a small inline failure message. There is no blocking main-thread fallback. During a
+drag, saved route geometry is cheaply reprojected; release requests refined routing. Temporary drag previews
+can cross until that refinement completes. Linear routing retains its inexpensive lane implementation.
+
+Both the helix track and relation paths now include exact vertices at the visible node centres. Projected
+plan-space rims are joined beneath the billboarded node bodies; arrowheads intersect their visible outer rims.
+The crossing checks use these attached paths too. The plan and monotonic lift remain intact away from the
+endpoint attachments; small screen-space bends remain available to separate projected lines.
+
+Mouse mapping follows [McNeel's documented Rhino model](https://wiki.mcneel.com/rhino/mac/diff): right-drag orbits,
+Shift + right-drag pans, Ctrl + right-drag zooms, and Ctrl + Shift + right-drag orbits the object under the cursor.
+The owner's left-drag shortcut also orbits the grabbed object; Shift + left-drag pans. Middle-drag zooms; wheel
+and pinch zoom at the pointer, and two fingers pan. F frames the pointed/focused object; Home or 0 resets.
+This remains an orthographic helix with bounded tilt, not Rhino's complete CAD camera or command system.
+Pointer capture stays on the stable host while nodes redraw; dragging suppresses activation/context menus.
+Main nodes and files in the 3D step detail can be rotation anchors. The existing collapsed Key explains controls.
+
+Satellite label placement avoids the stationary information card. Resizing an open detail updates both its
+layout and camera so Close remains on-screen. Reset cancels an unfinished focus animation so it cannot undo Home.
+
+Validation: 121 JavaScript tests pass, including a real routing-worker round trip, cancellation/stale reply,
+timeout/error/clone-failure cases, modifier mappings, anchor geometry, centre/rim attachments, exact track
+vertices, and satellite/card clearance. The independent pipeline sweep still covers 432 hover sets / 2,016
+lines with no meeting pairs; 69 of 504 3D lines use a screen-space bend. The seeded dense code-map checks pass.
+No Python source changed; the preceding full Python baseline remains 310 passing tests.
+
+Browser verification: stage pivot drift below 0.001 px; detail-file pivot drift below 0.1 px (satellite positions
+are rounded to 0.1 px). Rotation, live/redrawn connections, List/Graph, 2D/3D switching, F followed immediately
+by Home, closing details, and resizing an open detail between 600 and 1280 px remain responsive. No browser
+errors observed. The browser automation exposes left-drag only, so right-button modifier mappings are covered
+by unit tests rather than an automated physical right-drag check. Proof screenshots:
+`grex-rhino-navigation-600.png` and `grex-rhino-navigation-1280.png` in the Codex visualization folder above.

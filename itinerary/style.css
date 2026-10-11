@@ -2039,5 +2039,6 @@ pre.raw.rd-lines .src-l { display: block; }
 .h-coil { fill: none; stroke: var(--g-muted); stroke-opacity: .32; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .h-coil.is-done { stroke: var(--accent); stroke-opacity: .45; }
 .lg-helix { line-height: 1.6; max-width: 280px; }
+.g-route-status { position: absolute; left: 14px; bottom: 52px; max-width: calc(100% - 28px); margin: 0; color: var(--g-muted); font-size: 11px; pointer-events: none; }
 .g-svg[data-layout="helix"] .g-nodes .gs { transition: opacity .15s ease; }
 @media (prefers-reduced-motion: reduce) { .g-svg[data-layout="helix"] .g-nodes .gs { transition: none; } }
