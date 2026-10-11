@@ -101,106 +101,6 @@ test('tilting moves the track, planes and coils together and stays bounded', () 
   }
 });
 
-// the oval's relations for every step of a layout (helix.js ovalRoutes, with what graph.js gives it at zoom k)
-function ovalHovers(G, k, naive = false) {
-  return G.stages.map((m) => {
-    const L = GX.relLinesOf(G, m), input = GX.ovalRouteInput(G, L.near.concat(L.far), k);
-    return { m, input, R: HG.ovalRoutes(naive ? { ...input, naive } : input) };
-  });
-}
-// the fitted views: 600 px (sx 0.5, k ≈ 0.5), 1280 px (sx 1, k ≈ 0.65), 2560 px (sx 2.5, k ≈ 1.2)
-const FITTED = [[0.5, 0.5], [1, 0.65], [2.5, 1.2]];
-
-test('oval relations: one cubic each, leaving inwards along its fanned end direction, clear of bodies and names', () => {
-  const report = [];
-  for (const file of ['./demo/state.json', './state.json']) for (const [sx, k] of FITTED) {
-    const G = GX.pipelineLayout(pipelineData(file), 'organic', null, null, sx);
-    let lines = 0, foreign = 0;
-    for (const { m, input, R } of ovalHovers(G, k)) {
-      assert.equal(JSON.stringify(R), JSON.stringify(HG.ovalRoutes(input)), `deterministic for ${m.sid}`);
-      const ends = new Map();
-      for (const r of R.routes) {
-        lines++;
-        // one path command per relation: a single "M … C …", no stub, no dot, no corner
-        assert.match(r.d, /^M-?[\d.]+ -?[\d.]+ C-?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+$/, `${r.a} > ${r.b}: ${r.d}`);
-        // tangent continuity with the end directions: P1 = A + dirA·h, P2 = B + dirB·h (h within its bounds)
-        for (const [e, c] of [[r.A, r.c1], [r.B, r.c2]]) {
-          const dx = c.x - e.pt.x, dy = c.y - e.pt.y;
-          assert.ok(Math.abs(dx * e.u[1] - dy * e.u[0]) < 1e-6 && dx * e.u[0] + dy * e.u[1] > 0, 'leaves along its end direction');
-          assert.ok(Math.abs(Math.hypot(dx, dy) - r.h) < 1e-6 && r.h >= input.Z.hMin - 1e-9 && r.h <= input.Z.hMax + 1e-9);
-        }
-        const P = HG.routePath(r);
-        for (let i = 1; i < P.length - 1; i++) {
-          const t0 = Math.atan2(P[i].y - P[i - 1].y, P[i].x - P[i - 1].x), t1 = Math.atan2(P[i + 1].y - P[i].y, P[i + 1].x - P[i].x);
-          assert.ok(Math.abs(((t1 - t0 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI) < 0.6, `${r.a} > ${r.b}: no sharp bend`);
-        }
-        for (const p of P.slice(1, -1)) for (const n of input.nodes) if (n.id !== r.a && n.id !== r.b) assert.ok(Math.hypot(p.x - n.x, p.y - n.y) >= n.r - 3, `${m.sid}: ${r.a} > ${r.b} crosses the body of ${n.id} (${file}, ${sx})`);
-        // names: the lit names of the other steps (those this hover shows at full strength)
-        const own = new Set([G.byId.get(r.a).lab, G.byId.get(r.b).lab].map((b) => input.labels[G.stages.indexOf(G.stages.find((n) => n.lab === b))]));
-        if (P.some((p) => input.labels.some((b) => b.lit && !own.has(b) && p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1))) foreign++;
-        [['A', r.a], ['B', r.b]].forEach(([e, id]) => {
-          const q = input.nodes.find((n) => n.id === id), end = r[e], F = G.K.at(q.s), f = [Math.cos(F.th), Math.sin(F.th)];
-          let nrm = [-f[1], f[0]];
-          if (nrm[0] * (input.centre.x - q.x) + nrm[1] * (input.centre.y - q.y) < 0) nrm = [-nrm[0], -nrm[1]];
-          // inwards: within 72° of straight into the oval, and on the step's rim
-          assert.ok(end.u[0] * nrm[0] + end.u[1] * nrm[1] > Math.cos(Math.PI * 0.4) - 1e-9, `${id} end points inwards`);
-          assert.ok(Math.abs(Math.hypot(end.pt.x - q.x, end.pt.y - q.y) - q.r) < 1e-6);
-          if (!ends.has(id)) ends.set(id, []);
-          ends.get(id).push(Math.atan2(end.u[1], end.u[0]));
-        });
-      }
-      // the ends at one step stay apart (the fan's minimum gap at hMin past the rim) where its room allows
-      ends.forEach((angles, id) => {
-        const q = input.nodes.find((n) => n.id === id), reach = q.r + input.Z.hMin, need = 2 * Math.asin(Math.min(1, input.Z.gap / (2 * reach)));
-        const a = angles.slice().sort((x, y) => x - y);
-        if ((a.length - 1) * need > Math.PI * 0.8 * 0.5) return;       // a crowded fan spreads evenly instead
-        for (let i = 1; i < a.length; i++) assert.ok(a[i] - a[i - 1] >= need - Math.PI / 180 - 1e-9 || a[i] - a[i - 1] > Math.PI, `${m.sid}: ends at ${id} too close`);
-      });
-    }
-    // a single cubic can only bow and turn its ends: where a lit name sits right on the track between two steps a few
-    // lines still touch it — kept rare (≤ 10 %, reported; none crosses a body; the names sit over the lines with their white halo)
-    assert.ok(foreign <= Math.ceil(lines * 0.1), `${foreign} of ${lines} lines through another step's lit name (${file}, ${sx})`);
-    report.push(`${file} ${sx}: ${foreign}/${lines}`);
-  }
-  console.log('# lines touching another lit name:', report.join(' · '));
-});
-
-test('ordering each step\'s stubs by where their lines lead crosses fewer lines than the naive order', () => {
-  for (const [sx, k] of FITTED) {
-    const G = GX.pipelineLayout(pipelineData(), 'organic', null, null, sx);
-    const ordered = ovalHovers(G, k).reduce((a, h) => a + h.R.crossings, 0), naive = ovalHovers(G, k, true).reduce((a, h) => a + h.R.crossings, 0);
-    assert.ok(ordered < naive, `ordered ${ordered} vs naive ${naive} at ${sx}`);
-  }
-});
-
-test('3D lines are the 2D lines lifted: the same plan, height monotonic between the two steps', () => {
-  const d = pipelineData();
-  for (const [angle, tilt] of [[HG.DEFAULT_ANGLE, HG.DEFAULT_TILT], [1.3, 0.6], [3.4, -0.5]]) for (const sx of [0.5, 1.4]) {
-    const S = HG.scene(d, sx, angle, tilt), G3 = GX.pipelineLayout(d, 'organic', null, null, sx, S), G2 = GX.pipelineLayout(d, 'organic', null, null, sx);
-    // the 3D steps stand over the 2D steps (same place on the track)
-    G3.stages.forEach((n) => { const p = G2.K.at(n.s), q = G2.byId.get(n.id); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 1e-6); });
-    const o = { sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 }, e = HG.clampTilt(tilt);
-    for (const { R } of ovalHovers(G2, 0.65).slice(0, 8)) for (const r of R.routes) {
-      const tA = S.current + G2.byId.get(r.a).s / G2.K.L, tB = S.current + G2.byId.get(r.b).s / G2.K.L;
-      const Q = HG.liftRoute(r, tA, tB, o), P = HG.routePath(r);
-      assert.equal(Q.length, P.length);
-      let prev = null;
-      Q.forEach((q, i) => {
-        // undo the camera: plan point and height
-        const X = q.x / sx - 720, Zw = q.depth * 560;
-        const time = o.pivot + (580 - o.pivot * 1100 + Zw * Math.sin(e) - q.y) / (1100 * Math.cos(e) / Math.cos(HG.DEFAULT_TILT));
-        const xp = X * Math.cos(o.angle) + Zw * Math.sin(o.angle), zp = -X * Math.sin(o.angle) + Zw * Math.cos(o.angle);
-        assert.ok(Math.abs(xp * sx + 720 * sx - P[i].x) < 1e-6 && Math.abs(zp * 330 / 560 + 370 - P[i].y) < 1e-6, 'plan view = the 2D line');
-        if (prev != null) assert.ok(tB >= tA ? time >= prev - 1e-9 : time <= prev + 1e-9, 'height runs one way');
-        prev = time;
-      });
-      const first = Q[0], last = Q[Q.length - 1];
-      const tOf = (q) => o.pivot + (580 - o.pivot * 1100 + q.depth * 560 * Math.sin(e) - q.y) / (1100 * Math.cos(e) / Math.cos(HG.DEFAULT_TILT));
-      assert.ok(Math.abs(tOf(first) - tA) < 1e-6 && Math.abs(tOf(last) - tB) < 1e-6, 'from the origin step\'s height to the target\'s');
-    }
-  }
-});
-
 test('3D cell: the files sit on a sphere that turns with the camera; names clear of each other and of the body', () => {
   const widths = [64, 120, 38, 150, 90, 72, 180, 55, 110, 140, 47, 96, 130, 60];
   for (const m of [1, 4, 9, 14]) for (const angle of [HG.DEFAULT_ANGLE, 0.5, 1.7, 3.1, 4.4]) for (const tilt of [-0.65, HG.DEFAULT_TILT, 0.75]) {
@@ -301,6 +201,143 @@ const S = project();
 const circles = (G) => G.nodes.filter((n) => n.R);
 const overlap = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 const snap = (G) => JSON.stringify(G.nodes.map((n) => [n.id, n.x, n.y, n.R]).concat(G.edges.map((e) => [e.a, e.b, e.d])));
+
+// ── relation lines: a star from the pointed step, one cubic each, NEVER crossing (independent check below) ──
+// the fitted views: 600 px (sx 0.5, k ≈ 0.5), 1280 px (sx 1, k ≈ 0.65), 2560 px (sx 2.5, k ≈ 1.2)
+const FITTED = [[0.5, 0.5], [1, 0.65], [2.5, 1.2]];
+const CAMERAS = [[HG.DEFAULT_ANGLE, HG.DEFAULT_TILT], [1.7, 0.5], [3.6, -0.4]];
+// a drawn path, sampled finely: "M x y C x y x y x y" (2D) or "M x y L …" (3D, already a polyline)
+function samplePath(d, n = 200) {
+  const v = d.match(/-?[\d.]+/g).map(Number);
+  if (/C/.test(d)) {
+    const [ax, ay, c1x, c1y, c2x, c2y, bx, by] = v;
+    return Array.from({ length: n + 1 }, (_, i) => { const t = i / n, u = 1 - t; return { x: u * u * u * ax + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * bx, y: u * u * u * ay + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * by }; });
+  }
+  const P = [];
+  for (let i = 0; i < v.length; i += 2) P.push({ x: v[i], y: v[i + 1] });
+  return P;
+}
+// do two drawn lines meet — cross, overlap, or come within `touch` — outside the shared ends' discs? (written apart
+// from helix.js curvesMeet on purpose)
+function linesMeet(P, Q, discs, touch) {
+  const free = (p) => discs.every((c) => Math.hypot(p.x - c.x, p.y - c.y) > c.r);
+  const dist = (p, a, b) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)); return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y); };
+  const cross = (p1, p2, p3, p4) => { const d = (p2.x - p1.x) * (p4.y - p3.y) - (p2.y - p1.y) * (p4.x - p3.x); if (!d) return false; const u = ((p3.x - p1.x) * (p4.y - p3.y) - (p3.y - p1.y) * (p4.x - p3.x)) / d, w = ((p3.x - p1.x) * (p2.y - p1.y) - (p3.y - p1.y) * (p2.x - p1.x)) / d; return u >= 0 && u <= 1 && w >= 0 && w <= 1; };
+  const fP = P.map(free), fQ = Q.map(free);
+  for (let i = 1; i < P.length; i++) {
+    const a0 = P[i - 1], a1 = P[i], ax0 = Math.min(a0.x, a1.x) - touch, ax1 = Math.max(a0.x, a1.x) + touch, ay0 = Math.min(a0.y, a1.y) - touch, ay1 = Math.max(a0.y, a1.y) + touch;
+    for (let j = 1; j < Q.length; j++) {
+      const b0 = Q[j - 1], b1 = Q[j];
+      if (Math.max(b0.x, b1.x) < ax0 || Math.min(b0.x, b1.x) > ax1 || Math.max(b0.y, b1.y) < ay0 || Math.min(b0.y, b1.y) > ay1) continue;
+      if (fP[i - 1] && fP[i] && fQ[j - 1] && fQ[j] && cross(a0, a1, b0, b1)) return true;
+      if ((fP[i] && dist(a1, b0, b1) < touch) || (fQ[j] && dist(b1, a0, a1) < touch)) return true;
+    }
+  }
+  return false;
+}
+// every pair of one hover's drawn lines; returns the number that meet
+function hoverMeets(R, k) {
+  const d = R.routes.map((r, i) => (R.drawn && R.drawn[i] && R.drawn[i].length && !/C/.test(r.d) ? R.drawn[i] : samplePath(r.d)));
+  const drawn = R.routes.map((r, i) => (r.w !== undefined && R.view3d ? R.drawn[i] : d[i]));
+  const s = R.rim(R.src.id), other = (r) => (r.a === R.src.id ? r.b : r.a);
+  let n = 0;
+  for (let i = 0; i < drawn.length; i++) for (let j = i + 1; j < drawn.length; j++) {
+    const discs = [{ x: s.x, y: s.y, r: s.r + 2 / k }];
+    if (other(R.routes[i]) === other(R.routes[j])) { const t = R.rim(other(R.routes[i])); discs.push({ x: t.x, y: t.y, r: t.r + 2 / k }); }
+    if (linesMeet(drawn[i], drawn[j], discs, 1 / k)) n++;
+  }
+  return n;
+}
+
+test('relation lines never meet: every step, demo and this repository, 2D at 600/1280/2560 px and 3D at 3 cameras', () => {
+  let max = 0, sets = 0, lines = 0;
+  for (const file of ['./demo/state.json', './state.json']) {
+    const d = pipelineData(file);
+    for (const [sx, k] of FITTED) {
+      const P = GX.pipelineLayout(d, 'organic', null, null, sx);
+      for (const cam of [null, ...CAMERAS]) {
+        const G = cam ? GX.pipelineLayout(d, 'organic', null, null, sx, HG.scene(d, sx, cam[0], cam[1])) : P;
+        for (const m of G.stages) {
+          const R = Object.assign(GX.relationSet(G, m, k, P), { view3d: !!cam });
+          if (!R.routes.length) continue;
+          const n = hoverMeets(R, k);
+          sets++; lines += R.routes.length; max = Math.max(max, n, R.crossings);
+          assert.equal(n, 0, `${file} ${sx} ${cam ? 'camera ' + cam.map((v) => v.toFixed(2)).join('/') : '2D'}: pointing at ${m.sid}, ${n} pair(s) of lines meet`);
+          assert.equal(R.crossings, 0);
+        }
+      }
+    }
+  }
+  console.log(`# relation lines: ${sets} hover sets, ${lines} lines, max meeting pairs in one set: ${max}`);
+  assert.equal(max, 0);
+});
+
+test('relation lines: one cubic each from the pointed step\'s rim, tangent to its end directions, deterministic', () => {
+  for (const file of ['./demo/state.json', './state.json']) for (const [sx, k] of FITTED) {
+    const G = GX.pipelineLayout(pipelineData(file), 'organic', null, null, sx);
+    for (const m of G.stages) {
+      const R = GX.relationSet(G, m, k);
+      assert.equal(JSON.stringify(R.routes), JSON.stringify(GX.relationSet(G, m, k).routes), `deterministic for ${m.sid}`);
+      for (const r of R.routes) {
+        assert.ok(r.a === R.src.id || r.b === R.src.id, 'a star: every line has the pointed step as one end');
+        assert.match(r.d, /^M-?[\d.]+ -?[\d.]+ C-?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+ -?[\d.]+$/, `${r.a} > ${r.b}: ${r.d}`);
+        for (const [e, c] of [[r.A, r.c1], [r.B, r.c2]]) {
+          const dx = c.x - e.pt.x, dy = c.y - e.pt.y;
+          assert.ok(Math.abs(dx * e.u[1] - dy * e.u[0]) < 1e-6 && dx * e.u[0] + dy * e.u[1] > 0, 'tangent to its end direction');
+        }
+        // the bow is small, and every line of a set bows to the same side (or not at all)
+        assert.ok(Math.abs(r.beta) <= 0.2 * 3.4 + 1e-9);
+      }
+      const signs = new Set(R.routes.map((r) => Math.sign(r.beta)).filter(Boolean));
+      assert.ok(signs.size <= 1, `${m.sid}: one bow side`);
+    }
+  }
+});
+
+test('3D lines are the 2D lines lifted: the same plan, height monotonic between the two steps (bent lines reported)', () => {
+  const d = pipelineData();
+  let bent = 0, all = 0;
+  for (const [angle, tilt] of CAMERAS) for (const sx of [0.5, 1]) {
+    const S = HG.scene(d, sx, angle, tilt), G3 = GX.pipelineLayout(d, 'organic', null, null, sx, S), G2 = GX.pipelineLayout(d, 'organic', null, null, sx);
+    G3.stages.forEach((n) => { const p = G2.K.at(n.s), q = G2.byId.get(n.id); assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 1e-6); });
+    const o = { sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 }, e = HG.clampTilt(tilt);
+    for (const m of G3.stages) {
+      const R = GX.relationSet(G3, m, 0.65, G2);
+      R.routes.forEach((r, i) => {
+        all++;
+        if (r.w) { bent++; return; }     // bent on screen to keep apart from another line (see helix.js starRoutes)
+        const tA = S.current + G2.byId.get(r.a).s / G2.K.L, tB = S.current + G2.byId.get(r.b).s / G2.K.L;
+        const Q = R.drawn[i], P = HG.routePath(r, Q.length - 1);
+        let prev = null;
+        Q.forEach((q, j) => {
+          const X = q.x / sx - 720, Zw = q.depth * 560;
+          const time = o.pivot + (580 - o.pivot * 1100 + Zw * Math.sin(e) - q.y) / (1100 * Math.cos(e) / Math.cos(HG.DEFAULT_TILT));
+          const xp = X * Math.cos(o.angle) + Zw * Math.sin(o.angle), zp = -X * Math.sin(o.angle) + Zw * Math.cos(o.angle);
+          assert.ok(Math.abs(xp * sx + 720 * sx - P[j].x) < 1e-6 && Math.abs(zp * 330 / 560 + 370 - P[j].y) < 1e-6, 'plan view = the 2D line');
+          if (prev != null) assert.ok(tB >= tA ? time >= prev - 1e-9 : time <= prev + 1e-9, 'height runs one way');
+          prev = time;
+        });
+      });
+    }
+  }
+  console.log(`# 3D: ${bent} of ${all} lines bent on screen to stay apart`);
+  assert.ok(bent <= all * 0.15);
+});
+
+test('the code map\'s relation lines never meet either (overview and a region)', () => {
+  let sets = 0;
+  for (const open of [null, 'core', 'src/ui']) {
+    const G = GX.structureLayout({ structure: S }, 1, open);
+    for (const m of G.nodes.filter((n) => n.kind === 'sfile' || (open && n.kind === 'region'))) {
+      const R = GX.relationSet(G, m, 0.8);
+      if (!R.routes.length) continue;
+      sets++;
+      assert.equal(hoverMeets(R, 0.8), 0, `code map ${open || 'overview'}: pointing at ${m.id}`);
+      assert.equal(R.crossings, 0, `router reports an unresolved crossing at ${m.id}`);
+    }
+  }
+  assert.ok(sets > 10);
+});
 
 test('the same structure gives the same map (overview and a region)', () => {
   assert.equal(snap(GX.structureLayout({ structure: S }, 1)), snap(GX.structureLayout({ structure: S }, 1)));

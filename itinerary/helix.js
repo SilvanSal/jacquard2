@@ -115,26 +115,57 @@
   };
   /* Do two drawn polylines meet — cross, overlap or come within `touch` — anywhere outside the `keep` discs (the shared
    * ends' neighbourhoods)? Exported: the tests check every drawn set with it. */
-  function curvesMeet(P, Q, keep, touch) {
-    const out = (p) => keep.every((c) => Math.hypot(p.x - c.x, p.y - c.y) > c.r);
-    const box = (R) => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of R) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; } return { x0, y0, x1, y1 }; };
-    const bp = box(P), bq = box(Q);
-    if (bp.x0 > bq.x1 + touch || bq.x0 > bp.x1 + touch || bp.y0 > bq.y1 + touch || bq.y0 > bp.y1 + touch) return false;
-    const oP = P.map(out), oQ = Q.map(out);
-    for (let i = 1; i < P.length; i++) {
-      const a0 = P[i - 1], a1 = P[i];
-      if (Math.max(a0.x, a1.x) + touch < bq.x0 || Math.min(a0.x, a1.x) - touch > bq.x1 || Math.max(a0.y, a1.y) + touch < bq.y0 || Math.min(a0.y, a1.y) - touch > bq.y1) continue;
-      const aIn = oP[i - 1] && oP[i];
-      for (let j = 1; j < Q.length; j++) {
-        const b0 = Q[j - 1], b1 = Q[j];
-        if (Math.max(a0.x, a1.x) + touch < Math.min(b0.x, b1.x) || Math.min(a0.x, a1.x) - touch > Math.max(b0.x, b1.x)
-          || Math.max(a0.y, a1.y) + touch < Math.min(b0.y, b1.y) || Math.min(a0.y, a1.y) - touch > Math.max(b0.y, b1.y)) continue;
-        if (aIn && oQ[j - 1] && oQ[j] && segCross(a0, a1, b0, b1)) return true;
-        if ((oP[i - 1] && segDist(a0, b0, b1) < touch) || (oP[i] && segDist(a1, b0, b1) < touch)) return true;
-        if ((oQ[j - 1] && segDist(b0, a0, a1) < touch) || (oQ[j] && segDist(b1, a0, a1) < touch)) return true;
+  // a polyline with its ends' parts inside the discs cut off exactly at the discs' edges
+  function clipEnds(P, discs) {
+    const inside = (p) => discs.some((c) => (p.x - c.x) * (p.x - c.x) + (p.y - c.y) * (p.y - c.y) <= c.r * c.r);
+    const exit = (a, b) => {      // where a → b (a inside, b outside) leaves the discs: bisection, to 1e-4 of the segment
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 24; k++) { const m = (lo + hi) / 2; if (inside({ x: a.x + (b.x - a.x) * m, y: a.y + (b.y - a.y) * m })) lo = m; else hi = m; }
+      return { x: a.x + (b.x - a.x) * hi, y: a.y + (b.y - a.y) * hi };
+    };
+    let i = 0, j = P.length - 1;
+    while (i < j && inside(P[i])) i++;
+    while (j > i && inside(P[j])) j--;
+    if (i >= j && inside(P[i])) return [];
+    const out = P.slice(i, j + 1);
+    if (i > 0) out.unshift(exit(P[i - 1], P[i]));
+    if (j < P.length - 1) out.push(exit(P[j + 1], P[j]));
+    return out;
+  }
+  /* Do two drawn polylines meet — cross, or come within `touch` of each other — anywhere outside the `keep` discs (the
+   * shared ends' neighbourhoods)? A point of either line outside the discs (and where it leaves them) may not come
+   * within `touch` of any part of the other line; their parts outside the discs may not cross. */
+  function curvesMeet(P0, Q0, keep, touch) {
+    const P = clipEnds(P0, keep), Q = clipEnds(Q0, keep);
+    if (P.length < 2 || Q.length < 2) return false;
+    // runs of 6 segments with their boxes: only runs whose boxes come within `touch` are compared segment by segment
+    const runs = (R) => {
+      const o = [];
+      for (let s = 1; s < R.length; s += 6) {
+        const e = Math.min(R.length - 1, s + 5);
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (let i = s - 1; i <= e; i++) { const p = R[i]; if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+        o.push({ s, e, x0, y0, x1, y1 });
       }
-    }
-    return false;
+      return o;
+    };
+    const near = (A, B, cross) => {
+      for (const a of runs(A)) for (const b of runs(B)) {
+        if (a.x0 > b.x1 + touch || b.x0 > a.x1 + touch || a.y0 > b.y1 + touch || b.y0 > a.y1 + touch) continue;
+        for (let i = a.s; i <= a.e; i++) {
+          const a0 = A[i - 1], a1 = A[i];
+          for (let j = b.s; j <= b.e; j++) {
+            const b0 = B[j - 1], b1 = B[j];
+            if (Math.max(a0.x, a1.x) + touch < Math.min(b0.x, b1.x) || Math.min(a0.x, a1.x) - touch > Math.max(b0.x, b1.x)
+              || Math.max(a0.y, a1.y) + touch < Math.min(b0.y, b1.y) || Math.min(a0.y, a1.y) - touch > Math.max(b0.y, b1.y)) continue;
+            if (cross && segCross(a0, a1, b0, b1)) return true;
+            if (segDist(a0, b0, b1) < touch || segDist(a1, b0, b1) < touch) return true;
+          }
+        }
+      }
+      return false;
+    };
+    return near(P, Q, true) || near(P, Q0, false) || near(Q, P0, false);
   }
   const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
   function starRoutes(o) {
@@ -151,82 +182,161 @@
       return { cls: r.cls, a: r.a.id, b: r.b.id, A, B, c1, c2, h, beta, alpha, hf,
         d: `M${pointText(A.pt)} C${pointText(c1)} ${pointText(c2)} ${pointText(B.pt)}` };
     };
-    const plan = (g) => Array.from({ length: 41 }, (_, i) => cubicAt(g.A.pt, g.c1, g.c2, g.B.pt, i / 40));
-    // (every candidate is made, drawn and costed once)
-    const memo = new Map();
-    const make = (r, beta, alpha, hf = 1) => {
-      const key = `${r.i}|${beta}|${alpha}|${hf}`;
-      if (!memo.has(key)) { const g = geo(r, beta, alpha, hf); memo.set(key, { id: memo.size, r, g, P: o.view ? o.view.project(g) : plan(g), c: cost(r, g) }); }
-      return memo.get(key);
-    };
+    // (denser near the ends, where the lines of a star run closest)
+    const plan = (g) => Array.from({ length: 41 }, (_, i) => cubicAt(g.A.pt, g.c1, g.c2, g.B.pt, (1 - Math.cos(Math.PI * i / 40)) / 2));
     const endOf = (id) => { if (o.view) return o.view.end(id); const n = byId.get(id); return { x: n.x, y: n.y, r: n.r }; };
-    // the neighbourhoods a pair may share: S's rim (+2 px), and the other end's when both lines go to the same step
-    const keep = (p, q) => { const s = endOf(S.id), out = [{ x: s.x, y: s.y, r: s.r + 2 * Z.touch }]; if (p.T === q.T) { const t = endOf(p.T.id); out.push({ x: t.x, y: t.y, r: t.r + 2 * Z.touch }); } return out; };
-    const others = (r) => o.nodes.filter((n) => n !== S && n !== r.T);
+    rels.forEach((r) => { r.obstacles = o.nodes.filter((n) => n !== S && n !== r.T); });
     // bodies and names (second to crossings): what a line touches in the plan
     function cost(r, g) {
       let c = 0;
-      const obs = others(r);
+      // A cubic stays inside its control points' bounding box. Cull obstacles there once per candidate, rather
+      // than measuring every distant body and name at every sample (especially costly in the code overview).
+      const points = [g.A.pt, g.c1, g.c2, g.B.pt];
+      const x0 = Math.min(...points.map((p) => p.x)), x1 = Math.max(...points.map((p) => p.x));
+      const y0 = Math.min(...points.map((p) => p.y)), y1 = Math.max(...points.map((p) => p.y));
+      const obs = r.obstacles.filter((n) => n.x + n.r + Z.clr >= x0 && n.x - n.r - Z.clr <= x1
+        && n.y + n.r + Z.clr >= y0 && n.y - n.r - Z.clr <= y1);
+      const boxes = labels.filter((b) => b.x1 >= x0 && b.x0 <= x1 && b.y1 >= y0 && b.y0 <= y1);
       for (const p of plan(g).slice(1, -1)) {
-        for (const n of obs) { const d = Math.hypot(p.x - n.x, p.y - n.y); if (d < n.r) c += 100; else if (d < n.r + Z.clr) c += 4; }
-        for (const b of labels) if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1) c += b.lit === false ? 3 : b.id === r.a.id || b.id === r.b.id ? 10 : 30;
+        for (const n of obs) { const d2 = (p.x - n.x) ** 2 + (p.y - n.y) ** 2; if (d2 < n.r ** 2) c += 100; else if (d2 < (n.r + Z.clr) ** 2) c += 4; }
+        for (const b of boxes) if (p.x > b.x0 && p.x < b.x1 && p.y > b.y0 && p.y < b.y1) c += b.lit === false ? 3 : b.id === r.a.id || b.id === r.b.id ? 10 : 30;
       }
       return c;
     }
-    const opts = (sg) => [1, 0.5, 0.25, 0, 1.6, 2.4, 3.4].map((f) => sg * BOW * f);
-    function solve(sg) {
-      const st = rels.map((r) => { const m = make(r, sg * BOW, 0); return { r, g: m.g, P: m.P, c: m.c, m }; });
-      // (pairs of candidates are checked once: memoised by their ids)
-      const met = new Map();
-      const meet = (x, y) => {
-        const a = x.m, b = y.m, key = a.id < b.id ? a.id + '|' + b.id : b.id + '|' + a.id;
-        if (!met.has(key)) met.set(key, curvesMeet(a.P, b.P, keep(a.r, b.r), Z.touch));
-        return met.get(key);
-      };
-      const pairs = () => { const out = []; for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (meet(st[i], st[j])) out.push([i, j]); return out; };
-      const involving = (i, j, mi, mj) => {
-        const a = { m: mi }, b = { m: mj };
-        let n = meet(a, b) ? 1 : 0;
-        st.forEach((x, k) => { if (k !== i && k !== j) { if (meet(a, x)) n++; if (meet(b, x)) n++; } });
-        return { n, a, b };
-      };
-      const set = (i, m) => { st[i].g = m.g; st[i].P = m.P; st[i].c = m.c; st[i].m = m; };
-      let X = pairs();
-      for (let round = 0; X.length && round < 60; round++) {
-        const [i, j] = X[0], far = st[i].r.dist >= st[j].r.dist ? i : j;
-        let best = null;
-        const tryOne = (bi, bj, ai, aj) => {
-          const mi = make(st[i].r, bi, ai), mj = make(st[j].r, bj, aj), v = involving(i, j, mi, mj);
-          const score = v.n * 1e6 + mi.c + mj.c + (Math.abs(bi - sg * BOW) + Math.abs(bj - sg * BOW)) * 10 + (Math.abs(ai) + Math.abs(aj)) * 50;
-          if (!best || score < best.score) best = { score, n: v.n, mi, mj };
-        };
-        for (const bi of opts(sg)) for (const bj of opts(sg)) tryOne(bi, bj, 0, 0);
-        // in line with S (or still meeting): the farther end's arrival moves a little along its rim
-        if (best.n) for (const al of [0.5, -0.5, 0.9, -0.9]) for (const bf of opts(sg)) for (const bn of opts(sg)) tryOne(far === i ? bf : bn, far === j ? bf : bn, far === i ? al : 0, far === j ? al : 0);
-        set(i, best.mi); set(j, best.mj);
-        const before = X.length;
-        X = pairs();
-        if (X.length >= before && round > 12) break;      // no progress: stop (the other bow side may do better)
+    /* The drawn line. In the plan (2D) it is the cubic. In a projected view (3D) it is the cubic lifted and projected;
+     * where even that cannot keep two lines apart — two other ends almost in line with S on screen, which a bow in the
+     * plan barely turns when the line runs across the view — the projected line may also bend on screen by w (its
+     * middle moved sideways by w × its length, its ends kept), which turns its departure from S. */
+    const lifted = new Map();
+    const view = (g, w, key) => {
+      if (!lifted.has(key)) lifted.set(key, o.view.project(g));
+      const P = lifted.get(key);
+      if (!w) return P;
+      const A = P[0], B = P[P.length - 1], L = Math.hypot(B.x - A.x, B.y - A.y) || 1, nx = -(B.y - A.y) / L, ny = (B.x - A.x) / L, n = P.length - 1;
+      return P.map((p, i) => { const t = i / n, f = 4 * t * (1 - t) * w * L; return Object.assign({}, p, { x: p.x + nx * f, y: p.y + ny * f }); });
+    };
+    const memo = new Map();
+    const make = (r, beta, alpha, hf = 1, w = 0) => {
+      const key = `${r.i}|${beta}|${alpha}|${hf}|${w}`;
+      if (!memo.has(key)) {
+        const g = Object.assign(geo(r, beta, alpha, hf), { w }), plain = memo.get(`${r.i}|${beta}|${alpha}|${hf}|0`);
+        memo.set(key, { id: memo.size, r, g, P: o.view ? view(g, w, `${r.i}|${beta}|${alpha}|${hf}`) : plan(g), c: plain ? plain.c : cost(r, g) });
       }
-      // second: bodies and names — a bow or a longer / shorter h that clears more, kept only while nothing crosses
-      if (!X.length) st.forEach((x, i) => {
-        for (const b of opts(sg)) for (const hf of [1, 1.4, 0.7]) {
-          if (!x.c) return;
-          const m = make(x.r, b, x.g.alpha, hf);
-          if (m.c >= x.c || st.some((z, k) => k !== i && meet({ m }, z))) continue;
-          set(i, m);
+      return memo.get(key);
+    };
+    // the neighbourhoods a pair may share: S's rim (+2 px), and the other end's when both lines go to the same step
+    const px2 = Z.touch * 4 / 3;      // 2 px (touch is 1.5 px)
+    const keep = (p, q) => { const s = endOf(S.id), out = [{ x: s.x, y: s.y, r: s.r + px2 }]; if (p.T === q.T) { const t = endOf(p.T.id); out.push({ x: t.x, y: t.y, r: t.r + px2 }); } return out; };
+    const met = new Map();
+    const meetM = (a, b) => {
+      const key = a.id < b.id ? a.id + '|' + b.id : b.id + '|' + a.id;
+      if (!met.has(key)) met.set(key, curvesMeet(a.P, b.P, keep(a.r, b.r), Z.touch));
+      return met.get(key);
+    };
+    const FS = [1, 0.5, 0.25, 0, 1.6, 2.4, 3.4], AS = [0.5, -0.5, 0.9, -0.9], WS = [0.05, -0.05, 0.1, -0.1, 0.16, -0.16, 0.24, -0.24];
+    /* Placed one by one, the shortest first: each line takes, of its candidates, the most preferred that meets none of
+     * the lines already placed — first the bows (the common one first; any of the same sign), then with its arrival
+     * moved along its rim (the case of an end in line with another), then, in a projected view, with a bend on
+     * screen. Among the clear candidates of a tier the one touching the fewest bodies and names wins. */
+    // the candidates, in tiers of preference: the bows; (projected) a small bend on screen; the arrival moved along
+    // its rim; (projected) both
+    const tiersOf = (bows, base) => {
+      const t = [bows.map((b) => [b, 0, 0])];
+      if (o.view) t.push([base, 0].flatMap((b) => WS.map((w) => [b, 0, w])));
+      t.push(bows.flatMap((b) => AS.map((a) => [b, a, 0])));
+      if (o.view) t.push(bows.flatMap((b) => [0, ...AS].flatMap((a) => WS.map((w) => [b, a, w]))));
+      return t;
+    };
+    function solve(sg, init) {
+      const base = sg * BOW * init, bows = [base, ...FS.map((f) => sg * BOW * f).filter((b) => b !== base)];
+      const order = rels.slice().sort((p, q) => p.dist - q.dist || p.i - q.i), placed = [];
+      let crossings = 0;
+      for (const r of order) {
+        const tiers = tiersOf(bows, base);
+        let pick = null, least = null;
+        for (const tier of tiers) {
+          for (const [b, a, w] of tier) {
+            const m = make(r, b, a, 1, w), n = placed.reduce((c, q) => c + (meetM(m, q) ? 1 : 0), 0);
+            const score = m.c + Math.abs(b - base) * 10 + Math.abs(a) * 50 + Math.abs(w) * 400;
+            if (!n && (!pick || score < pick.score)) pick = { m, score };
+            if (!least || n < least.n || (n === least.n && score < least.score)) least = { m, n, score };
+          }
+          if (pick) break;
+        }
+        // none clear: one earlier line that is in the way may move to another clear candidate of its own
+        if (!pick) {
+          const all = tiers.flat();
+          search: for (const [b, a, w] of all) {
+            const m = make(r, b, a, 1, w), hit = placed.filter((q) => meetM(m, q));
+            if (hit.length !== 1) continue;
+            const k = placed.indexOf(hit[0]), q = hit[0].r;
+            for (const [qb, qa, qw] of tiersOf(bows, base).slice(0, 3).flat()) {
+              const mq = make(q, qb, qa, 1, qw);
+              if (meetM(mq, m) || placed.some((z, j) => j !== k && meetM(mq, z))) continue;
+              placed[k] = mq; pick = { m }; break search;
+            }
+          }
+        }
+        if (!pick) crossings += least.n;
+        placed.push(pick ? pick.m : least.m);
+      }
+      // second: bodies and names — a longer or shorter h that clears more, kept only while nothing crosses
+      if (!crossings) placed.forEach((x, i) => {
+        for (const hf of [1.4, 0.7]) {
+          if (!placed[i].c) return;
+          const g = placed[i].g, m = make(x.r, g.beta, g.alpha, hf, g.w);
+          if (m.c < placed[i].c && !placed.some((z, k) => k !== i && meetM(m, z))) placed[i] = m;
         }
       });
-      return { st, crossings: X.length, cost: st.reduce((a, x) => a + x.c, 0) };
+      const st = rels.map((r) => placed.find((m) => m.r === r));
+      return { st, crossings, cost: st.reduce((a, x) => a + x.c, 0) };
     }
-    // the common bow side: the one that ends with fewer crossings, then fewer bodies and names touched
-    const pos = solve(1), neg = rels.length > 1 ? solve(-1) : null;
-    const win = !neg || pos.crossings < neg.crossings || (pos.crossings === neg.crossings && pos.cost <= neg.cost) ? pos : neg;
-    return { crossings: win.crossings, routes: win.st.map((x) => x.g), drawn: win.st.map((x) => x.P) };
+    // the common bow side: the one that ends with no crossings, then fewer bodies and names touched; straight chords
+    // (bow 0) preferred as the start when neither side gets there from a small bow
+    let win = null;
+    for (const [sg, init] of [[1, 1], [-1, 1], [1, 0], [-1, 0]]) {
+      const s = solve(sg, init);
+      if (!win || s.crossings < win.crossings || (s.crossings === win.crossings && s.cost < win.cost)) win = s;
+      if (rels.length < 2 || (!win.crossings && (!win.cost || sg === -1 || o.view))) break;   // (3D: the first crossing-free set)
+    }
+    // A dense star can require several earlier departures to move together. The greedy pass (and its one-line
+    // repair) cannot do that. Only on failure, search the complete set with forward checking: choose the most
+    // constrained remaining line and discard candidates that meet the chosen one. Keep the work bounded.
+    if (win.crossings) {
+      for (const sg of (o.mixedBows ? [1] : [1, -1])) {
+        const base = sg * BOW, bows = o.mixedBows ? [...FS.map((f) => BOW * f), ...FS.filter(Boolean).map((f) => -BOW * f)] : FS.map((f) => sg * BOW * f);
+        const domains = rels.map((r) => tiersOf(bows, base).flat().map(([b, a, w]) => make(r, b, a, 1, w))
+          .sort((a, b) => (a.c + Math.abs(a.g.beta - base) * 10 + Math.abs(a.g.alpha) * 50 + Math.abs(a.g.w) * 400)
+            - (b.c + Math.abs(b.g.beta - base) * 10 + Math.abs(b.g.alpha) * 50 + Math.abs(b.g.w) * 400)));
+        let budget = 12000;
+        const search = (pending, selected) => {
+          if (!pending.length) return selected;
+          if (--budget < 0) return null;
+          const ordered = pending.slice().sort((a, b) => a.length - b.length || a[0].r.i - b[0].r.i);
+          const [choices, ...rest] = ordered;
+          for (const m of choices) {
+            const next = rest.map((domain) => domain.filter((q) => !meetM(m, q)));
+            if (next.some((domain) => !domain.length)) continue;
+            const result = search(next, [...selected, m]);
+            if (result) return result;
+            if (budget < 0) return null;
+          }
+          return null;
+        };
+        const selected = search(domains, []);
+        if (selected) {
+          win = { st: rels.map((r) => selected.find((m) => m.r === r)), crossings: 0 };
+          break;
+        }
+      }
+    }
+    // (the shared ends' discs as checked: the tests check the drawn set again, independently)
+    return { crossings: win.crossings, routes: win.st.map((x) => x.g), drawn: win.st.map((x) => x.P),
+      rim: (id) => endOf(id), px2 };
   }
   // the curve sampled from rim to rim, with each point's share of its length
   function routePath(route, n = 48) {
-    const P = Array.from({ length: n + 1 }, (_, i) => cubicAt(route.A.pt, route.c1, route.c2, route.B.pt, i / n));
+    const P = Array.from({ length: n + 1 }, (_, i) => cubicAt(route.A.pt, route.c1, route.c2, route.B.pt, (1 - Math.cos(Math.PI * i / n)) / 2));   // (denser near the ends)
     let acc = 0;
     const t = P.map((p, i) => (i ? (acc += Math.hypot(p.x - P[i - 1].x, p.y - P[i - 1].y)) : 0));
     return P.map((p, i) => ({ x: p.x, y: p.y, t: acc ? t[i] / acc : 0 }));
@@ -240,7 +350,7 @@
     return { ...camera(X, Zw, time, sx, o.tilt, o.pivot || 0), depth: Zw / 560 };
   }
   // a route lifted: height runs linearly (monotonic) from its origin step's time to its target step's time
-  const liftRoute = (route, timeA, timeB, o) => routePath(route).map((p) => ({ ...lift(p, timeA + (timeB - timeA) * p.t, o), t: p.t }));
+  const liftRoute = (route, timeA, timeB, o, n = 48) => routePath(route, n).map((p) => ({ ...lift(p, timeA + (timeB - timeA) * p.t, o), t: p.t }));
   /* A step's detail (the cell) in 3D: its files and folders sit on a small sphere round the step, in the helix's own
    * space — the same yaw and tilt as the camera (turning the helix turns them), orthographic like the track. Screen
    * px relative to the step's centre; y grows downwards; depth > 0 is towards the viewer. Then, on screen: dots keep

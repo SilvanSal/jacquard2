@@ -1882,7 +1882,7 @@
     if (!src || !lines.length) return { src, routes: [], drawn: [], crossings: 0, Z: { head: cl(5.2 / k, 4.5, 13) } };
     let input;
     if (G.plain) {
-      input = { nodes: G.nodes.filter((n) => n.R).map((n) => ({ id: n.id, x: n.x, y: n.y, r: (n.cr || n.R) + 3 })),
+      input = { mixedBows: true, nodes: G.nodes.filter((n) => n.R).map((n) => ({ id: n.id, x: n.x, y: n.y, r: (n.cr || n.R) + 3 })),
         rels: lines.map((l) => ({ a: l.a.id, b: l.b.id, cls: l.cls })), labels: (G.labs || []).map((b) => Object.assign({ lit: true }, b)),
         Z: { head: cl(5.2 / k, 4.5, 13), clr: 6 / k, hMin: 14 / k, hMax: 140 / k, touch: 1.5 / k } };
     } else input = ovalRouteInput(P, lines, k);
@@ -1890,7 +1890,7 @@
     if (G.layout === 'helix') {
       const S = G.scene, len = P.K.L, o3 = { sx: G.sx, angle: S.angle, tilt: S.tilt, pivot: S.current + 0.5 };
       const timeOf = (id) => S.current + P.byId.get(id).s / len;
-      view = { project: (r) => HG.liftRoute(r, timeOf(r.a), timeOf(r.b), o3),
+      view = { project: (r) => HG.liftRoute(r, timeOf(r.a), timeOf(r.b), o3, 32),
         end: (id) => { const n = G.byId.get(id); return { x: n.x, y: n.y, r: ornOut(n) + 3 }; } };
     }
     return Object.assign(HG.starRoutes(Object.assign({}, input, { src: src.id, view })), { src, Z: input.Z });
@@ -2590,17 +2590,25 @@
       return { svg: R.near.map((r) => stretchSvg(r, Z)).join('') + st + ch + dots, sides: `above ${R.sides.up} · below ${R.sides.dn} · along the line ${R.near.length}` };
     }
     // routing is done ahead, a little at a time while the page is idle, so pointing feels instant
-    let warmTimer = null, warmStep = null;
+    let warmTimer = null, warmIdle = null, warmStep = null, warmGeneration = 0;
     function warm() {
       clearTimeout(warmTimer);
+      if (warmIdle !== null && window.cancelIdleCallback) window.cancelIdleCallback(warmIdle);
+      warmIdle = null;
+      const generation = ++warmGeneration;
       if (!G) return;
       warmStep = zoomStep();
       const list = G.plain ? G.nodes.filter((n) => (n.kind === 'sfile' && !n.lone) || n.landmark) : G.nodes.filter((n) => n.kind === 'stage' || (n.readers && n.readers.length));
       let i = 0;
       // in idle time only, and not while the tab is hidden (the work waits for it to come back)
-      const later = (f, ms) => { warmTimer = setTimeout(() => (window.requestIdleCallback ? window.requestIdleCallback(f, { timeout: 1500 }) : f()), ms); };
+      const later = (f, ms) => { warmTimer = setTimeout(() => {
+        if (generation !== warmGeneration) return;
+        if (window.requestIdleCallback) warmIdle = window.requestIdleCallback(f, { timeout: 1500 });
+        else f();
+      }, ms); };
       const step = (idle) => {
-        if (zoomStep() !== warmStep) return;
+        if (generation !== warmGeneration || zoomStep() !== warmStep) return;
+        warmIdle = null;
         if (document.hidden) { later(step, 1000); return; }
         const t0 = performance.now(), budget = idle && idle.timeRemaining ? Math.max(4, Math.min(10, idle.timeRemaining())) : 8;
         while (i < list.length && performance.now() - t0 < budget) { const n = list[i++]; relSvg(n, related(n)); }

@@ -96,3 +96,31 @@ No Python files changed; the preceding full Python run passed all 310 tests.
   groups — that blocked compositing); each blurred layer is rasterised once; a shared clock (`--t`) keeps the phase
   across redraws. Measured (headless Chrome, demo, 5 s): main-thread paint 104–196 → 0.1–0.7 ms/s, blur re-raster
   10–13 → ≈0 ms/s, main-thread frames missed ~600 → 0.
+
+### Continuation: finish the crossing router — 2026-10-11
+
+Continued Claude's saved work after `4e159cf` (the WIP routing commit). Its saved uncommitted continuation
+passed the pipeline checks but still crossed lines in the dense code-map fixture. The final router keeps the
+greedy pass and its single-line repair, then uses bounded forward checking only when those fail: several earlier
+departures can move together. The code map can use both bow directions in this recovery; pipeline curves retain
+their common bow side. No relations are dropped to pass the checks. Body/name avoidance remains secondary to
+line separation. In 3D, a small screen-space bend is allowed when lifting the plan alone would make lines meet.
+
+Routing cost now culls bodies and labels outside each cubic's control-point bounds before sampling; squared
+distances replace repeated square roots. The code-map test took about 23 seconds in the final suite versus
+59 seconds before this optimization (these are suite timings, not a controlled browser benchmark). Idle route
+warming now cancels outstanding idle callbacks and rejects callbacks from an older render/camera generation.
+
+Validation: all 112 JavaScript tests passed. The independent pipeline check covers 432 hover sets / 2,016 lines
+on the demo and repository at three widths and three 3D cameras, with no meeting pairs. Code-map checks cover
+the overview and two open regions of a seeded 330-file project, including the dense sets that failed before.
+The 3D lifting check reports 62 of 504 lines using a screen-space bend; the remainder keep the exact plan.
+Syntax and whitespace checks passed. No Python source changed; the preceding Python baseline was 310 passing tests.
+
+Browser verification at 600 and 1280 px: step files rotate and tilt with the helix, the information card stays
+readable (below the sphere on narrow screens), file connections open and return to the step, and Close works.
+The open detail's halo preserves its shared clock across camera turns; its computed transform continues to
+change. No browser errors observed. The headless paint figures above are Claude's measurements, not a repeated
+profile in this continuation. Proof screenshots: `grex-3d-detail-600.png` and `grex-3d-detail-1280.png` in the
+Codex visualization folder. The router's finite candidate search is tested against these layouts, not a proof
+that every arbitrary graph or future camera projection has a crossing-free solution.
