@@ -111,7 +111,10 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   time and ID. Retries do not add turns. Each real piece has a small coil on the current turn. Earlier turns are
   faint records with neutral phase markers, not reconstructed historical code or invented step results; the
   next turn is a dotted possibility. The current pass is fitted for reading; pan or zoom out to inspect history.
-  Drag or Left/Right rotates around time; Shift+drag pans, wheel/pinch zooms, Fit or 0 restores the initial view.
+  Drag sideways or Left/Right to rotate around time; drag vertically or Up/Down to tilt.
+  Shift+drag or Shift+arrows pans, wheel/pinch zooms, Fit or 0 restores both camera angles and the initial view.
+  Dependency lines attach to the projected steps and redraw as the camera moves. The map controls and feedback
+  sit at the lower left, clear of the browser's “Work with ChatGPT” overlay.
   Step details, selection, the document lens and Back/Escape keep the existing interactions. Projection is local,
   deterministic SVG (`helix.js`), with no new library or background rotation; reduced motion is respected.
 - **Steps are circles on the stroke** (a little larger when the step weighs more: outputs, helpers, decisions), each

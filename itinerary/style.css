@@ -26,8 +26,11 @@
 .fb-panel summary { cursor: pointer; }
 .fb-panel details p { line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .fb-widget { right: 12px; bottom: calc(12px + var(--tray-h, 0px)); } }
-/* on the map it sits above the map's own controls (bottom right), never on them */
-body:has(.app[data-mode="graph"]:not([data-pview]):not([data-view="gdetail"])) .fb-widget { bottom: calc(50px + var(--tray-h, 0px)); }
+/* Map controls share the lower left, clear of browser overlays at the lower right.
+   The expanded feedback panel stays above the controls; its launcher sits beside them. */
+body:has(.app[data-mode="graph"]) .fb-widget { left: 16px; right: auto; }
+body:has(.app[data-mode="graph"]:not([data-pview]):not([data-view="gdetail"])) .fb-widget { left: var(--map-controls-right, 188px); bottom: calc(6px + var(--tray-h, 0px)); }
+body:has(.app[data-mode="graph"]) .fb-widget:has(.fb-panel:not([hidden])) { left: 12px; bottom: calc(50px + var(--tray-h, 0px)); }
 
 /* the type: Geist + Geist Mono (Vercel × Basement Studio, SIL OFL 1.1, see fonts/OFL.txt) — one superfamily.
    Geist (Swiss-precise neo-grotesk, made for interfaces, tabular figures) carries the text, the headings and the
@@ -836,15 +839,15 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
 .g-pop .act { padding: 4px 7px; font-size: 12.5px; }
 .g-pop .act .ic { width: 15px; height: 15px; }
 .g-pop .act-label { display: inline; }
-/* the dock (bottom right): the Map view menu and the fit button. The key, the layout switch, "centre on current
+/* the dock (bottom left): the Map view menu and the fit button. The key, the layout switch, "centre on current
    work" and the appearance choice live in the menu — one small button instead of permanent chrome (DESIGN.md §2) */
-.g-dock { position: absolute; right: 12px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 8px; }
+.g-dock { position: absolute; left: 12px; bottom: 6px; z-index: 4; display: flex; align-items: center; gap: 8px; }
 .g-mv-b { display: inline-flex; align-items: center; gap: 5px; height: 31px; padding: 0 11px 0 12px; border-radius: var(--r-full); background: var(--g-bg); border: 1px solid #e6e8eb;
   box-shadow: 0 2px 10px -6px rgba(16, 24, 40, .25); color: var(--g-ink-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .g-mv-b:hover, .g-mv-b[aria-expanded="true"] { background: #f1f2f4; color: var(--g-ink); }
 .g-mv-b svg, .mv-disc svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s ease; }
 .g-mv-b[aria-expanded="true"] svg, .mv-disc[aria-expanded="true"] svg { transform: rotate(180deg); }
-.g-mv-panel { position: absolute; right: 0; bottom: calc(100% + 6px); width: min(340px, calc(100vw - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 8px;
+.g-mv-panel { position: absolute; left: 0; bottom: calc(100% + 6px); width: min(340px, calc(100vw - 24px)); overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px 8px;
   border-radius: 12px; border: 1px solid #e6e8eb; background: var(--g-bg); box-shadow: 0 8px 28px -14px rgba(16, 24, 40, .3); color: var(--g-ink-2); font-size: 13px; }
 .g-mv-panel[hidden], .g-key[hidden], #g-mv-look[hidden] { display: none; }
 .mv-sec { margin-top: 8px; }

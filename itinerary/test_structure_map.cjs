@@ -86,10 +86,43 @@ test('the projection keeps time rising, rotation changes depth and x, and all an
   assert.equal(HG.project(1, 0).y, HG.project(0, 1).y);
 });
 
+test('tilting moves the track, planes and coils together and stays bounded', () => {
+  const d = pipelineData(), a = HG.scene(d), b = HG.scene(d, 1, HG.DEFAULT_ANGLE, .6);
+  assert.notEqual(a.K.at(600).y, b.K.at(600).y);
+  assert.notEqual(a.turns[0].plane, b.turns[0].plane);
+  assert.notEqual(a.coils[0].d, b.coils[0].d);
+  assert.equal(a.K.at(600).x, b.K.at(600).x);
+  for (const tilt of [-10, -.65, 0, .6, 10]) {
+    const s = HG.scene(d, 1, 1.2, tilt), wide = HG.scene(d, 2, 1.2, tilt);
+    assert.ok(s.tilt >= -.65 && s.tilt <= .75);
+    assert.equal(s.K.at(900).y, wide.K.at(900).y);
+    for (const turn of s.turns) for (const p of turn.points) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
+    assert.ok(Math.abs(s.turns[0].points.at(-1).y - s.turns[1].points[0].y) < 1e-9);
+  }
+});
+
+test('projected connectors stay attached to the source and destination after yaw and tilt', () => {
+  const d = pipelineData();
+  for (const yaw of [-1, .3, 2.5]) for (const tilt of [-.5, HG.DEFAULT_TILT, .6]) {
+    const G = GX.pipelineLayout(d, 'organic', null, null, 1, HG.scene(d, 1, yaw, tilt));
+    const a = G.stages[0], b = G.stages[7];
+    const c = HG.connector(a, b, 12, 17, [], G.labs);
+    assert.ok(Math.abs(Math.hypot(c.start.x-a.x,c.start.y-a.y)-12) < 1e-6);
+    assert.ok(Math.abs(Math.hypot(c.end.x-b.x,c.end.y-b.y)-17) < 1e-6);
+    assert.ok((b.x-c.end.x)*c.to[0]+(b.y-c.end.y)*c.to[1] > 0);
+    assert.ok(!/NaN|Infinity/.test(c.d));
+    assert.equal(c.d, HG.connector(a,b,12,17,[],G.labs).d);
+  }
+  // A label directly between the nodes must bend the connection away.
+  const a = {id:'a',x:0,y:0}, b = {id:'b',x:300,y:0};
+  const clear = HG.connector(a,b,10,10), routed = HG.connector(a,b,10,10,[],[{x0:100,x1:200,y0:-20,y1:20}]);
+  assert.equal(clear.c1.y, 0); assert.notEqual(routed.c1.y, 0); assert.equal(routed.cost < 1000, true);
+});
+
 test('pipeline labels clear other labels and stage bodies at narrow and wide widths', () => {
   const d = pipelineData();
-  for (const sx of [.5, 1, 2.5]) for (const angle of [null, HG.DEFAULT_ANGLE, 1.7, 3.2]) {
-    const G = GX.pipelineLayout(d, 'organic', null, null, sx, angle == null ? null : HG.scene(d, sx, angle));
+  for (const sx of [.5, 1, 2.5]) for (const [angle, tilt] of [[null], [HG.DEFAULT_ANGLE], [1.7], [3.2], [HG.DEFAULT_ANGLE, -.65], [1.7, .6], [3.2, .75]]) {
+    const G = GX.pipelineLayout(d, 'organic', null, null, sx, angle == null ? null : HG.scene(d, sx, angle, tilt));
     const note = G.edges.find((e) => e.labelBox);
     G.stages.forEach((n) => assert.ok(!overlap(n.lab, note.labelBox), `piece count covers ${n.sid} at ${sx}, ${angle}`));
     G.regions.forEach((r, i) => {

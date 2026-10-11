@@ -27,7 +27,7 @@ state of the project, which a flat drawing cannot show.
   current pass is drawn fully; earlier passes fainter below; the next pass as a dotted outline above.
 - The nodes are the same planet drawings as in 2D, billboarded (always facing the viewer), scaled slightly by depth,
   back segments lighter. Hover, click (lens), selection (+ / Shift+click / B), trail and Escape work as in 2D.
-- Drag rotates around the vertical axis, wheel zooms, the fit icon resets the view; reduced motion respected.
+- Drag sideways rotates around the vertical axis, vertically tilts the view; wheel zooms, the fit icon resets the view; reduced motion respected.
 - SVG with a small projection of our own in a new file `helix.js` (no 3D library, no new dependency), deterministic
   for the same state, readable at 600–2560 px.
 
@@ -47,7 +47,8 @@ time projection, pass extraction and per-piece coils; `graph.js` reuses the exis
 selection, cells, lens and relation routing. `app.js` supplies the already-generated change records. The map
 menu contains 2D / 3D; `?dim=3d` opens the helix. Plain repositories keep their code map.
 
-Drag rotates; Shift+drag pans; wheel/pinch zooms; Left/Right rotates from keyboard focus; Fit / 0 resets.
+Drag sideways rotates, vertically tilts; Shift+drag pans; wheel/pinch zooms; Left/Right rotates and Up/Down tilts
+from keyboard focus; Shift+arrows pans; Fit / 0 resets both camera angles.
 The current turn fits for legibility, with earlier and possible next turns available by panning or zooming out.
 Earlier turns show neutral phase markers and their recorded change label/status. They deliberately do not
 reuse today's stage completion or test results as historical facts: those snapshots were never saved. Drafts
@@ -58,3 +59,23 @@ closed clockwise geometry, both loop paths, stable placement, pass ordering/dedu
 label clearance (including phase body ornaments and the piece count), and the real repository layout. Browser
 checks at 1280 and 600 px cover both layouts, drag and keyboard rotation, reset, Shift selection, step details,
 the document lens and returning to the map. Screenshot artifacts are saved in the Codex visualization folder.
+
+### Follow-up: 3D interaction defects — 2026-10-11
+
+The owner reported inaccessible controls under the browser's “Work with ChatGPT” overlay, broken 3D connections,
+and missing tilt. The map controls and feedback launcher now share the lower left. Feedback follows the measured
+control width and basket height; its expanded panel stays above the map buttons. The menu opens inward from
+that corner. The browser overlay itself is outside this repository.
+
+The helix now projects its track, pass planes and piece coils through the same yaw/tilt camera, pivoted at the
+current pass. Tilt is bounded to keep the time axis readable. The 3D relation overlay has its own deterministic
+connector routing between projected bodies, with endpoint direction arrows and penalties for crossing bodies
+or labels; it no longer uses the flat track's interior/exterior routing. Camera rebuilds redraw active relations
+or clear them, so old paths cannot remain behind after reset. The 2D router is retained.
+
+Validation for this JavaScript/CSS follow-up: 107 JavaScript tests pass, including tilt bounds, coherent planes
+and coils, connector attachment after yaw/tilt, and label clearance at extreme tilt and different widths.
+Browser checks cover mouse tilt, keyboard yaw/tilt, connection redraw, reset clearing stale paths, 2D/3D switching,
+and the menu/feedback controls at 600 and 1280 px, including an occupied basket. Browser errors: none observed.
+Proof screenshots: `grex-3d-fixes-600.png` and `grex-3d-fixes-1280.png` in the Codex visualization folder above.
+No Python files changed; the preceding full Python run passed all 310 tests.

@@ -2041,6 +2041,7 @@
     let layout = layoutPref();
     let dimension = new URLSearchParams(location.search).get('dim') === '3d' ? '3d' : '2d';
     let rotation = window.ItineraryHelix ? window.ItineraryHelix.DEFAULT_ANGLE : 0;
+    let tilt = window.ItineraryHelix ? window.ItineraryHelix.DEFAULT_TILT : 0;
     /* Which map: the pipeline (time) or the code (the project's structure, buildStructure). A Jacquard project shows
      * the pipeline unless ?map=code; a plain project has only the code. regionKey: the region open on the code map. */
     let mapKind = new URLSearchParams(location.search).get('map') === 'code' ? 'code' : 'pipeline';
@@ -2050,7 +2051,7 @@
     const sxable = (g) => !!g && (g.layout === 'organic' || g.layout === 'helix' || !!g.plain);
     const isHelix = () => !isCode() && dimension === '3d' && !!window.ItineraryHelix;
     const buildPipeline = (data, sx) => buildGraph(data, isHelix() ? 'organic' : layout, null, null, sx,
-      isHelix() ? window.ItineraryHelix.scene(data, sx, rotation) : null);
+      isHelix() ? window.ItineraryHelix.scene(data, sx, rotation, tilt) : null);
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -2095,7 +2096,7 @@
           </div>
           <div class="lg-more lg-grow">
             <span class="lg-mo">Six faint tints identify phases 01–06.</span>
-            <span class="lg-mo lg-helix">3D: time rises · one turn per recorded pass · drag or ← / → to rotate · Shift+drag to pan · wheel to zoom · 0 to reset. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
+            <span class="lg-mo lg-helix">3D: time rises · one turn per recorded pass · drag sideways to rotate, vertically to tilt · ← / → rotate, ↑ / ↓ tilt · Shift+drag or Shift+arrows to pan · wheel to zoom · 0 to reset. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
@@ -2346,7 +2347,9 @@
           fillCell(n); markCell(cellId); highlight(cellId); cellCard.scrollTop = sc;
           if (inCard) { const t = cellCard.querySelector('#g-cell-title'); if (t) t.focus({ preventScroll: true }); }
         }
-      } else if (hoverId) highlight(hoverId);
+      } else if (drag && drag.rotate && drag.relation) highlight(drag.relation);
+      else if (hoverId) highlight(hoverId);
+      else highlight(hadFocus || null); // never leave old connector geometry after a camera rebuild
       if (popId) { if (!G.byId.get(popId)) closePop(); else gN.querySelectorAll('.gn').forEach((el) => el.classList.toggle('is-popped', el.dataset.id === popId)); }
       drawOverlay();
       apply();
@@ -2938,6 +2941,20 @@
         return lo;
       }
       const { src, near, far } = relLines(m);
+      if (G.layout === 'helix') {
+        const obstacles = G.stages.map((n) => ({ id: n.id, x: n.x, y: n.y, radius: ornOut(n) }));
+        const labels = G.labs.concat(G.regions.map((r) => r.box), G.edges.filter((e) => e.labelBox).map((e) => e.labelBox));
+        for (const edge of [...near, ...far]) {
+          const c = window.ItineraryHelix.connector(edge.a, edge.b, coreR(edge.a.vis, edge.a.R) + 7,
+            coreR(edge.b.vis, edge.b.R) + 7, obstacles, labels, 5 / view.k);
+          o += `<path class="rc rc-${edge.cls}" data-from="${esc(edge.a.id)}" data-to="${esc(edge.b.id)}" d="${c.d}"/>`
+            + headSvg(c.end, c.to[0], c.to[1], Z.head, edge.cls)
+            + (edge.cls === 'both' ? headSvg(c.start, -c.from[0], -c.from[1], Z.head, edge.cls) : '');
+        }
+        const out = `<g class="rels${m.kind === 'stage' ? '' : ' is-file'}" data-sides="projected connections">${o}</g>`;
+        relMemo.set(memo, out);
+        return out;
+      }
       let relSides = `along the stroke ${near.length}`;
       const clr = 13.5 / view.k;        // a chord keeps ≥ 12 px from the stroke on screen (with a little margin)
       const own = m.kind === 'stage' ? m.sid : m.owner;
@@ -3168,7 +3185,7 @@
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       pts.set(e.pointerId, local(e));
       moved = false;
-      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, rotate: isHelix() && !e.shiftKey && !cellId && !lensFrom };
+      if (pts.size === 1) drag = { p: local(e), v: Object.assign({}, view), id: e.pointerId, angle: rotation, tilt, relation: relFor, rotate: isHelix() && !e.shiftKey && !cellId && !lensFrom };
       else if (pts.size === 2) {
         const [a, b] = [...pts.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k, v: Object.assign({}, view), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
@@ -3194,6 +3211,7 @@
       if (!moved) { moved = true; svg.setPointerCapture(e.pointerId); svg.classList.add('is-panning'); hideTip(); if (anim) { cancelAnimationFrame(anim); anim = null; } }
       if (drag.rotate) {
         rotation = drag.angle + dx / Math.max(160, W) * TAU;
+        tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * 1.4);
         fitSnap = null;
         if (!rotationFrame) rotationFrame = requestAnimationFrame(() => { rotationFrame = null; render(); });
         return;
@@ -3282,6 +3300,7 @@
       else if (e.key === '-' || e.key === '_') zoomAt(c.x, c.y, 1 / 1.3, true);
       else if (e.key === '0') resetFit();
       else if (isHelix() && !e.shiftKey && !cellId && !lensFrom && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { rotation += (e.key === 'ArrowLeft' ? -1 : 1) * 0.18; fitSnap = null; render(); }
+      else if (isHelix() && !e.shiftKey && !cellId && !lensFrom && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { tilt = window.ItineraryHelix.clampTilt(tilt + (e.key === 'ArrowUp' ? 1 : -1) * 0.08); fitSnap = null; render(); }
       else if (e.key === 'ArrowLeft') animateTo({ k: view.k, x: view.x + step, y: view.y }, 160);
       else if (e.key === 'ArrowRight') animateTo({ k: view.k, x: view.x - step, y: view.y }, 160);
       else if (e.key === 'ArrowUp') animateTo({ k: view.k, x: view.x, y: view.y + step }, 160);
@@ -3299,6 +3318,7 @@
       if (cellId) closeCell({ instant: true, focus: false, restore: false });
       closePop(); hideTip();
       dimension = value; rotation = window.ItineraryHelix.DEFAULT_ANGLE;
+      tilt = window.ItineraryHelix.DEFAULT_TILT;
       const p = new URLSearchParams(location.search);
       if (value === '3d') p.set('dim', '3d'); else p.delete('dim');
       history.replaceState(history.state, '', location.pathname + '?' + p.toString().replace(/%2F/gi, '/') + location.hash);
@@ -3309,7 +3329,7 @@
       });
     }
     function resetFit() {
-      if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; fitted = false; fitSnap = null; render(); }
+      if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; tilt = window.ItineraryHelix.DEFAULT_TILT; fitted = false; fitSnap = null; render(); }
       else refit();
     }
     function setLayout(l) {
@@ -3913,6 +3933,8 @@
     const ro = new ResizeObserver(() => {
       const r = host.getBoundingClientRect();
       W = r.width; H = r.height;
+      const controls = host.querySelector('.g-dock');
+      if (controls) document.documentElement.style.setProperty('--map-controls-right', `${Math.ceil(controls.getBoundingClientRect().right + 8)}px`);
       syncDock(false);
       // linear: a pane that fits the map at a clearly different scale gets its lanes resized
       if (W && H && G && G.layout === 'linear' && Math.abs(Math.max(0.25, Math.min(0.8, fitK())) - G.kd) / G.kd > 0.08) render();
@@ -3930,6 +3952,7 @@
       if (deferred && W && H && G) { const f = deferred; deferred = null; f(); }
     });
     ro.observe(host);
+    ro.observe(host.querySelector('.g-dock'));
 
     return {
       render,
