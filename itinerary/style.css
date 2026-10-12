@@ -777,6 +777,9 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
 .rels .rr { fill: none; stroke: var(--g-ink); stroke-width: 1.1; vector-effect: non-scaling-stroke; }
 .rels .rr-src { stroke-width: 2; }
 .g-rails .rels { animation: g-rail-in .22s ease-out; }
+.g-svg.is-panning .g-rails .rels { animation: none; }
+/* Camera updates should never restart fades as projected geometry changes under a held pointer. */
+.g-svg.is-panning :is(.gs > *, .ge, .g-regions, .ga, .e-sat) { transition: none; }
 @keyframes g-rail-in { from { opacity: 0; } to { opacity: 1; } }
 .e-sat path { stroke: #dfe1e5; }
 .e-sat.is-plan path { stroke-dasharray: 2 2.5; }
@@ -1811,6 +1814,9 @@ button, summary, label, option { text-transform: inherit; }   /* browsers reset 
 .hero h1.wordmark { display: flex; align-items: baseline; gap: .3em; font-family: var(--font); font-size: 30px; line-height: 1.1;
   font-weight: 650; letter-spacing: -.035em; text-shadow: none; }
 .wordmark .ipa, .wordmark .pos { font: inherit; font-weight: 250; letter-spacing: -.01em; color: color-mix(in srgb, var(--faint) 45.5%, #fff); }   /* same face and size, thin, a pale grey (70% faint, then 35% further to white) */
+.wordmark-home { border: 0; padding: 0; background: none; color: inherit; font: inherit;
+  letter-spacing: inherit; line-height: inherit; cursor: pointer; }
+.wordmark-home:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 2px; }
 .hero-feature { margin-top: 5px; font-size: 13px; letter-spacing: 0; }
 /* the gloss voice (html:root body: above every theme's own metadata rules) */
 html:root body :is(.status, .status-wait, .live, .focus-line, .track-cap, .dnav-pos) {

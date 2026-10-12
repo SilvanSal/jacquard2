@@ -297,3 +297,61 @@ axis without changing grid geometry; horizontal left-drag changes yaw rather tha
 Detail travel, Close and Fit respond, and no browser errors appear. Physical right-drag is not available
 through the browser automation; the production event harness covers it. Proof screenshot:
 `grex-cylinder-travel-object-orbit.png` in the visualization folder recorded above.
+
+### Follow-up: fixed object radius with separate axis aim, steady frames, grex returns home — 2026-10-13
+
+The owner's axis-aim refinement does **not** replace the object as the orbit centre. An intermediate
+implementation made that mistake; the owner rejected it. This is the current specification, superseding
+the earlier fixed-screen-anchor interpretation of plain right-drag:
+
+- The camera position moves on a sphere centred on the object picked at pointer-down. Its world-space
+  distance to that object is fixed until the drag ends. Pointer capture never changes the chosen object.
+- Its viewing direction aims at the cylinder axis, at the picked object's height. The orbit centre and
+  look-at target are separate. Distance to the axis may change; that must not change the object radius.
+- The selected object can move on screen because the camera looks towards the axis rather than towards
+  that object. Existing orthographic framing is retained as a lens offset: starting the gesture does not
+  recenter the scene. Image zoom stays constant throughout the orbit. This is still an orthographic SVG
+  view, not a perspective renderer.
+- A stage, map file/folder, detail body or detail satellite supplies its actual centre at pointer-down;
+  file centres are lifted at their owner's depth and satellites include their detail sphere's depth.
+  Empty space uses the current view target. The camera range survives subsequent gestures; repeating an
+  orbit on the same object resumes the last camera position instead of resetting its radius.
+- Left-drag still travels around/along the cylinder with unchanged tilt. Ctrl + Shift + right-drag
+  retains the optional fixed-screen object anchor. Shift pans and Ctrl + right-drag zooms.
+
+`helix.js` now explicitly computes the initial camera position, picked world pivot and radius, then updates
+the position on that sphere before deriving the renderer's yaw/elevation from the axis look direction.
+The production pointer handler uses that pose. Previously, tests merely constructed a hypothetical
+constant-radius camera from a projection; they did not establish that the actual drag followed it.
+New production-handler checks measure the real camera-to-object distance and rendered look direction
+through horizontal/vertical drags, full turns, inverted starting views, multiple zooms and consecutive
+gestures. Fit/Home and dimension changes reset the camera range along with the camera orientation.
+
+Flicker had several concrete sources: each camera frame replaced the entire node SVG, re-starting the halo
+animations and opacity transitions; moving geometry could also fire pointer-out and change the emphasis;
+and the collision solver repeatedly chose different label/tree placements. Camera frames now retain the
+SVG node objects, update their positions, hold glyph radii and label/tree/note offsets from the drag-start
+layout, and lock hover emphasis. Relationship fades/entry animations are disabled during camera movement.
+One normal collision pass runs on release (labels can temporarily overlap while the camera is moving).
+Project changes that alter a glyph still trigger a real redraw. A final modifier pan/zoom retains its own
+translation rather than snapping back to an earlier orbit anchor.
+
+The grex wordmark is an accessible button using the existing overview navigation. It closes open levels,
+including a step's detail or a design diagram, and retains the project, current map mode and dimensions.
+It does not reload the page or discard an unsent composer draft. The starting HTML and dynamically rendered
+header both expose the same action, with keyboard focus styling.
+
+Validation: 18 navigation tests, 2 camera-motion tests and 23 map tests pass (43 total). Production handlers
+verify fixed object radius with separate axis aim, file/satellite world pivots, object retention, no initial
+axis snap, retained modifier object anchor, hover locking and release after pan/zoom. The motion suite
+checks exact projected centres, stable label/tree
+offsets and glyph radii across cameras/poles, unchanged drag-start geometry, actual production SVG-node
+preservation, and redraw when project state changes. The normal map sweep still finds no meeting pairs
+across 432 hover sets / 2,016 relationship lines. Browser checks cover left travel, mouse return from an
+open step and keyboard return from a chosen-architecture diagram via grex; both URLs return to the overview
+with state/view/dim preserved. The updated Key matches the controls. No browser errors observed. Physical
+right-drag is covered by production event-handler tests, since browser automation supports only left-drag.
+The 2026-10-13 browser check repeats cylinder travel, opening a step, grex return and Fit with no errors.
+The local preview was restarted on 8805 after the previous process was unavailable. Proof:
+`grex-object-radius-axis-aim.png` in the visualization folder recorded above (overview, not a visual proof
+of physical right-button input).

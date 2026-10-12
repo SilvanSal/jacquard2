@@ -1020,7 +1020,7 @@
       const s = sOf(pos[i]);
       const g = K.at(s);
       const n = makeStage(a, ph, i, g.x, g.y, s, { th: g.th, part: part(seq[i]), out: K.right(s).map((v) => -v), rgt: K.right(s), depth: g.depth || 0 });
-      if (scene) n.R *= g.scale;
+      if (scene) n.R = scene.motion && scene.motion.byId.has(n.id) ? scene.motion.byId.get(n.id).R : n.R * g.scale;
       return n;
     });
     liveAlerts(stages);
@@ -1073,6 +1073,8 @@
     }
     const rot = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)];
     const DEG = Math.PI / 180;
+    const shiftBox = (b, dx, dy) => Object.fromEntries(Object.entries(b).map(([key, v]) =>
+      [key, typeof v === 'number' ? v + (/^(x|tx|ox)/.test(key) ? dx : /^(y|ty|oy)/.test(key) ? dy : 0) : v]));
     // a step's file tree: a straight stem from the circle (down or up, from its bottom/top or its outer side), the
     // dots reaching out on the name's side, beyond the name
     function treeOf(n, lab, vy, side, lead = 0) {
@@ -1090,6 +1092,15 @@
     }
     stages.forEach((n) => {
       n.items.forEach((it) => { it.lab = shorten(it.label || baseName(it.path), ALW - (it.depth || 0) * 13, AF); it.lw = measure(it.lab, AF); });
+      const old = scene && scene.motion && scene.motion.byId.get(n.id);
+      if (old && old.lab) {
+        const dx = n.x - old.x, dy = n.y - old.y;
+        n.lab = shiftBox(old.lab, dx, dy);
+        n.tree = old.tree ? { ...old.tree, sx: old.tree.sx + dx, sy: old.tree.sy + dy,
+          y0: old.tree.y0 + dy, box: shiftBox(old.tree.box, dx, dy) } : null;
+        hard.push(n.lab); if (n.tree) soft.push(n.tree.box);
+        return; // billboard offsets stay stable during a drag; solve collisions once on release
+      }
       const labelFont = `${n.vis === 'current' ? 700 : n.vis === 'waiting' ? 650 : 500} 12px ${font}`;
       const w = Math.max(...n.lines.map((l) => measure(l, labelFont) + l.length * .06 + 3)), h = n.lines.length * LH + 2;
       const cr = coreR(n.vis, n.R);
@@ -1142,6 +1153,14 @@
     // than any other phase's, so it never reads as the name of its neighbour
     stages.filter((n, i) => !i || stages[i - 1].phase !== n.phase).forEach((f) => {
       const ph = f.phase, index = CAT.phases.indexOf(ph);
+      const old = scene && scene.motion && scene.motion.regions.find((r) => r.ph.id === ph.id);
+      if (old) {
+        const prev = scene.motion.byId.get(f.id), dx = f.x - prev.x, dy = f.y - prev.y;
+        const box = shiftBox(old.box, dx, dy);
+        hard.push(box); regions.push({ ...old, ph, lx: old.lx + dx, ly: old.ly + dy,
+          ox: old.ox + dx, oy: old.oy + dy, box });
+        return;
+      }
       const own = stages.filter((m) => m.phase === ph), lastS = own[own.length - 1].s;
       // one line, or (a little dearer) two, split at the word nearest the middle — a long name fits more places
       const numW = measure(String(index + 1).padStart(2, '0'), `500 10px ${font}`) + 9;
@@ -1186,7 +1205,13 @@
       regions.push({ ph, index, lines: best.lines, numW, lx: best.b.tx, ly: best.b.ty + 9.5, ox: best.b.ox, oy: best.b.oy, anchor: best.b.anchor, box: best.b });
     });
     // a quiet label near a point (the loops' notes), placed by the same rule
+    const cameraNotes = [];
     function note(x, y, text, dirs, extra = 0, grid = 0, lines = [text]) {
+      const old = scene && scene.motion && scene.motion.cameraNotes && scene.motion.cameraNotes[cameraNotes.length];
+      if (old && old.text === text) {
+        const b = shiftBox(old.box, x - old.x, y - old.y);
+        hard.push(b); cameraNotes.push({ x, y, text, box: b }); return b;
+      }
       const w = Math.max(...lines.map((t) => measure(t, EF) + t.length * 0.3)), h = 12 * lines.length;
       let best = null;
       const offs = [[0, 0]];
@@ -1197,6 +1222,7 @@
         if (!best || c < best.c) best = { c, b };
       })));
       hard.push(best.b);
+      cameraNotes.push({ x, y, text, box: best.b });
       return best.b;
     }
 
@@ -1285,7 +1311,7 @@
       const w = measure(m.label, AF) + 8;
       return { owner: m.owner, x0: m.hx < 0 ? m.x - w : m.x - 4, x1: m.hx < 0 ? m.x + 4 : m.x + w, y0: m.y - 7, y1: m.y + 7 };
     });
-    return { layout: scene ? 'helix' : 'organic', scene, sx, vfit: { y0: SB.y0 - 100, y1: SB.y1 + 84 }, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
+    return { layout: scene ? 'helix' : 'organic', scene, cameraNotes, sx, vfit: { y0: SB.y0 - 100, y1: SB.y1 + 84 }, nodes: order, edges, regions, adj, byId, stageNode, bounds, extent, K, stages, labs, tlabs, strokePts, trailEnd: sEnd, centre: { x: (fit.x0 + fit.x1) / 2, y: (fit.y0 + fit.y1) / 2 } };
   }
 
   // ───────── the structure map: the project's code (plain mode; the "Code" map of a Jacquard project) ─────────
@@ -2140,7 +2166,8 @@
     const sxable = (g) => !!g && (g.layout === 'organic' || !!g.plain);
     const isHelix = () => !isCode() && dimension === '3d' && !!window.ItineraryHelix;
     const buildPipeline = (data, sx) => buildGraph(data, isHelix() ? 'organic' : layout, null, null, isHelix() ? 1 : sx,
-      isHelix() ? window.ItineraryHelix.scene(data, 1, rotation, tilt) : null); // rigid 3D camera; stretch only 2D maps
+      isHelix() ? Object.assign(window.ItineraryHelix.scene(data, 1, rotation, tilt),
+        { motion: drag && drag.rotate && moved ? drag.layout : null }) : null); // rigid 3D camera; stretch only 2D maps
     const LEG = (d, vb = '-12 -12 24 24') => `<svg viewBox="${vb}" aria-hidden="true">${d}</svg>`;
     // the legend teaches every state with a tiny live example (the same drawing as on the map, small)
     const lgState = (vis, frac, extra) => stateIcon(Object.assign({ id: 'lg-' + vis + (extra ? '-m' : ''), vis, frac }, extra || {}));
@@ -2185,7 +2212,7 @@
           </div>
           <div class="lg-more lg-grow">
             <span class="lg-mo">Six faint tints identify phases 01–06.</span>
-            <span class="lg-mo lg-helix">3D: left-drag travels around and along the helix cylinder, keeping tilt · right-drag tilts and orbits at a fixed distance around the object under the pointer when the drag starts (empty space uses the view target) · Shift + drag pans · Ctrl + right-drag zooms · modifiers can change during a drag · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
+            <span class="lg-mo lg-helix">3D: left-drag travels around and along the helix cylinder, keeping tilt · right-drag orbits the pointed object at a fixed distance while looking towards the cylinder axis (empty space uses the view target) · Ctrl + Shift + right-drag keeps the object fixed on screen · Shift + drag pans · Ctrl + right-drag zooms · middle-drag pans, Shift or Alt rotates, Ctrl zooms · wheel/pinch zooms at the pointer · two fingers pan · arrows rotate by 6°, Shift+arrows pan · F frames an object · 0 or Home resets. The grey grid is a spatial guide. Earlier turns are records, not snapshots of past code. Dotted turn: a possible next change.</span>
             <span class="lg-mo lg-mo-k">A step grows with its phase</span>
             ${['01 the ground rules', '02 + the scope', '03 + the structure', '04 + the pieces', '05 + tested increments', '06 + checked and sealed']
               .map((t, i) => `<span class="lg-mo">${LEG(planetSvg('done', 0, 0, 3, i), '-10 -10 20 20')}${t}</span>`).join('')}
@@ -2393,6 +2420,7 @@
     function renderNow() {
       if (lens && lensFrom) lens.refresh();
       const data = api.data();
+      const previous = G;
       const code = isCode();
       if (code) {
         // the code map: the overview or one region (a region gone from the structure closes)
@@ -2429,7 +2457,20 @@
       }).join('');
       if (!code) gE.innerHTML = G.edges.map((e) => `<g class="ge ${e.cls}${e.hover ? ' is-hover' : ''}" data-a="${esc(e.a)}" data-b="${esc(e.b)}"${e.owner ? ` data-owner="${esc(e.owner)}"` : ''}>${e.d ? `<path d="${e.d}"${e.opacity == null ? '' : ` opacity="${e.opacity.toFixed(3)}"`}${e.arrow ? ' marker-end="url(#g-arr)"' : ''}/>` : ''}${e.label ? `<text class="elabel${e.always ? ' is-always' : ''}" x="${r1(e.lx)}" y="${r1(e.ly)}" text-anchor="${e.anchor || 'middle'}" style="transform-origin:${r1(e.ox ?? e.lx)}px ${r1(e.oy ?? e.ly)}px">${(e.labelLines || [e.label]).map((line, i) => `<tspan x="${r1(e.lx)}" dy="${i ? 12 : 0}">${esc(line)}</tspan>`).join('')}</text>` : ''}</g>`).join('');
       const hadFocus = document.activeElement && gN.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-      gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
+      const preserveNodes = camMoved && drag && drag.rotate && previous && previous.layout === 'helix'
+        && previous.nodes.length === G.nodes.length && G.nodes.every((n) => {
+          const old = previous.byId.get(n.id);
+          return old && old.kind === n.kind && old.vis === n.vis && old.R === n.R && old.frac === n.frac
+            && old.gate === n.gate && old.label === n.label && old.exists === n.exists && old.parallel === n.parallel
+            && old.alert?.kind === n.alert?.kind && old.alert?.level === n.alert?.level && old.alert?.live === n.alert?.live;
+        });
+      if (preserveNodes) {
+        // Retain the actual SVG nodes and their running halo animations; only the projected position changes.
+        gN.querySelectorAll('.gn').forEach((el) => {
+          const n = G.byId.get(el.dataset.id);
+          if (n) el.setAttribute('transform', `translate(${r1(n.x)} ${r1(n.y)})`);
+        });
+      } else gN.innerHTML = G.nodes.map((n) => nodeSvg(n, api)).join('');
       select(api.selected());
       if ((!fitted || untouched()) && W && H) initialView();
       if (camMoved && orbitAnchor) {
@@ -2909,6 +2950,7 @@
     // ── pointer: pan, pinch, click ──
     const pts = new Map();
     let drag = null, moved = false, pinch = null, rotationFrame = null, orbitAnchor = null, viewTarget = null;
+    let cameraRange = 1800, orbitCamera = null;
     const local = (e) => { const r = svg.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     const cameraSpec = () => ({ sx: G.sx, angle: rotation, tilt, pivot: G.scene.current + .5 });
     const nodeWorld = (n) => {
@@ -2934,7 +2976,12 @@
       const p = { x: Number(view.x.toFixed(3)) + r1(n.x) * Number(view.k.toFixed(6)), y: Number(view.y.toFixed(3)) + r1(n.y) * Number(view.k.toFixed(6)) };
       if (sat && cellGeo && cellGeo.three && cellId === n.id) {
         const items = G.nodes.filter((m) => m.owner === n.sid), i = items.findIndex((it) => it.id === sat.dataset.sat);
-        if (i >= 0) { const q = orbitOf(n, cellGeo, items)[i]; return { id: n.id, satId: sat.dataset.sat, x: p.x + q.x, y: p.y + q.y }; }
+        if (i >= 0) {
+          const q = orbitOf(n, cellGeo, items)[i], x = p.x + q.x, y = p.y + q.y;
+          viewTarget = window.ItineraryHelix.unprojectWorld({ x: (x - view.x) / view.k, y: (y - view.y) / view.k },
+            depth + (q.depth || 0) * (cellGeo.Rs || 0) / view.k, o);
+          return { id: n.id, satId: sat.dataset.sat, x, y };
+        }
       }
       return { id: n.id, x: p.x, y: p.y };
     }
@@ -2945,13 +2992,23 @@
       // Keep the axis exactly where it already appears; switching from an object orbit never jumps.
       return { world, x: view.x + p.x * view.k, y: view.y + p.y * view.k };
     }
+    function objectAxisOrbit(e) {
+      const HG = window.ItineraryHelix, picked = pickOrbit(e), pivot = { ...viewTarget };
+      const world = { x: 0, z: 0, time: pivot.time }, p = HG.projectWorld(world, cameraSpec());
+      orbitCamera = HG.startObjectOrbit(pivot, world, rotation, tilt, cameraRange);
+      viewTarget = world;
+      // Preserve the current orthographic framing (lens offset): aiming at the axis
+      // must not recenter the whole map on the first mouse movement.
+      return { world, sourceId: picked.id, x: view.x + p.x * view.k, y: view.y + p.y * view.k };
+    }
     const pointerMode = (e, button) => window.ItineraryHelix.gestureMode({ button, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, helix: isHelix() && !cellPhase && !lensFrom });
     function setDragMode(e, mode) {
       if (rotationFrame) { cancelAnimationFrame(rotationFrame); rotationFrame = null; render(); }
       const rotate = mode === 'cylinder' || mode.startsWith('orbit');
-      if (rotate) { orbitAnchor = mode === 'cylinder' ? cylinderOrbit() : mode === 'orbit-object' ? pickOrbit({ target: drag.hit }) : viewOrbit(); routeClient.cancel(); pendingRoute = null; }
+      if (rotate) { orbitAnchor = mode === 'cylinder' ? cylinderOrbit() : mode === 'orbit-object-axis' ? objectAxisOrbit({ target: drag.hit }) : mode === 'orbit-object' ? pickOrbit({ target: drag.hit }) : viewOrbit(); routeClient.cancel(); pendingRoute = null; }
       Object.assign(drag, { p: local(e), v: { ...view }, angle: rotation, tilt, mode, rotate,
-        axis: mode === 'cylinder' ? { ...orbitAnchor.world } : null });
+        layout: rotate ? G : null, axis: mode === 'cylinder' ? { ...orbitAnchor.world } : null,
+        orbit: mode === 'orbit-object-axis' ? orbitCamera : null });
     }
     host.addEventListener('pointerdown', (e) => {
       moved = false; // every new click, including controls excluded from dragging, starts a fresh gesture
@@ -2993,6 +3050,10 @@
           const next = window.ItineraryHelix.cylinderTravel(drag.axis, drag.angle, dx, dy, W, drag.v.k);
           rotation = next.angle; tilt = drag.tilt;
           orbitAnchor.world = next.world; viewTarget = next.world;
+        } else if (drag.mode === 'orbit-object-axis') {
+          orbitCamera = window.ItineraryHelix.moveObjectOrbit(drag.orbit, dx / Math.max(160, W) * TAU,
+            -dy / Math.max(160, H) * TAU, rotation);
+          rotation = orbitCamera.angle; tilt = orbitCamera.tilt; cameraRange = orbitCamera.range;
         } else {
           rotation = drag.angle + dx / Math.max(160, W) * TAU;
           tilt = window.ItineraryHelix.clampTilt(drag.tilt - dy / Math.max(160, H) * TAU);
@@ -3016,7 +3077,12 @@
       if (pts.size < 2) pinch = null;
       if (drag && drag.id === e.pointerId) drag = null;
       svg.classList.remove('is-panning');
-      if (ended && ended.orbited && moved) highlight(ended.relation || cellId || (orbitAnchor && orbitAnchor.id));
+      if (ended && ended.orbited && moved) {
+        // Re-plan the labels only once, now that the camera has stopped.
+        if (!ended.rotate) orbitAnchor = null; // a final modifier pan/zoom must keep its own translation
+        camMoved = true; render();
+        highlight(ended.relation || cellId || (orbitAnchor && (orbitAnchor.id || orbitAnchor.sourceId)));
+      }
     };
     host.addEventListener('pointerup', end);
     host.addEventListener('pointercancel', end);
@@ -3059,7 +3125,7 @@
     });
     svg.addEventListener('pointerout', (e) => {
       const g = e.target.closest('.gn');
-      if (!g || (e.relatedTarget && g.contains(e.relatedTarget))) return;
+      if (!g || (drag && moved) || (e.relatedTarget && g.contains(e.relatedTarget))) return;
       hoverId = null;
       if (cellId) { hideTip(); return; }
       const f = document.activeElement && document.activeElement.closest && document.activeElement.closest('.gn');
@@ -3128,6 +3194,7 @@
       closePop(); hideTip();
       dimension = value; rotation = window.ItineraryHelix.DEFAULT_ANGLE;
       orbitAnchor = null; viewTarget = null;
+      cameraRange = 1800; orbitCamera = null;
       tilt = window.ItineraryHelix.DEFAULT_TILT;
       const p = new URLSearchParams(location.search);
       if (value === '3d') p.set('dim', '3d'); else p.delete('dim');
@@ -3142,6 +3209,7 @@
       if (anim) { cancelAnimationFrame(anim); anim = null; }
       orbitAnchor = null;
       viewTarget = null;
+      cameraRange = 1800; orbitCamera = null;
       if (isHelix()) { rotation = window.ItineraryHelix.DEFAULT_ANGLE; tilt = window.ItineraryHelix.DEFAULT_TILT; fitted = false; fitSnap = null; camMoved = !!(cellId && !cellPhase); render(); }
       else refit();
     }

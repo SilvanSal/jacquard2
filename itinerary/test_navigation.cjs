@@ -7,7 +7,7 @@ const fs = require('node:fs'), vm = require('node:vm');
 // the handlers must retain the button pressed at the start and re-read modifiers throughout the gesture.
 function pointerHarness(options = {}) {
   const handlers = {}, frames = new Map(); let frameId = 0;
-  const target = { closest(selector) { return selector === '.gn, .ga' ? { dataset: { id: 'stage' } } : null; } };
+  const target = { closest(selector) { return selector === '.gn, .ga' || selector === '.gn' ? { dataset: { id: 'stage' }, contains: () => false } : null; } };
   const surface = (name) => ({ addEventListener(type, fn) { (handlers[name + ':' + type] ||= []).push(fn); },
     setPointerCapture() {}, classList: { add() {}, remove() {} }, getBoundingClientRect() { return { left: 0, top: 0 }; } });
   const context = vm.createContext({ HG, window: { ItineraryHelix: HG }, host: surface('host'), svg: surface('svg'),
@@ -16,7 +16,8 @@ function pointerHarness(options = {}) {
   vm.runInContext(`
     const W=1000, H=600, TAU=Math.PI*2, r1=x=>Math.round(x*10)/10;
     const isHelix=()=>true, visW=()=>W, bandB=()=>40, hideTip=()=>{}, apply=()=>{}, clampK=k=>k;
-    const routeClient={cancel(){}}, highlight=()=>{}, orbitOf=(...args)=>typeof satPositions==='function'?satPositions(...args):[];
+    let highlightCount=0;
+    const routeClient={cancel(){}}, highlight=()=>{highlightCount++;}, orbitOf=(...args)=>typeof satPositions==='function'?satPositions(...args):[];
     let view={x:40,y:20,k:.8}, rotation=HG.DEFAULT_ANGLE, tilt=HG.DEFAULT_TILT, fitSnap={}, camMoved=false;
     let cellPhase=null, cellId=null, cellGeo=null, lensFrom=null, relFor=null, pendingRoute=null, anim=null;
     let hoverId=null, focusId=null, popId=null, tipFor=null, renderCount=0, activationCount=0;
@@ -34,17 +35,17 @@ function pointerHarness(options = {}) {
   vm.runInContext(`function render(){renderCount++; Object.assign(n,HG.project(.3,0,1,rotation,tilt,.5));
     ${source.slice(anchorStart, anchorEnd)}
   }`, context);
-  vm.runInContext(source.slice(start, end) + '\nfunction snapshot(){return {view:{...view},rotation,tilt,mode:drag?.mode,anchor:orbitAnchor,renderCount,activationCount};}', context);
+  vm.runInContext(source.slice(start, end) + '\nfunction snapshot(){return {view:{...view},rotation,tilt,mode:drag?.mode,anchor:orbitAnchor,camera:orbitCamera,renderCount,activationCount,highlightCount,hoverId};}', context);
   if (options.tilt != null) vm.runInContext(`tilt=${Number(options.tilt)}; Object.assign(n,HG.project(.3,0,1,rotation,tilt,.5));`, context);
-  return { snapshot: () => context.snapshot(), setup: code => vm.runInContext(code, context), set: values => Object.assign(context, values), event(type, changes={}) {
+  return { snapshot: () => context.snapshot(), setup: code => vm.runInContext(code, context), set: values => Object.assign(context, values), event(type, changes={}, surface='host') {
     const e={pointerId:1,pointerType:'mouse',button:type==='pointerdown'?0:-1,clientX:300,clientY:210,target,
       shiftKey:false,ctrlKey:false,metaKey:false,altKey:false,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...changes};
-    for (const fn of handlers['host:'+type] || []) { fn(e); if (e.stopped) break; }
+    for (const fn of handlers[surface+':'+type] || []) { fn(e); if (e.stopped) break; }
     return e;
   }, flush() { const next=[...frames.values()]; frames.clear(); next.forEach(fn=>fn()); } };
 }
 
-test('left travels around and along the cylinder; right tilts about the grabbed object', () => {
+test('left travels along the cylinder; right orbits the actual object at a fixed radius and aims at the axis', () => {
   const left = pointerHarness(), before = left.snapshot();
   left.event('pointerdown', {button:0}); left.event('pointermove', {clientX:360,clientY:250}); left.flush();
   const travel = left.snapshot();
@@ -56,20 +57,26 @@ test('left travels around and along the cylinder; right tilts about the grabbed 
   assert.ok(Math.abs(travel.view.y-before.view.y-40*Math.cos(before.tilt))<.05, 'vertical motion follows the world axis');
   left.event('pointerup'); assert.equal(left.event('click').prevented, true, 'drag must not open a node');
   const right = pointerHarness();
-  right.event('pointerdown', {button:2}); right.event('pointermove', {clientX:360,clientY:250}); right.flush();
+  right.event('pointerdown', {button:2}); const initial=right.snapshot();
+  right.event('pointermove', {clientX:360,clientY:250}); right.flush();
   const orbit = right.snapshot();
-  assert.equal(orbit.mode, 'orbit-object'); assert.equal(orbit.anchor.id, 'stage');
-  const p=HG.project(.3,0,1,orbit.rotation,orbit.tilt,.5);
+  assert.equal(orbit.mode, 'orbit-object-axis'); assert.equal(orbit.anchor.sourceId, 'stage');
+  assert.equal(orbit.anchor.world.x,0); assert.equal(orbit.anchor.world.z,0); assert.equal(orbit.anchor.world.time,.3);
+  const p=HG.projectWorld(orbit.anchor.world,{sx:1,angle:orbit.rotation,tilt:orbit.tilt,pivot:.5});
   assert.ok(Math.abs(orbit.view.x+p.x*orbit.view.k-orbit.anchor.x)<.05);
   assert.ok(Math.abs(orbit.view.y+p.y*orbit.view.k-orbit.anchor.y)<.05);
+  assert.equal(orbit.anchor.x,initial.anchor.x); assert.equal(orbit.anchor.y,initial.anchor.y);
+  assert.ok(Math.abs(HG.worldDistance(orbit.camera.position,initial.camera.pivot)-initial.camera.radius)<1e-9);
+  assert.ok(Math.abs(HG.worldDistance(orbit.camera.pivot,{x:0,z:0,time:.3})-560)<1e-9,'orbit centre is the stage, not the axis');
+  assert.notEqual(orbit.camera.range,HG.worldDistance(initial.camera.position,initial.camera.target),'distance to the axis may change');
   assert.equal(orbit.view.k,before.view.k);
   assert.notEqual(orbit.rotation, before.rotation); assert.notEqual(orbit.tilt, before.tilt); assert.equal(orbit.renderCount, 1);
   right.event('pointerup'); assert.equal(right.event('contextmenu').prevented, true);
 });
 
-test('right-drag object pivot and live modifier changes use the production handlers without jumping', () => {
+test('right-drag axis aim and live modifier changes use the production handlers without jumping', () => {
   const h = pointerHarness(); h.event('pointerdown', {button:2});
-  assert.equal(h.snapshot().anchor.id, 'stage'); assert.equal(h.snapshot().mode, 'orbit-object');
+  assert.equal(h.snapshot().anchor.sourceId, 'stage'); assert.equal(h.snapshot().mode, 'orbit-object-axis');
   h.event('pointermove', {clientX:340,clientY:230}); h.flush();
   const beforePan = h.snapshot();
   h.event('pointermove', {clientX:340,clientY:230,shiftKey:true});
@@ -78,13 +85,13 @@ test('right-drag object pivot and live modifier changes use the production handl
   assert.equal(h.snapshot().rotation, beforePan.rotation);
   assert.equal(h.snapshot().view.x, beforePan.view.x+20); assert.equal(h.snapshot().view.y, beforePan.view.y+10);
   const beforeOrbit = h.snapshot(); h.event('pointermove', {clientX:360,clientY:240});
-  assert.equal(h.snapshot().mode, 'orbit-object'); assert.equal(h.snapshot().rotation, beforeOrbit.rotation);
+  assert.equal(h.snapshot().mode, 'orbit-object-axis'); assert.equal(h.snapshot().rotation, beforeOrbit.rotation);
   h.event('pointermove', {clientX:380,clientY:260}); h.flush();
   assert.notEqual(h.snapshot().rotation, beforeOrbit.rotation);
 });
 
-test('plain left and right gestures have distinct cylinder and object mappings; 2D still pans', () => {
-  assert.equal(HG.gestureMode({ button: 2 }), 'orbit-object');
+test('plain right orbits the object with axis aim; the modifier locks it on screen; 2D still pans', () => {
+  assert.equal(HG.gestureMode({ button: 2 }), 'orbit-object-axis');
   assert.equal(HG.gestureMode({ button: 2, shiftKey: true }), 'pan');
   assert.equal(HG.gestureMode({ button: 2, ctrlKey: true }), 'zoom');
   assert.equal(HG.gestureMode({ button: 2, ctrlKey: true, shiftKey: true }), 'orbit-object');
@@ -113,44 +120,119 @@ test('cylinder travel is along the axis at every elevation, including the poles'
   }
 });
 
-test('right pivot comes from the hit object rather than the open detail or a stale hover', () => {
+test('right-drag axis height comes from the hit object rather than the open detail or a stale hover', () => {
   const h=pointerHarness(); h.setup("cellId='other';"); h.event('pointerdown',{button:2});
-  assert.equal(h.snapshot().anchor.id,'stage');
+  assert.equal(h.snapshot().anchor.sourceId,'stage');
   const empty={closest(){return null;}};
   h.event('pointerup'); h.event('pointerdown',{button:2,target:empty});
-  assert.ok(h.snapshot().anchor.world); assert.equal(h.snapshot().anchor.id,undefined);
+  assert.ok(h.snapshot().anchor.world); assert.equal(h.snapshot().anchor.sourceId,undefined);
+  assert.equal(h.snapshot().anchor.world.x,0); assert.equal(h.snapshot().anchor.world.z,0);
   // Pointer capture sends moves to the host; it must retain the original object for the full gesture.
   h.event('pointerup'); h.event('pointerdown',{button:2});
   h.event('pointermove',{clientX:410,clientY:310,target:empty}); h.flush();
-  assert.equal(h.snapshot().anchor.id,'stage');
+  assert.equal(h.snapshot().anchor.sourceId,'stage');
   const detail=pointerHarness(); detail.setup("cellId='stage';");
   detail.event('pointerdown',{button:2,target:{closest(s){return s==='.g-cellgrow'?{}:null;}}});
-  assert.equal(detail.snapshot().anchor.id,'stage');
+  assert.equal(detail.snapshot().anchor.sourceId,'stage');
 });
 
 test('right-drag targets a file dot in the map and a satellite dot in the 3D detail', () => {
   const h=pointerHarness();
   h.setup("n.sid='build'; const file={id:'file',kind:'file',owner:'build',x:500,y:310}; G.nodes.push(file); G.byId.set('file',file);");
-  h.event('pointerdown',{button:2,target:{closest(s){return s==='.gn, .ga'?{dataset:{id:'file'}}:null;}}});
+  h.event('pointerdown',{button:2,ctrlKey:true,shiftKey:true,target:{closest(s){return s==='.gn, .ga'?{dataset:{id:'file'}}:null;}}});
   assert.equal(h.snapshot().anchor.id,'file');
   assert.equal(h.snapshot().anchor.x,40+500*.8); assert.equal(h.snapshot().anchor.y,20+310*.8);
   const detail=pointerHarness();
   detail.set({satPositions:()=>[{x:70,y:-40}]});
   detail.setup("n.sid='build'; cellId='stage'; cellGeo={three:true}; G.nodes.push({id:'sat',owner:'build'});");
-  detail.event('pointerdown',{button:2,target:{closest(s){return s==='[data-sat]'?{dataset:{sat:'sat'}}:null;}}});
+  detail.event('pointerdown',{button:2,ctrlKey:true,shiftKey:true,target:{closest(s){return s==='[data-sat]'?{dataset:{sat:'sat'}}:null;}}});
   assert.equal(detail.snapshot().anchor.satId,'sat');
   const p=HG.project(.3,0,1,HG.DEFAULT_ANGLE,HG.DEFAULT_TILT,.5);
   assert.ok(Math.abs(detail.snapshot().anchor.x-(40+Math.round(p.x*10)/10*.8+70))<1e-9);
 });
 
-test('orthographic object orbit is a rigid rotation at a constant camera radius', () => {
-  const focus={x:320,z:-410,time:2.7}, radius=1600, view={k:.8,x:120,y:-50}, screen={x:520,y:330};
-  for(const angle of [-3,.2,1.7,5]) for(const tilt of [-2.4,0,Math.PI/2,2.5]) {
-    const o={angle,tilt,sx:1,pivot:2.5}, p=HG.projectWorld(focus,o), v=HG.anchorView(view,screen,p);
-    // The orthographic camera lies on the focus ray at a fixed distance, with no dolly or scale change.
-    const camera=HG.unprojectWorld({x:(screen.x-v.x)/v.k,y:(screen.y-v.y)/v.k},p.depth+radius,o);
-    const distance=Math.hypot(camera.x-focus.x,camera.z-focus.z,(camera.time-focus.time)*1100/Math.cos(HG.DEFAULT_TILT));
-    assert.ok(Math.abs(distance-radius)<1e-9); assert.equal(v.k,view.k);
+test('plain right uses the file or detail satellite centre as the actual spherical pivot', () => {
+  const file=pointerHarness();
+  file.setup("n.sid='build'; const f={id:'file',kind:'file',owner:'build',x:500,y:310}; G.nodes.push(f); G.byId.set(f.id,f);");
+  file.event('pointerdown',{button:2,target:{closest(s){return s==='.gn, .ga'?{dataset:{id:'file'}}:null;}}});
+  const first=file.snapshot(), o={sx:1,angle:first.rotation,tilt:first.tilt,pivot:.5};
+  const projected=HG.projectWorld(first.camera.pivot,o);
+  assert.ok(Math.hypot(projected.x-500,projected.y-310)<1e-9);
+  file.event('pointermove',{clientX:450,clientY:330,target:{closest(){return null;}}}); file.flush();
+  assert.ok(Math.abs(HG.worldDistance(file.snapshot().camera.position,first.camera.pivot)-first.camera.radius)<1e-9);
+  assert.equal(file.snapshot().anchor.sourceId,'file');
+  const detail=pointerHarness(); detail.set({satPositions:()=>[{x:70,y:-40,depth:.4}]});
+  detail.setup("n.sid='build'; cellId='stage'; cellGeo={three:true,Rs:160}; G.nodes.push({id:'sat',owner:'build'});");
+  detail.event('pointerdown',{button:2,target:{closest(s){return s==='[data-sat]'?{dataset:{sat:'sat'}}:null;}}});
+  const initial=detail.snapshot(), C=initial.camera, p=HG.projectWorld(C.pivot,o), stage=HG.project(.3,0,1,o.angle,o.tilt,.5);
+  assert.ok(Math.abs(p.x*.8+40-(Math.round(stage.x*10)/10*.8+40+70))<1e-9);
+  assert.ok(Math.abs(p.y*.8+20-(Math.round(stage.y*10)/10*.8+20-40))<1e-9);
+  const a=-2.28+.3*Math.PI*2, stageDepth=HG.projectWorld({x:Math.cos(a)*560,z:Math.sin(a)*560,time:.3},o).depth;
+  assert.ok(Math.abs(p.depth-stageDepth-.4*160/.8)<1e-9,'satellite depth is included');
+  detail.event('pointermove',{clientX:420,clientY:350}); detail.flush();
+  assert.ok(Math.abs(HG.worldDistance(detail.snapshot().camera.position,C.pivot)-C.radius)<1e-9);
+});
+
+test('right click and starting an orbit preserve framing; left travel resumes without an axis snap', () => {
+  const h=pointerHarness(), initial=h.snapshot();
+  h.event('pointerdown',{button:2}); h.event('pointermove',{clientX:301,clientY:211}); h.event('pointerup');
+  assert.deepEqual(h.snapshot().view,initial.view); assert.equal(h.snapshot().rotation,initial.rotation);
+  h.event('pointerdown',{button:2});
+  h.event('pointermove',{clientX:304,clientY:210}); h.flush();
+  assert.ok(Math.abs(h.snapshot().view.x-initial.view.x)<.05,'axis framing does not recenter to the viewport');
+  const small=h.snapshot(); assert.ok(Math.abs(small.rotation-initial.rotation)<.08);
+  h.event('pointermove',{clientX:600,clientY:440}); h.flush(); h.event('pointerup');
+  const before=h.snapshot(); h.event('pointerdown');
+  assert.deepEqual(h.snapshot().view,before.view); assert.equal(h.snapshot().rotation,before.rotation);
+  h.event('pointermove',{clientX:340,clientY:210}); h.flush();
+  assert.ok(Math.abs(h.snapshot().view.x-before.view.x)<.05); assert.equal(h.snapshot().tilt,before.tilt);
+});
+
+test('moving the camera locks hover emphasis until release instead of flickering between nodes', () => {
+  const h=pointerHarness(); h.setup("hoverId='stage'; relFor='stage';");
+  h.event('pointerdown'); h.event('pointermove',{clientX:340,clientY:240}); h.flush();
+  const before=h.snapshot();
+  h.event('pointerout',{},'svg'); h.event('pointerover',{},'svg');
+  assert.equal(h.snapshot().hoverId,'stage'); assert.equal(h.snapshot().highlightCount,before.highlightCount);
+  h.event('pointerup');
+  assert.equal(h.snapshot().renderCount,before.renderCount+1,'collision layout settles once after release');
+  h.setup('hoverId=null;'); h.event('pointerout',{},'svg');
+  assert.ok(h.snapshot().highlightCount>before.highlightCount,'hover resumes after the drag');
+});
+
+test('releasing after a right-drag modifier pan or zoom does not snap back to the old axis anchor', () => {
+  for (const modifiers of [{shiftKey:true},{ctrlKey:true}]) {
+    const h=pointerHarness(); h.event('pointerdown',{button:2});
+    h.event('pointermove',{clientX:350,clientY:230}); h.flush();
+    h.event('pointermove',{clientX:350,clientY:230,...modifiers});
+    h.event('pointermove',{clientX:390,clientY:260,...modifiers});
+    const before=h.snapshot(); h.event('pointerup');
+    assert.deepEqual(h.snapshot().view,before.view);
+  }
+});
+
+test('production right-drag camera follows a sphere around the hit object, not the axis, through full turns', () => {
+  for (const startTilt of [-2.4,0,Math.PI/2,2.5]) for (const k of [.2,.8,2.5]) {
+    const h=pointerHarness({tilt:startTilt}); h.setup(`view.k=${k};`);
+    h.event('pointerdown',{button:2}); const start=h.snapshot(), pivot=start.camera.pivot, R=start.camera.radius;
+    let previous=start.camera.position, travelled=false;
+    for(const [dx,dy] of [[80,0],[80,100],[350,250],[1000,600],[-600,-450],[2000,1200]]) {
+      h.event('pointermove',{clientX:300+dx,clientY:210+dy}); h.flush();
+      const s=h.snapshot(), C=s.camera.position, T=s.camera.target, pitch=1100/Math.cos(HG.DEFAULT_TILT);
+      assert.ok(Math.abs(HG.worldDistance(C,pivot)-R)<1e-9,'distance to original object cannot change');
+      assert.deepEqual(s.camera.pivot,pivot); assert.equal(s.view.k,k);
+      const range=HG.worldDistance(C,T), expected={x:(C.x-T.x)/range,z:(C.z-T.z)/range,y:(C.time-T.time)*pitch/range};
+      const actual={x:Math.sin(s.rotation)*Math.cos(s.tilt),z:Math.cos(s.rotation)*Math.cos(s.tilt),y:Math.sin(s.tilt)};
+      assert.ok(Math.hypot(actual.x-expected.x,actual.z-expected.z,actual.y-expected.y)<1e-12,'rendered camera orientation must aim at the axis');
+      const p=HG.projectWorld(T,{sx:1,angle:s.rotation,tilt:s.tilt,pivot:.5});
+      assert.ok(Math.abs(s.view.x+p.x*k-start.anchor.x)<.051*k,'axis framing remains stable within SVG rounding');
+      assert.ok(Math.abs(s.view.y+p.y*k-start.anchor.y)<.051*k);
+      travelled ||= HG.worldDistance(C,previous)>1; previous=C;
+    }
+    assert.ok(travelled); h.event('pointerup');
+    const final=h.snapshot(); h.event('pointerdown',{button:2});
+    assert.ok(HG.worldDistance(h.snapshot().camera.position,final.camera.position)<1e-9,'next drag resumes the actual camera position');
+    h.event('pointerup');
   }
 });
 

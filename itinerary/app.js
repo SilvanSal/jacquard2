@@ -1222,7 +1222,7 @@
     document.title = `${name} · grex`;
     // the viewer's name as a headword; the project is the line under it
     let html = `<div class="hero-top">
-        <div class="hero-name"><h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(name)}</p></div>
+        <div class="hero-name"><h1 class="wordmark"><button type="button" class="wordmark-home" data-crumb="0" aria-label="grex — back to the project overview" title="Back to the project overview"><span lang="la">grex</span></button><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(name)}</p></div>
         <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     if (STATE && !plainMode()) html += progressBar('');

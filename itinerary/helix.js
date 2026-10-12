@@ -8,7 +8,7 @@
   const clampTilt = (v) => Math.atan2(Math.sin(v), Math.cos(v)); // free elevation, with no pole singularity
   function gestureMode({ button = 0, shiftKey = false, altKey = false, ctrlKey = false, metaKey = false, helix = true }) {
     const ctrl = ctrlKey || metaKey;
-    if (button === 2) return ctrl && shiftKey && helix ? 'orbit-object' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit-object';
+    if (button === 2) return ctrl && shiftKey && helix ? 'orbit-object' : ctrl ? 'zoom' : shiftKey || !helix ? 'pan' : 'orbit-object-axis';
     if (button === 1) return ctrl ? 'zoom' : (shiftKey || altKey) && helix ? 'orbit' : 'pan';
     return helix && !shiftKey ? 'cylinder' : 'pan';
   }
@@ -18,6 +18,33 @@
   function cylinderTravel(axis, angle, dx, dy, width, zoom) {
     return { angle: angle + dx / Math.max(160, width) * TAU,
       world: { x: 0, z: 0, time: axis.time + dy * Math.cos(DEFAULT_TILT) / (1100 * zoom) } };
+  }
+  const PITCH = 1100 / Math.cos(DEFAULT_TILT);
+  const direction = (angle, tilt) => ({ x: Math.sin(angle) * Math.cos(tilt), z: Math.cos(angle) * Math.cos(tilt), y: Math.sin(tilt) });
+  const worldDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z, (a.time - b.time) * PITCH);
+  // The camera position, the centre of its orbit and its look-at target are distinct.
+  // Orthographic zoom changes the image scale; it must never change the orbit radius.
+  function startObjectOrbit(pivot, target, angle, tilt, range) {
+    const n = direction(angle, tilt);
+    const position = { x: target.x + n.x * range, z: target.z + n.z * range, time: target.time + n.y * range / PITCH };
+    const v = { x: position.x - pivot.x, z: position.z - pivot.z, y: (position.time - pivot.time) * PITCH };
+    const radius = worldDistance(position, pivot);
+    const inverted = Math.cos(tilt) < 0;
+    return { pivot: { ...pivot }, target: { ...target }, position, radius, inverted,
+      angle: Math.atan2(v.x, v.z) + (inverted ? Math.PI : 0),
+      tilt: inverted ? Math.PI - Math.atan2(v.y, Math.hypot(v.x, v.z)) : Math.atan2(v.y, Math.hypot(v.x, v.z)) };
+  }
+  function moveObjectOrbit(orbit, yaw, elevation, previousAngle) {
+    const n = direction(orbit.angle + yaw, orbit.tilt + elevation), R = orbit.radius;
+    const position = { x: orbit.pivot.x + R * n.x, z: orbit.pivot.z + R * n.z, time: orbit.pivot.time + R * n.y / PITCH };
+    const v = { x: position.x - orbit.target.x, z: position.z - orbit.target.z, y: (position.time - orbit.target.time) * PITCH };
+    // Aim at the axis, not the orbit centre. Unwrap yaw against the last frame so the
+    // representation does not jump at +/-pi. Keep the initial camera's up convention.
+    const horizontal = Math.hypot(v.x, v.z), e = Math.atan2(v.y, horizontal);
+    const raw = horizontal < 1e-9 ? previousAngle : Math.atan2(v.x, v.z) + (orbit.inverted ? Math.PI : 0);
+    return { position, pivot: orbit.pivot, target: orbit.target, radius: R,
+      range: Math.hypot(horizontal, v.y), angle: previousAngle + clampTilt(raw - previousAngle),
+      tilt: orbit.inverted ? clampTilt(Math.PI - e) : e };
   }
   const COLOURS = ['#8fa5bc', '#8eb4a4', '#b3a0c3', '#c7b589', '#92acbf', '#b69d9c'];
   const r = (x) => Math.round(x * 10) / 10;
@@ -501,7 +528,7 @@
     }
     return placed;
   }
-  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, cylinderTravel, projectWorld, unprojectWorld, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
+  const api = { DEFAULT_ANGLE, DEFAULT_TILT, clampTilt, gestureMode, anchorView, cylinderTravel, startObjectOrbit, moveObjectOrbit, worldDistance, projectWorld, unprojectWorld, COLOURS, path, passes, project, track, scene, starRoutes, curvesMeet, routePath, lift, liftRoute, attachEnds, projectRoutes, rimArrow, orbitPoint, cellOrbit };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ItineraryHelix = api;
   else if (typeof self !== 'undefined') self.ItineraryHelix = api;
