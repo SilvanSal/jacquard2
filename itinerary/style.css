@@ -26,11 +26,8 @@
 .fb-panel summary { cursor: pointer; }
 .fb-panel details p { line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .fb-widget { right: 12px; bottom: calc(12px + var(--tray-h, 0px)); } }
-/* Map controls share the lower left, clear of browser overlays at the lower right.
-   The expanded feedback panel stays above the controls; its launcher sits beside them. */
-body:has(.app[data-mode="graph"]) .fb-widget { left: 16px; right: auto; }
-body:has(.app[data-mode="graph"]:not([data-pview]):not([data-view="gdetail"])) .fb-widget { left: var(--map-controls-right, 188px); bottom: calc(6px + var(--tray-h, 0px)); }
-body:has(.app[data-mode="graph"]) .fb-widget:has(.fb-panel:not([hidden])) { left: 12px; bottom: calc(50px + var(--tray-h, 0px)); }
+/* Feedback keeps its bottom-right position in both list and graph views;
+   the map controls remain at the lower left. */
 
 /* the type: Geist + Geist Mono (Vercel × Basement Studio, SIL OFL 1.1, see fonts/OFL.txt) — one superfamily.
    Geist (Swiss-precise neo-grotesk, made for interfaces, tabular figures) carries the text, the headings and the
