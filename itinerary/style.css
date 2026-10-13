@@ -7,24 +7,17 @@
 .fb-widget :is(button,textarea,summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fb-launch { box-shadow: 0 2px 9px rgb(0 0 0 / .08); }
 .fb-panel { width: min(340px, calc(100vw - 24px)); max-height: min(560px, calc(100dvh - 70px - var(--tray-h, 0px))); overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .16); padding: 12px; }
-.fb-panel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.fb-panel header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .fb-panel .fb-close { border: 0; font-size: 20px; padding: 0 8px; }
-.fb-label { display: block; margin: 10px 0 6px; }
+.fb-label { display: block; margin: 0; font-weight: 700; }
 .fb-panel textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; min-height: 76px; max-height: 180px; padding: 9px; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: 7px; font: inherit; line-height: 1.5; }
-.fb-tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.fb-tools .fb-save { margin-left: auto; background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.fb-tools { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.fb-context-note { flex: 1; min-width: 0; color: var(--muted); font-size: 10px; line-height: 1.25; text-align: center; }
+.fb-tools .fb-send { margin-left: auto; background: var(--accent); color: var(--surface); border-color: var(--accent); }
 .fb-record[aria-pressed="true"] { color: var(--warn); border-color: var(--warn); }
 .fb-status { color: var(--muted); margin: 9px 0; font-size: 12px; line-height: 1.45; }
+.fb-status:empty { display: none; }
 .fb-status[data-error="true"] { color: var(--warn); }
-.fb-history { max-height: 140px; overflow-y: auto; }
-.fb-note { padding: 8px 10px; margin: 6px 0; border-radius: 8px; background: var(--surface-2); }
-.fb-note p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fb-note small { color: var(--muted); font-size: 11px; }
-.fb-photo-preview { display: block; max-width: 100%; max-height: 150px; border-radius: 6px; object-fit: contain; margin: 8px 0; }
-.fb-extra { display: flex; flex-wrap: wrap; gap: 6px; }
-.fb-panel details { margin-top: 9px; font-size: 12px; color: var(--muted); }
-.fb-panel summary { cursor: pointer; }
-.fb-panel details p { line-height: 1.5; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .fb-widget { right: 12px; bottom: calc(12px + var(--tray-h, 0px)); } }
 /* Feedback keeps its bottom-right position in both list and graph views;
    the map controls remain at the lower left. */

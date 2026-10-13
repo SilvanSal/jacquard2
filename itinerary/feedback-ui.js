@@ -1,10 +1,10 @@
-/* Quick testing notes. Local save, frozen page context, optional photo and offline speech.
+/* Quick testing notes. Local send, automatic frozen page context and offline speech.
  * Testing mode only: inert (no button, no DOM, no handlers) unless the page server runs with --testing. */
 (() => {
   'use strict';
   const MAX_SECONDS = 120;
   let api, el, speech, css = '', readyCSS, opened = false, busy = false, recording = null;
-  let clip = null, snapshot = null, photo = null, photoContext = null, entryId = null, pendingSave = null;
+  let clip = null, snapshot = null, entryId = null, pendingSave = null;
   const uuid = () => crypto.randomUUID();
   const b64 = (buffer) => {
     const bytes = new Uint8Array(buffer); let text = '';
@@ -43,18 +43,11 @@
     el.status.textContent = text; el.status.dataset.error = error ? 'true' : 'false';
   }
   function controls() {
-    el.save.disabled = busy || !!recording || (!el.text.value.trim() && !clip);
+    el.send.disabled = busy || !!recording || (!el.text.value.trim() && !clip);
     el.text.disabled = !!pendingSave;
-    el.record.disabled = busy || !!clip || !speech || !speech.available;
-    el.record.textContent = recording ? '■ Stop' : '● Record';
+    el.record.disabled = busy || !!clip?.transcribed || !speech || !speech.available;
+    el.record.textContent = recording ? '■ Stop' : clip ? 'Retry transcription' : '● Record';
     el.record.setAttribute('aria-pressed', String(!!recording));
-    el.photo.disabled = busy || !!recording;
-    el.retry.hidden = !clip || clip.transcribed;
-    el.retry.disabled = busy || !speech || !speech.available;
-    el.download.hidden = !clip;
-    el.removePhoto.hidden = !photo;
-    el.photoPreview.hidden = !photo;
-    if (photo) el.photoPreview.src = 'data:image/jpeg;base64,' + photo;
     el.text.maxLength = 16000;
   }
   async function styles() {
@@ -117,30 +110,8 @@
   async function refresh() {
     try {
       const result = await post({operation: 'status'}); speech = result.speech;
-      el.folder.textContent = result.folder;
-      el.history.replaceChildren();
-      for (const item of result.history.slice(0, 5).reverse()) {
-        const note = document.createElement('div'); note.className = 'fb-note';
-        const text = document.createElement('p'); text.textContent = item.text || 'Audio feedback';
-        const time = document.createElement('small'); time.textContent = 'Saved · ' + new Date(item.created_at).toLocaleString();
-        const make = document.createElement('button'); make.type = 'button'; make.className = 'link'; make.textContent = 'make this a change';
-        const detail = document.createElement('details'), summary = document.createElement('summary'); summary.textContent = 'reproduction';
-        const label = document.createElement('label'), intermittent = document.createElement('input'); intermittent.type = 'checkbox';
-        label.append(intermittent, document.createTextNode(' Happens intermittently')); detail.append(summary, label);
-        make.addEventListener('click', async () => {
-          make.disabled = true;
-          try {
-            const response = await fetch('/__changes', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Itinerary-Token': api.config().token},
-              body: JSON.stringify({operation: 'feedback-change', feedback: item.id, state: api.stateParam(), intermittent: intermittent.checked})});
-            const result = await response.json();
-            if (!response.ok || !result.ok) throw new Error(result.error || 'Could not make the change');
-            open(false); window.ItineraryChanges?.fromFeedback(result.change, make);
-          } catch (error) { status(error.message, true); } finally { make.disabled = false; }
-        });
-        note.append(text, time, make, detail); el.history.appendChild(note);
-      }
-      el.speech.textContent = speech.available ? 'Offline speech · ' + speech.model : speech.error;
-    } catch (error) { el.speech.textContent = error.message; }
+      if (!speech.available) status(speech.error || 'Recording is unavailable. You can still type feedback.', true);
+    } catch (error) { status(error.message, true); }
     controls();
   }
   function open(value) {
@@ -222,7 +193,7 @@
       clip = {id: uuid(), buffer: wav(active.chunks, active.context.sampleRate), saved: false, transcribed: false};
       await uploadRecording();
       await transcribe();
-    } catch (error) { status(error.message + ' The recording remains in this panel; download it before reloading.', true); }
+    } catch (error) { status(error.message + ' Your recording is retained; retry transcription before reloading.', true); }
     finally {
       active.stream.getTracks().forEach(track => track.stop());
       if (active.context.state !== 'closed') active.context.close();
@@ -239,7 +210,7 @@
     status('Transcribing locally… your recording is saved.');
     const result = await post({operation: 'transcribe', recording: clip.id});
     el.text.value = [el.text.value.trim(), result.text.trim()].filter(Boolean).join('\n\n');
-    clip.transcribed = true; status('Transcript ready. Edit it if needed, then Save.');
+    clip.transcribed = true; status('Transcript ready. Edit it if needed, then Send.');
   }
   async function retry() {
     if (busy || !clip) return;
@@ -247,56 +218,9 @@
     try { await uploadRecording(); await transcribe(); } catch (error) { status(error.message, true); }
     finally { busy = false; controls(); }
   }
-  async function takePhoto() {
-    if (busy) return;
-    if (!navigator.mediaDevices?.getDisplayMedia) { el.upload.click(); return; }
-    let stream; busy = true; controls(); el.widget.style.visibility = 'hidden';
-    try {
-      // Native surface chooser is required by the browser; there is no continuous screen capture.
-      stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include'});
-      const video = document.createElement('video'); video.muted = true; video.srcObject = stream;
-      await video.play();
-      if (!video.videoWidth) await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('No image arrived from the selected surface.')), 5000);
-        video.onloadeddata = () => { clearTimeout(timer); resolve(); };
-      });
-      const canvas = document.createElement('canvas'), scale = Math.min(1, 1920 / video.videoWidth);
-      canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
-      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-      photo = canvas.toDataURL('image/jpeg', .85).split(',')[1];
-      photoContext = {captured_at: new Date().toISOString(), page_url: location.href, kind: 'user-selected surface',
-        surface: stream.getVideoTracks()[0]?.getSettings().displaySurface || 'unknown'};
-      // Photo establishes the page context for a text note; recorded notes keep their start context.
-      if (!clip) { await readyCSS; snapshot = freezePage(); }
-      status('Photo attached. Check the preview, then Save.');
-    } catch (error) {
-      status(error.name === 'NotAllowedError' ? 'Photo capture cancelled. The page snapshot will still be saved.' : 'This browser could not capture a photo. Use Attach image instead.', true);
-      el.attach.hidden = false;
-    } finally { if (stream) stream.getTracks().forEach(track => track.stop()); el.widget.style.visibility = ''; busy = false; controls(); }
-  }
-  async function uploadPhoto(file) {
-    if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
-      status('Choose a PNG, JPEG or WebP image up to 8 MB.', true); return;
-    }
-    busy = true; controls();
-    let url;
-    try {
-      const image = new Image(); url = URL.createObjectURL(file); image.src = url;
-      await image.decode();
-      const canvas = document.createElement('canvas'), scale = Math.min(1, 1920 / Math.max(image.width, image.height));
-      canvas.width = Math.round(image.width * scale); canvas.height = Math.round(image.height * scale);
-      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-      photo = canvas.toDataURL('image/jpeg', .85).split(',')[1];
-      photoContext = {captured_at: new Date().toISOString(), page_url: location.href, kind: 'uploaded image; page association is user-reported'};
-      if (!clip) { await readyCSS; snapshot = freezePage(); }
-      status('Image attached. The page snapshot is also included.');
-    } catch (error) { status('That image could not be opened. Your text is still here.', true); }
-    finally { if (url) URL.revokeObjectURL(url); busy = false; el.upload.value = ''; controls(); }
-  }
-  async function save() {
+  async function send() {
     if (busy || recording) return;
-    busy = true; controls(); status('Saving feedback…');
+    busy = true; controls(); status('Sending feedback…');
     try {
       if (!pendingSave) {
         await readyCSS;
@@ -304,13 +228,13 @@
         if (!snapshot) snapshot = freezePage();
         entryId ||= uuid();
         pendingSave = {operation: 'save', id: entryId, text: el.text.value, snapshot,
-          ...(clip ? {recording: clip.id} : {}), ...(photo ? {photo, photo_context: photoContext} : {})};
+          ...(clip ? {recording: clip.id} : {})};
       }
       controls();
       await post(pendingSave);
-      el.text.value = ''; clip = snapshot = photo = photoContext = entryId = pendingSave = null;
-      status('Saved locally with the page snapshot.'); await refresh();
-    } catch (error) { status(error.message + ' Retry Save to safely resend the same note.', true); }
+      el.text.value = ''; clip = snapshot = entryId = pendingSave = null;
+      status('Sent. Saved locally with the page snapshot.'); await refresh();
+    } catch (error) { status(error.message + ' Retry Send to safely resend the same note.', true); }
     finally { busy = false; controls(); }
   }
   function init(input) {
@@ -319,38 +243,21 @@
     const widget = document.createElement('aside'); widget.id = 'feedback-widget'; widget.className = 'fb-widget';
     widget.innerHTML = `<button class="fb-launch" type="button" aria-expanded="false" aria-controls="feedback-panel">Feedback</button>
       <section id="feedback-panel" class="fb-panel" role="region" aria-label="Testing feedback" hidden>
-        <header><strong>Testing feedback</strong><button type="button" class="fb-close" aria-label="Minimize feedback">−</button></header>
-        <div class="fb-history" aria-label="Recently saved feedback"></div>
-        <label class="fb-label" for="feedback-text">What did you notice?</label>
+        <header><label class="fb-label" for="feedback-text">What did you notice?</label><button type="button" class="fb-close" aria-label="Minimize feedback">−</button></header>
         <textarea id="feedback-text" rows="3" placeholder="Something confusing, broken, or worth improving…"></textarea>
-        <div class="fb-tools"><button type="button" class="fb-record" aria-pressed="false">● Record</button><button type="button" class="fb-photo">▣ Photo</button><button type="button" class="fb-save">Save</button></div>
-        <p class="fb-status" role="status" aria-live="polite">Page snapshot included automatically. Nothing is sent to an agent.</p>
-        <img class="fb-photo-preview" alt="Attached feedback photo" hidden>
-        <div class="fb-extra"><button type="button" class="fb-retry" hidden>Retry transcription</button><button type="button" class="fb-download" hidden>Download recording</button><button type="button" class="fb-remove-photo" hidden>Remove photo</button><button type="button" class="fb-attach" hidden>Attach image</button></div>
-        <details><summary>Saved context and recordings</summary><p>Text captures the current page when you Save; a recording captures it at Record, and a photo at capture. Notes stay local.</p><p class="fb-speech"></p><p class="fb-folder"></p><button type="button" class="fb-open-folder">Open feedback folder</button><button type="button" class="fb-upload-button">Attach image</button></details>
-        <input class="fb-upload" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <div class="fb-tools"><button type="button" class="fb-record" aria-pressed="false">● Record</button><span class="fb-context-note">Page snapshot included automatically.</span><button type="button" class="fb-send">Send</button></div>
+        <p class="fb-status" role="status" aria-live="polite"></p>
       </section>`;
     document.body.appendChild(widget);
     const get = cls => widget.querySelector('.fb-' + cls);
     el = {widget, panel: get('panel'), launch: get('launch'), text: widget.querySelector('textarea'), status: get('status'),
-      save: get('save'), record: get('record'), photo: get('photo'), retry: get('retry'), download: get('download'),
-      removePhoto: get('remove-photo'), photoPreview: get('photo-preview'), upload: get('upload'), attach: get('attach'),
-      history: get('history'), speech: get('speech'), folder: get('folder')};
+      send: get('send'), record: get('record')};
     get('launch').onclick = () => open(true); get('close').onclick = () => open(false);
-    el.save.onclick = save; el.record.onclick = () => recording ? stopRecording() : startRecording();
-    el.photo.onclick = takePhoto; el.retry.onclick = retry; el.text.oninput = controls;
-    el.removePhoto.onclick = () => { if (busy) return; photo = photoContext = null; if (!clip) snapshot = null; controls(); };
-    el.upload.onchange = () => uploadPhoto(el.upload.files[0]);
-    get('upload-button').onclick = el.attach.onclick = () => el.upload.click();
-    get('open-folder').onclick = async () => { try { await post({operation: 'open'}); } catch (error) { status(error.message, true); } };
-    el.download.onclick = () => {
-      if (!clip) return; const url = URL.createObjectURL(new Blob([clip.buffer], {type: 'audio/wav'}));
-      const link = document.createElement('a'); link.href = url; link.download = 'feedback-recording.wav'; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    };
+    el.send.onclick = send; el.record.onclick = () => recording ? stopRecording() : clip ? retry() : startRecording();
+    el.text.oninput = controls;
     widget.addEventListener('keydown', event => {
       if (event.key === 'Escape' && opened) { event.preventDefault(); event.stopPropagation(); open(false); }
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !el.save.disabled) { event.preventDefault(); save(); }
+      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !el.send.disabled) { event.preventDefault(); send(); }
     });
     window.addEventListener('beforeunload', event => {
       if (recording || clip || el.text.value.trim() || pendingSave) { event.preventDefault(); event.returnValue = ''; }

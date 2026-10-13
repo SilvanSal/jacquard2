@@ -113,8 +113,8 @@ choice is remembered per browser). Nothing in it is drawn by hand: `graph.js` bu
   next turn is a dotted possibility. The current pass is fitted for reading; pan or zoom out to inspect history.
   Drag sideways or Left/Right to rotate around time; drag vertically or Up/Down to tilt.
   Shift+drag or Shift+arrows pans, wheel/pinch zooms, Fit or 0 restores both camera angles and the initial view.
-  Dependency lines attach to the projected steps and redraw as the camera moves. The map controls and feedback
-  sit at the lower left, clear of the browser's “Work with ChatGPT” overlay.
+  Dependency lines attach to the projected steps and redraw as the camera moves. The map controls sit at the
+  lower left; testing feedback stays at the lower right.
   Step details, selection, the document lens and Back/Escape keep the existing interactions. Projection is local,
   deterministic SVG (`helix.js`), with no new library or background rotation; reduced motion is respected.
 - **Steps are circles on the stroke** (a little larger when the step weighs more: outputs, helpers, decisions), each
@@ -750,9 +750,15 @@ python itinerary/build-state.py --connections other.json          # another pipe
 No build step, no npm. Optional CDN scripts (pinned `marked` + `DOMPurify` from jsdelivr, loaded `async` so the
 page never waits for them) render markdown nicely; offline, files are shown as plain text and everything else works.
 
+**Testing feedback.** Start the viewer with `python itinerary/serve.py --port 8805 --testing` to enable the
+compact bottom-right feedback window. Type or record; transcribed text appears in the same editable field.
+Send stores the note and its automatic page snapshot in `itinerary/feedback/`, together with any recording.
+The panel has Record and Send, with no photo or image-upload controls. Sending stores feedback locally;
+it does not queue an agent request.
+
 ## Files
 
-**Measured changes.** Saved feedback has “make this a change”. Scout drafts scope and a repository recipe;
+**Measured changes.** Stored feedback can seed a change through the `feedback-change` operation. Scout drafts scope and a repository recipe;
 review the recipe once, then Run starts installed Claude Code with your subscription. Stop terminates the process
 Grex started. The panel groups final measurements by requested behaviour, with logs/diff and resume details deeper
 inside. API/provider credentials refuse launch. See [CHANGE-LOOP.md](CHANGE-LOOP.md) for the contract and verification
