@@ -34,6 +34,30 @@ class PythonFactsTests(unittest.TestCase):
         self.assertEqual(first["facts"], sorted(first["facts"], key=lambda f: (f["path"], f["line"], f["kind"], f["id"])))
         self.assertTrue(all(f["id"].startswith("py-") for f in first["facts"]))
 
+    def test_nested_projects_resolve_package_imports_within_their_own_root(self):
+        for project in ("first", "second"):
+            self.put(f"{project}/pyproject.toml", "[project]\nname = 'example'\n")
+            self.put(f"{project}/pkg/__init__.py", "")
+            self.put(f"{project}/pkg/service.py", "def run(): pass\n")
+            self.put(f"{project}/app.py", "from pkg.service import run\nrun()\n")
+        self.put("outside.py", "from pkg.service import run\nrun()\n")
+        facts = extract(self.root)["facts"]
+        for project in ("first", "second"):
+            imports = [f for f in facts if f["path"] == f"{project}/app.py" and f["kind"] == "import"]
+            self.assertEqual(imports[0]["resolved_path"], f"{project}/pkg/service.py")
+            call = next(f for f in facts if f["path"] == f"{project}/app.py" and f["kind"] == "call")
+            self.assertEqual(call["target"], f"{project}.pkg.service.run")
+        outside = [f for f in facts if f["path"] == "outside.py" and f["kind"] in ("import", "call")]
+        self.assertTrue(all(f["unresolved"] for f in outside))
+
+    def test_nested_package_without_project_marker_has_an_import_root(self):
+        self.put("phase3/engine/__init__.py", "")
+        self.put("phase3/engine/core.py", "def run(): pass\n")
+        self.put("phase3/engine/api.py", "from engine.core import run\nrun()\n")
+        facts = extract(self.root)["facts"]
+        self.assertEqual(next(f for f in facts if f["kind"] == "import")["resolved_path"], "phase3/engine/core.py")
+        self.assertEqual(next(f for f in facts if f["kind"] == "call")["target"], "phase3.engine.core.run")
+
     def test_local_call_resolves_and_unknown_dynamic_call_stays_unresolved(self):
         self.put("app.py", "def known():\n    pass\n\ndef run(obj):\n    known()\n    obj.execute()\n")
         facts = extract(self.root)["facts"]

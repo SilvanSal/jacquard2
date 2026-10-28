@@ -56,6 +56,7 @@
   // ---------------------------------------------------------------------------------------------------------------
   // Notation profiles and validation of the drawing shape (semantic checks stay in viewspec.py).
   const PROFILES = {
+    'code.dependencies': {nodes: ['file', 'folder'], edges: ['imports','calls','references'], direction: 'down', noun: 'files and static dependencies'},
     'er.diagram': {nodes: ['entity'], edges: ['relationship'], direction: 'down', noun: 'tables and relationships'},
     'uml.class': {nodes: ['class', 'interface', 'enumeration'], edges: ['association', 'aggregation', 'composition', 'generalization', 'realization', 'dependency'], direction: 'down', noun: 'classes and relationships'},
     'uml.activity': {nodes: ['initial', 'activity_final', 'flow_final', 'action', 'decision', 'merge', 'fork', 'join', 'object', 'partition'], edges: ['control_flow', 'object_flow'], direction: 'down', noun: 'nodes and flows'},
@@ -535,10 +536,10 @@
       }
       return model;
     }
-    if (view.notation === 'uml.class') {
+    if (view.notation === 'uml.class' || view.notation === 'code.dependencies') {
       model.align = 'start';
       for (const e of view.elements) {
-        const stereo = e.kind === 'interface' ? '«' + 'interface' + '»' : e.kind === 'enumeration' ? '«' + 'enumeration' + '»' : (e.stereotype ? '«' + e.stereotype + '»' : '');
+        const stereo = view.notation === 'code.dependencies' ? e.kind : e.kind === 'interface' ? '«' + 'interface' + '»' : e.kind === 'enumeration' ? '«' + 'enumeration' + '»' : (e.stereotype ? '«' + e.stereotype + '»' : '');
         const title = wrapped(e.label, 24);
         const member = (m, op) => {
           if (typeof m === 'string') return {text: m};
@@ -650,7 +651,7 @@
       '). They are interpretations, not recorded behaviour; the reasons are under Scope and open questions.';
     const ctx = {marked};
     const model = builders(view, ctx);
-    const base = view.notation === 'er.diagram' || view.notation === 'uml.class'
+    const base = ['er.diagram','uml.class','code.dependencies'].includes(view.notation)
       ? {stub: 36, track: 12, nodeGap: 56, nodeDummyGap: 30, dummyGap: 18, portSep: 22, margin: 32, laneMin: 0, lanePad: 0, laneHead: 0}
       : {stub: 28, track: 12, nodeGap: 46, nodeDummyGap: 26, dummyGap: 18, portSep: 18, margin: 32, laneMin: 200, lanePad: 28, laneHead: model.direction === 'right' ? 130 : 38};
     let chosen = null;
@@ -716,7 +717,7 @@
       else if (kind === 'generalization' || kind === 'realization') ends.to = 'triangle';
       else if (kind === 'dependency') ends.to = 'open';
       else if (kind === 'association') { if (item.navigable === 'to' || item.navigable === 'both') ends.to = 'open'; if (item.navigable === 'from' || item.navigable === 'both') ends.from = 'open'; }
-      else if (view.notation === 'uml.activity' || view.notation === 'lineage') ends.to = 'open';
+      else if (['uml.activity','lineage','code.dependencies'].includes(view.notation)) ends.to = 'open';
       const dir = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1; return [dx / len, dy / len]; };
       const shapes = [];
       const drawn = pts.map(p => p.slice());
@@ -827,7 +828,7 @@
       });
       return;
     }
-    if (view.notation === 'uml.class') {
+    if (view.notation === 'uml.class' || view.notation === 'code.dependencies') {
       g.append(el('rect', {x: b.x, y: b.y, width: b.w, height: b.h, ...white}));
       let y = b.y + 6;
       if (n.stereo) { put(g, [n.stereo], cx, y + 11, {size: 11, color: GRAY}); y += 16; }

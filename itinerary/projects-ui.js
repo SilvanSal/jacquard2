@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let config = null, api = null, library = null, help = null;
+  let config = null, api = null, library = null, help = null, libraryNavigating = false;
   async function post(body) {
     config = api ? api.config() : config;
     if (!config?.token) throw Error('The local Grex server is unavailable. Restart Grex from the desktop shortcut.');
@@ -72,25 +72,41 @@
   }
   function collections() {
     const state=api.state() || {};
-    return [...(state.design_views || []).map(p=>({...p,collectionKind:'stage'})), ...(state.problems || []).map(p=>({...p,collectionKind:'problem'}))];
+    const region=new URLSearchParams(location.search).get('region');
+    const automatic=[...(state.automatic_views || [])].sort((a,b)=>Number(b.region===region)-Number(a.region===region));
+    return [...automatic.map(p=>({...p,collectionKind:'stage'})), ...(state.design_views || []).map(p=>({...p,collectionKind:'stage'})), ...(state.problems || []).map(p=>({...p,collectionKind:'problem'}))];
   }
   function evidenceLabel(view) {
     if (!view.valid) return 'Needs attention';
+    if (view.automatic) return 'Code-derived · local';
     const perspective=view.spec?.perspective;
     return perspective==='planned'?'Planned design':perspective==='research'?'Research record':perspective==='implemented'?'Implementation view':'Evidence-backed interpretation';
   }
   function showLibrary() {
-    library ||= dialog('Diagrams');
+    if (!library) {
+      library=dialog('Diagrams');
+      library.classList.add('project-library');
+      library.addEventListener('close',()=>{
+        api.refreshHeader();
+        if(!libraryNavigating && !document.querySelector('dialog[open]')) document.querySelector('#hero [data-diagrams]')?.focus({preventScroll:true});
+      });
+      library.addEventListener('click',event=>{
+        if(event.target.closest('.pb-menu button:not([role="menuitemcheckbox"])')) { libraryNavigating=true; library.close(); }
+      },true);
+    }
     const groups=collections();
+    libraryNavigating=false;
     library.innerHTML=`<header><h2>Diagrams</h2><button type="button" data-close aria-label="Close diagrams">×</button></header>
-      <p>Saved views of this project. Each view carries its sources; planned design and code evidence stay distinct.</p>
+      <p>Local code views update automatically. Questions and planned designs sit alongside them. Each view carries its sources.</p>
+      <div class="project-library-tools"><span>Questions & stage views</span><span class="pb-slot"></span></div>
       <div class="project-diagram-list">${groups.filter(p=>(p.views || []).length).map(p=>`<section><h3>${esc(p.title)}</h3>${p.views.map(v=>`<button type="button" class="project-diagram" data-collection="${esc(p.id)}" data-kind="${p.collectionKind}" data-view="${esc(v.id)}"><strong>${esc(v.title || v.question || v.view_id)}</strong><span>${esc(v.notation_name || v.notation)} · ${evidenceLabel(v)}</span></button>`).join('')}</section>`).join('') || '<p>No saved diagrams yet. The Software map already shows locally extracted structure. Ask about a specific behaviour to compose an explanatory diagram.</p>'}</div>
-      <footer><button type="button" data-investigate class="project-primary">Ask for a diagram…</button><small>Uses Claude · review the request before sending</small></footer>`;
+      <footer><button type="button" data-investigate class="project-primary">Explain a behaviour…</button><small>Uses Claude · review the request before sending</small></footer>`;
     library.querySelector('[data-close]').onclick=()=>library.close();
+    window.ItineraryProblems.mount(library.querySelector('.pb-slot'));
     library.querySelectorAll('[data-view]').forEach(button=>button.onclick=()=>{
-      library.close(); window.ItineraryProblems.openCollection(button.dataset.collection,button.dataset.kind,button.dataset.view);
+      libraryNavigating=true; library.close(); window.ItineraryProblems.openCollection(button.dataset.collection,button.dataset.kind,button.dataset.view);
     });
-    library.querySelector('[data-investigate]').onclick=()=>{library.close();window.ItineraryProblems.newFromBasket(document.activeElement);};
+    library.querySelector('[data-investigate]').onclick=()=>{libraryNavigating=true;library.close();window.ItineraryProblems.newFromBasket(document.activeElement);};
     library.showModal();
     library.querySelector('[data-close]').focus();
   }
@@ -127,15 +143,17 @@
   }
   window.ItineraryProjects={
     init(value){api=value;},
+    get libraryOpen(){return !!library?.open;},
     mount(slot){
       if(!api || !slot)return;
       const workflow=api.state()?.mode!=='plain';
-      slot.innerHTML=`<nav class="project-nav" aria-label="Project views"><a href="/itinerary/home.html" title="Choose a different software folder">Open project…</a><div class="project-view-tabs"><button type="button" data-software aria-pressed="${api.software()}">Software</button><button type="button" data-workflow aria-pressed="${!api.software()}" ${workflow?'':'disabled'} title="${workflow?'Jacquard stages and recorded work':'This project has no Jacquard workflow records'}">Workflow</button></div><button type="button" data-diagrams>Diagrams <span>${collections().reduce((n,p)=>n+(p.views || []).length,0)}</span></button><button type="button" class="project-analysis-info" data-info>Local analysis · AI on request</button></nav>`;
+      const active=window.ItineraryProblems?.where();
+      slot.innerHTML=`<nav class="project-nav" aria-label="Project views"><div class="project-view-tabs vtoggle" role="group" aria-label="Workspace"><button type="button" class="vt" data-software aria-pressed="${api.software()}">Software</button><button type="button" class="vt" data-workflow aria-pressed="${!api.software()}" ${workflow?'':'disabled'} title="${workflow?'Jacquard stages and recorded work':'This project has no Jacquard workflow records'}">Workflow</button></div><button type="button" class="project-nav-action" data-diagrams>Diagrams <span class="project-count">${collections().reduce((n,p)=>n+(p.views || []).length,0)}</span></button><button type="button" class="project-analysis-info" data-info aria-label="Local analysis and AI" title="What runs locally, and what uses Claude"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg><span class="project-info-label">Analysis & AI</span></button>${active?'<div class="project-context"><span class="pb-slot"></span></div>':''}</nav>`;
       slot.querySelector('[data-software]').onclick=()=>api.switchView('software');
       slot.querySelector('[data-workflow]').onclick=()=>api.switchView('workflow');
       slot.querySelector('[data-diagrams]').onclick=showLibrary;slot.querySelector('[data-info]').onclick=showHelp;
       if(api.state()?.mode_reason?.startsWith('new Jacquard workspace')) {
-        const start=document.createElement('button');start.type='button';start.textContent='How to start Jacquard';start.onclick=showStart;
+        const start=document.createElement('button');start.type='button';start.className='project-start';start.textContent='Start Jacquard…';start.onclick=showStart;
         slot.querySelector('nav').append(start);
       }
     }

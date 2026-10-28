@@ -1,48 +1,77 @@
 /* Project entry and shared navigation. */
 .project-home { overflow-y: auto; height: auto; min-height: 100dvh; }
-.project-welcome { max-width: 660px; margin: 9vh auto; padding: 24px; }
-.project-welcome h1 { font-size: 34px; letter-spacing: -.04em; }
-.project-welcome h1 span { font-size: 23px; font-weight: 400; color: var(--muted); }
-.project-welcome h2 { font-size: 25px; margin-top: 42px; }
-.project-welcome p { line-height: 1.6; color: var(--muted); }
-:is(.project-welcome,.project-dialog,.project-nav) :is(button,input,a) { font: inherit; }
-:is(.project-welcome,.project-dialog,.project-nav) button { cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 7px; padding: 8px 12px; }
+.project-welcome { width: min(100%, 620px); margin: clamp(24px, 7vh, 72px) auto; padding: 24px; }
+.project-welcome h1.wordmark { display: flex; align-items: baseline; gap: .3em; font-size: 30px; line-height: 1.1; font-weight: 650; letter-spacing: -.035em; white-space: nowrap; }
+.project-welcome h2 { font-size: var(--fs-2xl); letter-spacing: -.025em; font-weight: 600; margin: 38px 0 10px; }
+.project-welcome p { line-height: 1.6; color: var(--muted); margin: 10px 0 18px; }
+.project-welcome :is(button,input,a), .project-dialog :is(input,a), .project-dialog button:not(.pb-btn,.pb-item,.pb-act) { font: inherit; }
+.project-welcome button, .project-dialog button:not(.pb-btn,.pb-item,.pb-act) { cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 8px 12px; }
+:is(.project-welcome,.project-dialog) button:hover { background: var(--hover); }
 :is(.project-welcome,.project-dialog,.project-nav) button:disabled { opacity: .45; cursor: default; }
-:is(.project-welcome,.project-dialog,.project-nav) :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-:is(.project-welcome,.project-dialog) .project-primary { background: var(--text); color: var(--surface); }
-.project-path-entry { margin-top: 18px; color: var(--muted); }
-.project-path-entry summary { cursor: pointer; }
+:is(.project-welcome,.project-dialog,.project-nav) :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+:is(.project-welcome,.project-dialog) .project-primary { background: var(--text); color: var(--surface); font-weight: 550; }
+:is(.project-welcome,.project-dialog) .project-primary:hover { background: var(--text-2); }
+.project-path-entry { margin-top: 14px; color: var(--muted); font-size: 13px; }
+:is(.project-path-entry,.project-new) > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: fit-content; max-width: 100%; cursor: pointer; list-style: none; border-radius: var(--r-sm); }
+:is(.project-path-entry,.project-new) > summary::-webkit-details-marker { display: none; }
+:is(.project-path-entry,.project-new) > summary::after { content: '›'; display: inline-block; font-size: 18px; line-height: 1; color: var(--muted); }
+:is(.project-path-entry,.project-new)[open] > summary::after { transform: rotate(90deg); }
 .project-path-entry label { display: block; margin-top: 14px; }
 .project-path-row { display: flex; gap: 8px; margin-top: 6px; }
-.project-path-row input { min-width: 0; flex: 1; border: 1px solid var(--border-strong); border-radius: 7px; padding: 10px; background: var(--surface); color: var(--text); }
-.project-local-note { font-size: 13px; }
-.project-recent { display: flex; flex-direction: column; text-align: left; width: 100%; gap: 4px; margin-bottom: 8px; }
-.project-recent span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.project-demo { display: inline-block; margin-top: 28px; color: var(--muted); }
-.project-new { margin: 26px 0; }
-.project-new summary { cursor: pointer; font-weight: 600; }
+.project-path-row input { min-width: 0; flex: 1; border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 10px; background: var(--surface); color: var(--text); }
+.project-welcome .project-local-note { font-size: 12px; margin: 12px 0 0; }
+.project-welcome #project-status:empty { display: none; }
+.project-welcome h3 { font-size: 12px; font-weight: 550; color: var(--muted); margin: 26px 0 6px; }
+.project-welcome .project-recent { display: grid; grid-template-columns: minmax(0, 1fr) auto; text-align: left; width: 100%; gap: 3px 16px; margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.project-recent strong { font-size: 13px; font-weight: 550; }
+.project-recent span { grid-column: 1; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; text-transform: none; }
+.project-recent::after { content: '›'; grid-column: 2; grid-row: 1 / 3; align-self: center; color: var(--faint); font-size: 18px; }
+.project-demo { display: inline-block; margin-top: 24px; color: var(--muted); font-size: 12px; text-underline-offset: 3px; }
+.project-new { margin: 26px 0; padding-top: 22px; border-top: 1px solid var(--border); font-size: 13px; }
+.project-new summary { font-weight: 550; }
 .project-new label { display: block; margin: 15px 0 6px; }
-.project-new :is(input,textarea) { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; }
-.project-new p { font-size: 13px; }
-.project-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 8px; font-size: 12px; }
-.project-nav a { color: var(--muted); text-decoration: none; margin-right: 6px; }
-.project-view-tabs { display: flex; gap: 2px; padding: 2px; background: var(--surface-2); border-radius: 8px; }
-.project-view-tabs button { border: 0; padding: 5px 10px; background: transparent; }
-.project-view-tabs button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
-.project-nav > button { padding: 6px 10px; }
-.project-nav .project-analysis-info { margin-left: auto; color: var(--muted); border: 0; font-size: 11px; }
-.project-dialog { width: min(640px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-sizing: border-box; padding: 22px; border: 1px solid var(--border-strong); border-radius: 14px; color: var(--text); background: var(--surface); box-shadow: 0 12px 50px #0003; }
-.project-dialog::backdrop { background: #0004; }
+.project-new :is(input,textarea) { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; }
+.project-new p { font-size: 12px; }
+.project-open-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--muted); text-decoration: none; border-radius: 3px; }
+.project-open-link:hover { color: var(--text); }
+.project-open-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 12.5px; }
+.project-nav .project-view-tabs { flex: none; }
+.project-nav .project-nav-action { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 8px; border-radius: var(--r-sm); color: var(--text-2); font-size: 12.5px; }
+.project-nav-action:hover, .project-analysis-info:hover { background: var(--hover); color: var(--text); }
+.project-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.project-analysis-info { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 30px; min-height: 30px; margin-left: auto; padding: 4px 6px; color: var(--muted); font-size: 12px; border-radius: var(--r-sm); }
+.project-analysis-info svg { flex: none; }
+.project-context { flex-basis: 100%; min-width: 0; }
+.project-context .pb-btn { max-width: min(520px, calc(100vw - 32px)); }
+.project-context .pb-menu { left: 0; right: auto; width: min(340px, calc(100vw - 32px)); }
+.project-nav .project-start { flex-basis: 100%; width: fit-content; padding: 4px 0; font-size: 12px; color: var(--accent); }
+.project-dialog { width: min(600px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text); background: var(--surface); font-size: 13px; line-height: 1.5; box-shadow: 0 18px 48px -20px rgba(16,24,40,.38); }
+.project-dialog::backdrop { background: rgba(16,24,40,.22); }
 .project-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.project-dialog h2 { margin: 0; font-size: 22px; }
+.project-dialog header h2 { min-width: 0; margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.015em; }
+.project-dialog header button { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; color: var(--muted); font-size: 20px; line-height: 1; text-align: center; }
 .project-dialog p { color: var(--muted); font-size: 13px; line-height: 1.6; }
-.project-dialog h3 { font-size: 14px; margin-top: 22px; }
-.project-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
-.project-dialog small { color: var(--muted); }
+.project-dialog h3 { font-size: 13px; font-weight: 550; margin: 20px 0 4px; }
+.project-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.project-dialog small { color: var(--muted); font-size: 11px; }
 .project-dialog :is(code,pre) { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .project-dialog li { margin: 12px 0; font-size: 13px; line-height: 1.6; }
-.project-diagram { display: flex; flex-direction: column; text-align: left; width: 100%; gap: 5px; margin-bottom: 7px; }
-.project-diagram span { color: var(--muted); font-size: 12px; }
+.project-library[open] { display: flex; flex-direction: column; overflow: visible; }
+.project-library > :not(.project-diagram-list) { flex: none; }
+.project-library-tools { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+.project-library-tools .pb-ctl { position: static; }
+.project-library .pb-menu { left: 0; right: auto; width: min(340px,100%); max-height: min(48dvh,340px); }
+.project-diagram-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.project-dialog .project-diagram { display: grid; grid-template-columns: minmax(0,1fr) auto; text-align: left; width: 100%; gap: 4px 12px; margin: 0; padding: 10px 6px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.project-diagram strong { min-width: 0; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.project-diagram span { grid-column: 1; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.project-diagram::after { content: '›'; grid-column: 2; grid-row: 1 / 3; align-self: center; color: var(--faint); font-size: 18px; }
+@media (max-width: 520px) {
+  .project-info-label { display: none; }
+  .project-welcome { margin-block: 16px; padding: 20px; }
+  .project-dialog { padding: 14px 16px; }
+}
 /* Quick testing feedback: small closed surface, local context and capture on demand. */
 .fb-widget { position: fixed; right: 16px; bottom: calc(16px + var(--tray-h, 0px)); z-index: 25; font-size: 13px; }
 .fb-widget [hidden] { display: none !important; }
@@ -647,7 +676,7 @@ body:has(.app[data-mode="graph"]) { overflow: hidden; }
 
 /* both views are one white sheet: the header, list and step panel take the map's light tokens on white,
    whatever the stored theme or the system's dark mode */
-html:has(.app) { color-scheme: light; }
+html:has(.app), html:has(.project-home) { color-scheme: light; }
 body:has(.app) { background: #ffffff; }
 body:has(.app)::before { display: none; }
 .app .hero { background: #ffffff; }
@@ -1038,7 +1067,7 @@ html:root body .plain-empty-h { margin: 0 0 var(--sp-2); font-family: var(--font
    system's dark mode: the header, the step panel ("All details"), the reader, decisions, cards and the toast take
    one neutral token set — white surfaces, the graph's ink and greys, done in ink (like the black circles), one
    accent blue (the living halo), one warm amber (the waiting halo) — and no theme ground, texture or voice. */
-html:has(.app) .toast, .app {
+html:has(.app) .toast, .app, .project-home, .project-dialog {
   --bg: #ffffff; --surface: #ffffff; --surface-2: #f4f5f7; --hover: rgba(20, 30, 50, .055);
   --text: #14161a; --text-2: #3d424b; --muted: #5f6570; --faint: #878d97;
   --border: #e6e8eb; --border-strong: #d3d6db;
@@ -2085,3 +2114,20 @@ pre.raw.rd-lines .src-l { display: block; }
 .g-route-status { position: absolute; left: 14px; bottom: 52px; max-width: calc(100% - 28px); margin: 0; color: var(--g-muted); font-size: 11px; pointer-events: none; }
 .g-svg[data-layout="helix"] .g-nodes .gs { transition: opacity .15s ease; }
 @media (prefers-reduced-motion: reduce) { .g-svg[data-layout="helix"] .g-nodes .gs { transition: none; } }
+
+/* Project navigation follows the same header rhythm at every width. The live
+   note gets its own line on small screens; the headword never breaks apart. */
+.hero-name { min-width: 0; max-width: 100%; }
+.hero h1.wordmark { white-space: nowrap; flex-wrap: nowrap; }
+.hero-side { min-width: 0; max-width: 100%; }
+@media (max-width: 639px) {
+  .hero-top { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 6px 12px; }
+  .hero-name { grid-column: 1; grid-row: 1; }
+  .hero-side { display: contents; }
+  .hero-side .vtoggle { grid-column: 2; grid-row: 1; justify-self: end; margin-top: 2px; }
+  .hero-side .live { grid-column: 1 / -1; grid-row: 2; justify-self: start; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+  .project-nav { gap: 6px; margin-top: 8px; }
+}
+@media (max-width: 379px) {
+  .hero h1.wordmark :is(.ipa,.pos) { display: none; }
+}

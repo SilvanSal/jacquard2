@@ -197,6 +197,44 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
         facts.append({"id": _stable_id("module", rel, 1, 0, mod), "kind": "module", "path": rel,
                       "line": 1, "name": mod, "snippet": _snippet(lines, 1)})
 
+    # A selected workspace can contain several independent Python projects.
+    # Keep canonical workspace-qualified identities, but resolve import spelling
+    # within its own package/project root. Never pick between duplicate aliases.
+    scopes: dict[str, str] = {}
+    scoped_aliases: dict[str, dict[str, str | None]] = {}
+    global_aliases: dict[str, str | None] = {}
+    for file, _rel, mod, _lines, _tree in parsed:
+        package = file.parent
+        while package != base and (package / "__init__.py").is_file():
+            package = package.parent
+        project = next((parent for parent in file.parents if parent.is_relative_to(base) and
+                        any((parent / marker).is_file() for marker in ("pyproject.toml", "setup.py", "setup.cfg"))), None)
+        scope = str(project or package)
+        scopes[mod] = scope
+        import_root = package if package != file.parent else (project or base)
+        parts = list(file.relative_to(import_root).with_suffix("").parts)
+        if parts and parts[0] == "src":
+            parts.pop(0)
+        if parts and parts[-1] == "__init__":
+            parts.pop()
+        alias = ".".join(parts)
+        if not alias:
+            continue
+        for index in (scoped_aliases.setdefault(scope, {}), global_aliases):
+            if alias not in index:
+                index[alias] = mod
+            elif index[alias] != mod:
+                index[alias] = None
+
+    def canonical_import(name: str, source: str) -> str:
+        local = scoped_aliases.get(scopes[source], {})
+        for index in (local, global_aliases):
+            matches = [alias for alias in index if name == alias or name.startswith(alias + ".")]
+            if matches:
+                alias = max(matches, key=len)
+                return index[alias] + name[len(alias):] if index[alias] else name
+        return name
+
     # Index exact definitions before resolving imports and calls. Only direct module
     # definitions are bare globals; methods and nested functions keep qualified names.
     definitions: set[str] = set()
@@ -239,14 +277,14 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
             elif isinstance(node, ast.Import):
                 for alias in node.names:
                     local = alias.asname or alias.name.split(".")[0]
-                    module_imports[mod][local] = alias.asname and alias.name or local
+                    module_imports[mod][local] = canonical_import(alias.asname and alias.name or local, mod)
                     bind(local)
             elif isinstance(node, ast.ImportFrom):
                 target_module = _relative_import_target(node.module or "", node.level, mod, module_packages[mod])
                 for alias in node.names:
                     if alias.name != "*":
                         local = alias.asname or alias.name
-                        module_imports[mod][local] = f"{target_module}.{alias.name}".strip(".")
+                        module_imports[mod][local] = canonical_import(f"{target_module}.{alias.name}".strip("."), mod)
                         bind(local)
             else:
                 for candidate in ast.walk(node):
@@ -360,7 +398,8 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
                 facts.append({"id": _stable_id(kind, rel, node.lineno, node.col_offset, qualified),
                               "kind": kind, "path": rel, "line": node.lineno, "name": node.name,
                               "qualified_name": qualified, "snippet": _snippet(lines, node.lineno),
-                              **({"bases": [_dotted(b) for b in node.bases]} if kind == "class" else {})})
+                              **({"bases": [_dotted(b) for b in node.bases],
+                                  "resolved_bases": [resolve_call(_dotted(b), mod, None, None, set(), set()) for b in node.bases]} if kind == "class" else {})})
                 is_enum = kind == "class" and any(
                     _dotted(base).split(".")[-1] in {"Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
                     for base in node.bases
@@ -388,7 +427,7 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
                         continue
                     local = alias or (imported_name.split(".")[0] if target_module is None else imported_name)
                     imported_module = imported_name if target_module is None else target_module
-                    resolved_module = _module_for_name(imported_module, modules)
+                    resolved_module = _module_for_name(canonical_import(imported_module, mod), modules)
                     facts.append({"id": _stable_id("import", rel, node.lineno, node.col_offset, f"{local}:{imported_module}"),
                                   "kind": "import", "path": rel, "line": node.lineno,
                                   "name": local, "module": imported_module, "alias": alias,

@@ -383,3 +383,15 @@ test('the dispatcher draws deployment and older notations, and refuses unknown o
   const r = render({question: 'q', notation: 'uml.state_machine', elements: [node('i', 'initial'), node('s', 'state')], edges: [{id: 't', kind: 'transition', from: 'i', to: 's', evidence: ev}]});
   assert.deepEqual(r.diagnostics, []);
 });
+
+test('local dependency views draw plain source cards and directed evidence links', () => {
+  const view={question:'Which source files depend on each other?',notation:'code.dependencies',
+    elements:[node('api','file',{label:'api.py'}),node('core','file',{label:'core.py'}),node('store','file',{label:'store.py'})],
+    edges:[{id:'a',kind:'imports',from:'api',to:'core',label:'imports',evidence:ev},
+           {id:'b',kind:'calls',from:'core',to:'store',label:'calls',evidence:ev}]};
+  const result=render(view);
+  checkGeometry(result,'code dependencies');checkRoutesAvoidNodes(result,view,'code dependencies');
+  assert.equal(result.boxes.length,3);
+  assert.equal(result.routes.length,2);
+  assert.ok(all(result.svg).some(n=>n.tagName==='tspan'&&n.textContent==='file'));
+});

@@ -135,7 +135,7 @@
       if(!scope.ItineraryDeployment)throw Error('The deployment renderer (deployment.js) is not loaded.');
       return scope.ItineraryDeployment.render(view, options);
     }
-    if(view && ['er.diagram','uml.class','uml.activity','lineage'].includes(view.notation)) {
+    if(view && ['er.diagram','uml.class','uml.activity','lineage','code.dependencies'].includes(view.notation)) {
       if(!scope.ItineraryDiagrams)throw Error('The diagram renderer (diagrams.js) is not loaded.');
       return scope.ItineraryDiagrams.render(view, options);
     }

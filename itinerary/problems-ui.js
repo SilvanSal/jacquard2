@@ -37,11 +37,11 @@
 
   // ───────── data ─────────
   const list = () => { const st = api && api.state(); return st && Array.isArray(st.problems) ? st.problems.filter((p) => p && p.id && !p.error) : []; };
-  const stageDesigns = () => { const st = api && api.state(); return st && Array.isArray(st.design_views) ? st.design_views.filter((p) => p && p.id && p.kind === 'stage') : []; };
+  const stageDesigns = () => { const st = api && api.state(); return st ? [...(st.design_views || []),...(st.automatic_views || [])].filter((p) => p && p.id && (p.kind === 'stage' || p.kind === 'automatic')) : []; };
   const byId = (id) => list().find((p) => p.id === id) || null;
   const stageDesignById = (id) => stageDesigns().find((p) => p.id === id) || null;
   const current = () => (active ? (activeKind === 'stage' ? stageDesignById(active) : byId(active)) : null);
-  const isStageDesign = (p = current()) => !!p && p.kind === 'stage';
+  const isStageDesign = (p = current()) => !!p && (p.kind === 'stage' || p.kind === 'automatic');
   const views = (p) => (p && Array.isArray(p.views) ? p.views : []);
   const modelIds = () => {
     const st = api && api.state();
@@ -50,6 +50,7 @@
   const viewLabel = (v) => `${v.title || v.question || v.view_id || 'View'}${v.notation_name ? ' · ' + v.notation_name : ''}`;
   // a stage collection whose views are all research networks reads "Research", other stage collections "Design"
   const kindLabel = (p) => {
+    if (p?.automatic) return 'Code';
     if (!isStageDesign(p)) return 'Problem';
     const shown = views(p).find((v) => v.id === viewId);
     return (shown ? shown.notation === 'research.network' : views(p).length && views(p).every((v) => v.notation === 'research.network')) ? 'Research' : 'Design';
@@ -116,7 +117,7 @@
     el.btn.innerHTML = p
       ? `<span class="pb-k">${designActive ? collectionLabel + ':' : 'Problem:'}</span><span class="pb-t">${esc(p.title)}</span>${CHEV}`
       : `<span class="pb-t">Problems</span>${open.length ? `<span class="pb-n" aria-hidden="true">${open.length}</span>` : ''}${CHEV}`;
-    el.btn.setAttribute('aria-label', p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}. Choose a view` : `Problems${open.length ? ` (${open.length} open)` : ''}${designs.length ? `, ${designs.length} stage designs` : ''}`);
+    el.btn.setAttribute('aria-label', p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}. Choose a view` : `Problems${open.length ? ` (${open.length} open)` : ''}${designs.length ? `, ${designs.length} view collections` : ''}`);
     el.btn.title = p ? `${designActive ? collectionLabel : 'Problem'}: ${p.title}` : changes.length ? 'Problems, stage designs and changes' : 'Problems and stage designs';
     el.btn.setAttribute('aria-expanded', String(menuOpen));
     const item = (x) => {
@@ -126,7 +127,7 @@
     };
     const designItem = (x) => {
       const vs = views(x), ok = vs.filter((v) => v.valid).length;
-      const meta = `${x.stage || 'Stage'} · ${ok} valid view${ok === 1 ? '' : 's'}${vs.length > ok ? ` · ${vs.length - ok} invalid` : ''}`;
+      const meta = `${x.automatic ? 'Local extraction' : x.stage || 'Stage'} · ${ok} valid view${ok === 1 ? '' : 's'}${vs.length > ok ? ` · ${vs.length - ok} invalid` : ''}`;
       return `<button type="button" class="pb-item${activeKind === 'stage' && x.id === active ? ' is-on' : ''}" role="menuitemradio" aria-checked="${activeKind === 'stage' && x.id === active}" data-pb-design-pick="${esc(x.id)}"><span class="pb-item-t">${esc(x.title)}</span><span class="pb-item-m">${esc(meta)}</span></button>`;
     };
     let h = '';
@@ -445,7 +446,7 @@
       }).join('')}</ul>`;
     }
     if (isStageDesign(p) && Array.isArray(p.errors) && p.errors.length) h += `<strong>Collection issues</strong><ul>${p.errors.map((x) => `<li>${esc(typeof x === 'string' ? x : JSON.stringify(x))}</li>`).join('')}</ul>`;
-    h += `<p class="pv-err-sub">Spec: ${esc(v.file)}${p.facts_file ? ` · facts: ${esc(p.facts_file)}` : ''}${result && result.diagnostics && result.diagnostics.length ? ` · layout check: ${esc(result.diagnostics.join('; '))}` : ''}</p>`;
+    h += `<p class="pv-err-sub">${p.automatic ? 'Generated locally from the current source index; no AI call.' : `Spec: ${esc(v.file)}${p.facts_file ? ` · facts: ${esc(p.facts_file)}` : ''}`}${result && result.diagnostics && result.diagnostics.length ? ` · layout check: ${esc(result.diagnostics.join('; '))}` : ''}</p>`;
     box.innerHTML = h;
   }
   function isResearchChecksView(p, v) { return isStageDesign(p) && v && v.notation === 'research.network' && v.spec && v.spec.perspective === 'research'; }
@@ -562,7 +563,7 @@
       const padding = getComputedStyle(box);
       const fit = Math.min((box.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight) - 8) / w,
         (box.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom) - 8) / h);
-      k = z === 'auto' ? Math.min(1, Math.max(0.7, fit)) : Math.max(0.3, Math.min(3, fit));
+      k = z === 'auto' ? Math.min(1, Math.max(current()?.automatic ? 0.1 : 0.7, fit)) : Math.max(0.3, Math.min(3, fit));
       if (!isFinite(k) || k <= 0) k = 1;
     }
     zoom[id] = z === 'auto' ? undefined : z;
@@ -754,7 +755,7 @@
       const p = current();
       if (!p) return null;
       const v = viewId ? views(p).find((x) => x.id === viewId) : null;
-      return { kind: activeKind, label: kindLabel(p), title: p.title, view: v ? v.title || v.question || v.view_id || 'View' : null };
+      return { kind: activeKind, automatic:!!p.automatic, label: kindLabel(p), title: p.title, view: v ? v.title || v.question || v.view_id || 'View' : null };
     },
     // going up: from the view to the collection's map (focus on its Map tab), from the collection to no collection
     closeView() { closeDiagram(); },

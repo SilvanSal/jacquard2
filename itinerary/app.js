@@ -274,7 +274,7 @@
   // ───────── boot / polling ─────────
   async function boot() {
     if (window.ItineraryProjects) window.ItineraryProjects.init({state:()=>STATE, stateParam:()=>STATE_URL, config:()=>CONFIG,
-      software:softwareMode,
+      software:softwareMode, refreshHeader:renderHeader,
       switchView(kind) {
         if (!STATE || (kind==='workflow' && plainMode())) return;
         window.ItineraryProblems?.close();
@@ -314,7 +314,7 @@
     // Problems & their views (problems-ui.js): one header control; a view row only while a problem is active
     if (window.ItineraryProblems) window.ItineraryProblems.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode, openElement, readFile: readAt, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []),
       // a view on the sheet covers the map: whatever was open on the map closes under it
-      navChange: () => { if (problemView() && graphMode() && GRAPH) { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); GRAPH.closeRegion({ instant: true, focus: false }); } navSoon(); },
+      navChange: () => { if (problemView() && graphMode() && GRAPH) { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); if (!window.ItineraryProblems.where()?.automatic) GRAPH.closeRegion({ instant: true, focus: false }); } if (booted) renderHeader(); navSoon(); },
       up: () => up(), deeper: () => stack.length > 0 && !autoSel });
     // the change loop (changes-ui.js): the brief, the scope on the code map, live progress
     if (window.ItineraryChanges) window.ItineraryChanges.init({ state: () => STATE, stateParam: () => STATE_URL, config: () => CONFIG, reloadConfig: loadConfig, reloadState: poll, toast, graphMode,
@@ -1236,8 +1236,8 @@
     document.title = `${name} · grex`;
     // the viewer's name as a headword; the project is the line under it
     let html = `<div class="hero-top">
-        <div class="hero-name"><h1 class="wordmark"><button type="button" class="wordmark-home" data-crumb="0" aria-label="grex — back to the project overview" title="Back to the project overview"><span lang="la">grex</span></button><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(name)}</p></div>
-        <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
+        <div class="hero-name"><h1 class="wordmark"><button type="button" class="wordmark-home" data-crumb="0" aria-label="grex — back to the project overview" title="Back to the project overview"><span lang="la">grex</span></button><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub"><a class="project-open-link" href="/itinerary/home.html" aria-label="Switch project: ${esc(name)}" title="Choose a different software folder"><span class="project-open-name">${esc(name)}</span><span aria-hidden="true">⌄</span></a></p></div>
+        <div class="hero-side">${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     html += '<div class="project-tools-slot"></div>';
     const softwareView = softwareMode();
@@ -1259,8 +1259,8 @@
       html += `<details class="hero-notes"${was && was.open ? ' open' : ''}><summary>${notes.length === 1 ? 'Note' : `Notes (${notes.length})`}</summary>${notes.join('')}</details>`;
     } else html += notes.join('');
     $('hero').innerHTML = html;
-    if (window.ItineraryProblems) window.ItineraryProblems.mount($('hero').querySelector('.pb-slot'));
     if (window.ItineraryProjects) window.ItineraryProjects.mount($('hero').querySelector('.project-tools-slot'));
+    if (window.ItineraryProblems && !window.ItineraryProjects?.libraryOpen) window.ItineraryProblems.mount($('hero').querySelector('.pb-slot'));
     $('hero').querySelector(':scope > .where')._html = where;
     drawSpans();
     fitTrails();

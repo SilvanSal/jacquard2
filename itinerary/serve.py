@@ -177,7 +177,6 @@ def regenerate(rel: str):
     with _lock:
         if time.time() - _last.get(rel, 0) < MIN_INTERVAL:
             return
-        _last[rel] = time.time()
         try:
             data = bs.build(repo, state_file(rel))
             if rel.startswith("itinerary/projects/"):
@@ -188,6 +187,7 @@ def regenerate(rel: str):
         except Exception as e:  # never break serving; the old state.json stays
             sys.stderr.write(f"itinerary: state rebuild failed: {e!r}\n")
             return False
+        _last[rel] = time.time()  # a newly opened project reuses the scan that just finished
         return True
 
 
@@ -1327,13 +1327,9 @@ def main() -> int:
     except OSError as e:
         print(f"itinerary: cannot listen on port {args.port} ({e}). Already running? Try --port 8766.", file=sys.stderr)
         return 1
-    for rel in TARGETS:
-        if rel.startswith("itinerary/projects/"):
-            continue  # Recent projects are indexed on demand, not all at startup.
-        if rel == "itinerary/state.json" or (ROOT / rel).parent.is_dir():
-            regenerate(rel)
-            _last.pop(rel, None)
-    print(f"Grex: http://localhost:{args.port}/itinerary/   (project: {ROOT})   Ctrl+C to stop", flush=True)
+    # Index only the folder the user opens. Scanning this framework and its demo
+    # before serving the chooser delays startup even when neither is selected.
+    print(f"Grex: http://localhost:{args.port}/itinerary/home.html   Ctrl+C to stop", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

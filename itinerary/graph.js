@@ -1693,7 +1693,7 @@
       labs.push({ id: title.id, x0: title.x - 3, x1: title.x + tw + 3, y0: title.y - 14, y1: title.y + 4 });
       if (loose.length && linked.length) {
         const lb = blocks.find((b) => b.loose), lx = Math.min(...lb.it.map((p) => byId.get('f:' + all[p.v].path).x)), ly = Math.min(...lb.it.map((p) => byId.get('f:' + all[p.v].path).y));
-        const text = `${loose.length} not linked with others here`, w = measure(text, AF), nb = { x0: lx - 4, x1: lx - 4 + w, y0: ly - 24, y1: ly - 10 };
+        const text = `${loose.length} without detected links`, w = measure(text, AF), nb = { x0: lx - 4, x1: lx - 4 + w, y0: ly - 24, y1: ly - 10 };
         // (only where it is clear of every name and circle)
         if (!labs.some((L) => L.x0 < nb.x1 && nb.x0 < L.x1 && L.y0 < nb.y1 && nb.y0 < L.y1) && !nodes.some((q) => q.R && q.x + q.R > nb.x0 && q.x - q.R < nb.x1 && q.y + q.R > nb.y0 && q.y - q.R < nb.y1)) {
           notes.push({ x: nb.x0, y: ly - 14, text }); labs.push(Object.assign({ id: 'note' }, nb));
@@ -3301,9 +3301,9 @@
     // a region of the code map opens as its own level (the overview's view is kept to return to exactly)
     function swapView(fn) {
       clearTimeout(swapTimer);
-      if (reduced() || !G) { fn(); svg.classList.remove('is-swapping'); return; }
+      if (reduced() || !G || isCode()) { try { fn(); } finally { svg.classList.remove('is-swapping'); } return; }
       svg.classList.add('is-swapping');
-      swapTimer = setTimeout(() => { fn(); svg.classList.remove('is-swapping'); }, 170);
+      swapTimer = setTimeout(() => { try { fn(); } finally { svg.classList.remove('is-swapping'); } }, 170);
     }
     function openRegion(key) {
       if (!W || !H) { deferred = () => openRegion(key); return true; }

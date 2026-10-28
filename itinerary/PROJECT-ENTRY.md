@@ -1,6 +1,7 @@
 # Project entry and understanding/building navigation
 
 Implemented 2026-10-28 after the product review exposed the missing path from the desktop shortcut to real software.
+Follow-up work the same day fixes nested Python imports, adds automatic code diagrams, and aligns the new controls with the existing UI.
 
 ## User path
 
@@ -17,6 +18,11 @@ Implemented 2026-10-28 after the product review exposed the missing path from th
 - `serve.py` registers a separate state key for each folder. Existing action, change, comments, problem and research endpoints already route by that key. Open/reveal now uses it too.
 - Selected-project source URLs are confined to that root, reject private paths and escaping symlinks, and return source text rather than executable same-origin HTML/scripts. Native folder picking is explicit and Windows-only; a typed absolute path works independently.
 - `home.html` / `projects-ui.js` provide entry, recent projects, visible workspace navigation, the library, AI setup help, and new-workspace setup instructions.
+- Folder switching is the project-name link. Software/Workflow reuses the List/Graph segmented style. Questions are managed inside the diagram library, with a contextual header control only while active. Compact header and dialog/menu bounds were checked at 320/390 px as well as the normal desktop width; the wordmark no longer breaks across lines.
+- `automatic_views.py` projects the current index into code dependency views (10 nodes, 36 edges), class declarations/resolved inheritance (8 classes), and supported SQL tables/columns/primary keys (8 tables, 12 columns per table). Omissions are disclosed. No LLM, application execution, guessed call ordering, FK cardinalities or business-process inference is involved. Custom `code.dependencies` notation stays distinct from UML/C4.
+- Automatic collections are derived state, separate from saved stage-design and problem records. They use the same validator, renderer, evidence panel and shared diagram library. The current region is prioritised in the library.
+- Python imports in nested multi-project workspaces resolve through local package/project roots. Duplicate package aliases remain unresolved outside a disambiguating project context. Canonical symbol identities and evidence paths retain their workspace-qualified form.
+- Code-map folder changes skip the opacity fade; transition cleanup uses `finally`. A completed scan starts its cache interval at completion, so the next page load reuses it. Server startup serves the chooser immediately and indexes projects on demand.
 - `specs/grex-workspace.json` is an explicit new-workspace mode marker, not a completion marker. Once normal Jacquard records exist they take precedence. A new workspace does not receive copied credentials or a preconfigured `.claude` harness; the normal bootstrap owns that work.
 - Claude investigations can be copied from their full frozen preview. Inbox delivery still depends on the normal Claude Code hook/session. The app does not claim that a successful login check means a running or connected agent.
 - No API-key provider or automatic runtime instrumentation was added. Source extraction remains Python AST, limited JS/TS lexical facts and supported schema extraction. Rendering a saved UML/BPMN/ER/C4 view is deterministic; composing an arbitrary explanatory view is not thereby deterministic or guaranteed correct.
@@ -24,7 +30,7 @@ Implemented 2026-10-28 after the product review exposed the missing path from th
 ## Next work after user testing
 
 - Improve Claude session onboarding/launch and show real delivery acknowledgements prominently. Do not label a queued inbox request as running work.
-- Add useful direct projections of extracted facts (for example supported table/foreign-key ER views), with explicit coverage. Do not label file dependencies as an inferred business architecture.
+- Extend direct projections only with supported evidence: class members, FK cardinalities and actual traces each need their own extraction/semantic contract. Do not label file dependencies as an inferred business architecture or static calls as an execution sequence.
 - Add runtime trace/log ingestion only with a defined format, source provenance and privacy boundary. Static paths must not be labelled observed execution.
 - Offer optional provider configuration only if needed; opening a repository and reading existing diagrams must remain independent of an AI subscription or API key.
 - Exercise the new-workspace-to-first-Jacquard-gate journey with a real interactive Claude session. Workspace creation and no-false-completion are covered; no billable agent run was started during implementation.
@@ -36,3 +42,6 @@ recent-project persistence, authentication/origin guards, reveal confinement, ne
 absence of fabricated completed stages and separation of authentication/handoff setup. Existing server, structure,
 workflow, stage-view, problem, navigation and feedback checks are also run. Browser verification covers opening a
 selected folder, Software/Workflow switching, the shared diagram library and evidence labels, and the AI setup panel.
+
+Follow-up verification includes automatic-view generation/refresh/read-only tests, nested-package/ambiguity tests,
+dependency renderer geometry, all existing notation fixtures, and the existing structure-map geometry sweep.

@@ -1407,6 +1407,7 @@ class Builder:
             # problem records and their validated views (itinerary/problems.py; DESIGN.md §4 layer C)
             "problems": self.problems_state,
             "design_views": self.design_views_state,
+            "automatic_views": automatic_views_section(p.root, structure),
             # jacquard | plain, and why (detect_mode); the project's own structure, kept for later use here
             "mode": self.mode["mode"],
             "mode_reason": self.mode["reason"],
@@ -1460,6 +1461,7 @@ class Builder:
             "model": model,
             "problems": self.problems_state,
             "design_views": [],
+            "automatic_views": automatic_views_section(p.root, structure),
             "structure": structure,
             "changes": changes_section(p.root, model, structure),
             "change_guard": change_guard_section(p.root),
@@ -3001,6 +3003,13 @@ def demo_clock(repo: Path) -> float | None:
     except ValueError:
         return None
     return parse_ts(read(repo / "demo-clock.txt").strip())
+
+
+def automatic_views_section(root: Path, structure: dict) -> list:
+    from automatic_views import collect
+    cached = _FACTS_CACHE.get(str(root.resolve()))
+    catalog = cached[1] if cached else {"facts": [], "errors": []}
+    return collect(root, structure, catalog)
 
 
 def build(repo: Path, out: Path, clock: float | None = None, connections: Path | None = None) -> dict:

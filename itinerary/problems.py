@@ -44,6 +44,7 @@ STATUSES = ("open", "resolved")
 _PROBLEM_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")
 _ACTION_ID = re.compile(r"^act-[A-Za-z0-9-]{1,100}$")
 NOTATION_NAMES = {
+    "code.dependencies": "code dependencies",
     "uml.sequence": "sequence", "uml.state_machine": "state machine", "uml.activity": "activity",
     "uml.class": "class", "bpmn.process": "BPMN", "er.diagram": "ER", "c4.container": "C4 container",
     "c4.component": "C4 component", "c4.deployment": "deployment", "uml.deployment": "deployment",

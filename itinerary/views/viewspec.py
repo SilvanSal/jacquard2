@@ -25,6 +25,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 ELEMENT_KINDS = {
+    "code.dependencies": {"file", "folder"},
     "uml.sequence": {"lifeline", "fragment"},
     "uml.state_machine": {"initial", "state", "final", "choice", "junction"},
     "uml.activity": {"initial", "activity_final", "flow_final", "action", "decision", "merge", "fork", "join", "object", "partition"},
@@ -39,6 +40,7 @@ ELEMENT_KINDS = {
     "research.network": {"question", "option", "finding", "source", "decision"},
 }
 EDGE_KINDS = {
+    "code.dependencies": {"imports", "calls", "references"},
     "uml.sequence": {"message"},
     "uml.state_machine": {"transition"},
     "uml.activity": {"control_flow", "object_flow"},

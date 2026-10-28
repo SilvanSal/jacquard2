@@ -61,13 +61,16 @@ Each tab has a project-specific state key and source-file route, so opening anot
 the first tab's files, notes or investigations. Hidden/private files and paths outside that selected root are
 not served. Project HTML and scripts are displayed as source text, not executed by the viewer.
 
-**Software · Workflow · Diagrams** are visible below the project name. Software opens the deterministic
+The project name is the folder-switching link. **Software · Workflow · Diagrams** sit below it, using the
+same small segmented controls as List/Graph. Question management is inside Diagrams and appears in the header
+only for an active collection. The chooser and dialogs share the app's white sheet, type, hairlines and spacing.
+Software opens the deterministic
 structure map; Workflow opens the Jacquard stages and recorded progress, and is unavailable for repositories
 without Jacquard records. Diagrams lists saved investigations, architecture candidates, research and other
 stage companions in one place, showing their notation and planned/implemented/research perspective. Existing
 validation, evidence inspection, stale-source checks and Back/Escape navigation still apply.
 
-**Local analysis · AI on request** explains the boundary. Extraction and rendering are local; composing a
+The **Analysis & AI** information control (an information icon on narrow screens) explains the boundary. Extraction and rendering are local; composing a
 problem-specific explanatory diagram uses Claude. **Check Claude setup** checks subscription authentication
 and inbox-hook configuration separately, without starting work or asserting that an agent is connected.
 Investigate previews also offer **Copy request**, usable without installing the inbox hook. Sending to the
@@ -81,6 +84,19 @@ workflow view before stage results exist; actual stage artifacts remain the comp
 the workspace to another machine, update its framework path in `CLAUDE.md` to the local Jacquard installation.
 
 The current boundary and remaining work are recorded in [PROJECT-ENTRY.md](PROJECT-ENTRY.md).
+
+**Automatic diagrams.** Opening a project also creates small folder/source dependency views, class-declaration
+views with resolved inheritance, and SQL table/column/primary-key views where those facts exist. These live in the
+derived state/cache, never as writes to the inspected repository. They refresh from the source index and are
+labelled **Code-derived · local**. The current region's views come first in the library. Scope discloses omitted
+items and extraction limits. These are static declarations: no business-process, activity, sequence,
+state-transition or runtime claims are invented. **Explain a behaviour…** starts a reviewed Claude investigation
+for those questions; execution-based views require actual trace/log evidence.
+
+Nested Python packages resolve relative to their package/project roots while retaining workspace-qualified
+identities. Identically named packages in different projects are not mixed. The code map no longer fades out
+during folder changes, and startup waits to index the project opened rather than scanning the framework
+and demo first.
 
 ## Plain repositories (not run through Jacquard)
 
