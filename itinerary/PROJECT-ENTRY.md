@@ -1,0 +1,38 @@
+# Project entry and understanding/building navigation
+
+Implemented 2026-10-28 after the product review exposed the missing path from the desktop shortcut to real software.
+
+## User path
+
+1. Open Grex: choose a software folder, reopen a recent folder, start a new Jacquard workspace, or explicitly explore the demo.
+2. An existing folder opens its Software map. The scan reads source; it never executes application code or invokes an LLM.
+3. Software and Workflow are separate visible controls. A plain repository has no workflow progress to invent.
+4. Diagrams is one library across saved problem investigations and Jacquard stage collections. It retains source evidence, freshness refusal and the existing standards renderers.
+5. A behaviour question can become a reviewed Claude investigation. Local analysis/AI help explains which actions use Claude and checks authentication separately from hook configuration.
+6. A new project creates only a workspace, the person's idea and framework entry instructions. It starts no agent and bypasses no Jacquard welcome, research, architecture or implementation gate.
+
+## Implementation and boundaries
+
+- `projects.py` keeps a per-user registry and cache outside inspected projects. IDs derive from canonical folder paths. Recent records are restored at server startup; indexing happens on demand.
+- `serve.py` registers a separate state key for each folder. Existing action, change, comments, problem and research endpoints already route by that key. Open/reveal now uses it too.
+- Selected-project source URLs are confined to that root, reject private paths and escaping symlinks, and return source text rather than executable same-origin HTML/scripts. Native folder picking is explicit and Windows-only; a typed absolute path works independently.
+- `home.html` / `projects-ui.js` provide entry, recent projects, visible workspace navigation, the library, AI setup help, and new-workspace setup instructions.
+- `specs/grex-workspace.json` is an explicit new-workspace mode marker, not a completion marker. Once normal Jacquard records exist they take precedence. A new workspace does not receive copied credentials or a preconfigured `.claude` harness; the normal bootstrap owns that work.
+- Claude investigations can be copied from their full frozen preview. Inbox delivery still depends on the normal Claude Code hook/session. The app does not claim that a successful login check means a running or connected agent.
+- No API-key provider or automatic runtime instrumentation was added. Source extraction remains Python AST, limited JS/TS lexical facts and supported schema extraction. Rendering a saved UML/BPMN/ER/C4 view is deterministic; composing an arbitrary explanatory view is not thereby deterministic or guaranteed correct.
+
+## Next work after user testing
+
+- Improve Claude session onboarding/launch and show real delivery acknowledgements prominently. Do not label a queued inbox request as running work.
+- Add useful direct projections of extracted facts (for example supported table/foreign-key ER views), with explicit coverage. Do not label file dependencies as an inferred business architecture.
+- Add runtime trace/log ingestion only with a defined format, source provenance and privacy boundary. Static paths must not be labelled observed execution.
+- Offer optional provider configuration only if needed; opening a repository and reading existing diagrams must remain independent of an AI subscription or API key.
+- Exercise the new-workspace-to-first-Jacquard-gate journey with a real interactive Claude session. Workspace creation and no-false-completion are covered; no billable agent run was started during implementation.
+
+## Verification
+
+`test_projects.py` exercises read-only indexing, separate roots in concurrent tabs, source serving and confinement,
+recent-project persistence, authentication/origin guards, reveal confinement, new workspace refusal to overwrite,
+absence of fabricated completed stages and separation of authentication/handoff setup. Existing server, structure,
+workflow, stage-view, problem, navigation and feedback checks are also run. Browser verification covers opening a
+selected folder, Software/Workflow switching, the shared diagram library and evidence labels, and the AI setup panel.

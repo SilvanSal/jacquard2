@@ -658,9 +658,15 @@
     const pv = await postTo('/__action', Object.assign({ preview: true }, body));
     if (!d.open) return;
     if (pv.status !== 200 || !pv.j.ok) { msg.textContent = `Could not prepare it: ${pv.j.error || 'HTTP ' + pv.status}`; return; }
-    msg.textContent = `${pv.j.summary || 'Investigate'} · ${pv.j.chars.toLocaleString()} characters${pv.j.delivery_mode === 'artifact' ? ' · handed over as a complete local attachment' : ''}. It reaches Claude with your next chat message.`;
+    msg.textContent = `${pv.j.summary || 'Investigate'} · ${pv.j.chars.toLocaleString()} characters${pv.j.delivery_mode === 'artifact' ? ' · handed over as a complete local attachment' : ''}. Send queues it for your next Claude Code message, if this project's Grex inbox hook is installed. You can also copy the request into your Claude session.`;
     d.querySelector('.pb-see').hidden = false;
     d.querySelector('.pb-pre').textContent = pv.j.context_md;
+    const copy = document.createElement('button'); copy.type='button'; copy.className='ab-btn'; copy.textContent='Copy request';
+    copy.onclick=async()=>{
+      try { await navigator.clipboard.writeText(pv.j.context_md); copy.textContent='Copied'; }
+      catch { msg.textContent='Select and copy the request in the preview below.'; }
+    };
+    d.querySelector('.pb-btns').insertBefore(copy,send);
     send.disabled = false;
     send.focus();
     send.addEventListener('click', async () => {
@@ -738,6 +744,10 @@
       return design && views(design).length && views(design).every(v => v.notation === 'research.network') ? 'Research' : 'Software design';
     },
     openStage,
+    openCollection(id, kind, selectedView) {
+      if (kind==='stage') activateStage(stageDesignById(id),{view:selectedView});
+      else if (byId(id)) activate(id,{view:selectedView});
+    },
     get active() { return active; },
     // where the page is, for the trail: the collection and the view on the sheet (null = none active)
     where() {

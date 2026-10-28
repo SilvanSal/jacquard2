@@ -49,6 +49,39 @@ Narrow (the Claude desktop app's browser pane next to the chat): the detail repl
 control; the list keeps its scroll position. Wide (≥ 1100 px): list and detail side by side. Keyboard: Up/Down
 move through the list, Left/Right along the phase bar, Enter opens, Esc goes back. Light and dark follow the system.
 
+## Open your software
+
+The Windows **Grex** desktop shortcut opens `http://127.0.0.1:8805/itinerary/home.html`.
+Choose **Choose software folder**, enter a folder path, or reopen a recent project. The example project is an
+explicit link; opening the app no longer silently selects the demo. Opening a folder scans it locally without
+executing its code, calling an LLM, or writing analysis files into it. The registry and derived state indexes
+live in `%LOCALAPPDATA%\Grex\projects` on Windows (`--project-store` can override this).
+
+Each tab has a project-specific state key and source-file route, so opening another folder does not redirect
+the first tab's files, notes or investigations. Hidden/private files and paths outside that selected root are
+not served. Project HTML and scripts are displayed as source text, not executed by the viewer.
+
+**Software · Workflow · Diagrams** are visible below the project name. Software opens the deterministic
+structure map; Workflow opens the Jacquard stages and recorded progress, and is unavailable for repositories
+without Jacquard records. Diagrams lists saved investigations, architecture candidates, research and other
+stage companions in one place, showing their notation and planned/implemented/research perspective. Existing
+validation, evidence inspection, stale-source checks and Back/Escape navigation still apply.
+
+**Local analysis · AI on request** explains the boundary. Extraction and rendering are local; composing a
+problem-specific explanatory diagram uses Claude. **Check Claude setup** checks subscription authentication
+and inbox-hook configuration separately, without starting work or asserting that an agent is connected.
+Investigate previews also offer **Copy request**, usable without installing the inbox hook. Sending to the
+inbox still requires the hook and a subsequent message in the selected project's Claude Code session.
+
+**Start a new project with Jacquard** creates a new, previously nonexistent folder with `input/idea.md`, a
+`CLAUDE.md` entry instruction pointing to this installation, and `specs/grex-workspace.json`. It does not
+fabricate stage results, install permissive hooks, start an agent, or approve a design. **How to start Jacquard**
+explains how to open Claude Code in that folder and begin the normal welcome. The workspace marker enables the
+workflow view before stage results exist; actual stage artifacts remain the completion evidence. If moving
+the workspace to another machine, update its framework path in `CLAUDE.md` to the local Jacquard installation.
+
+The current boundary and remaining work are recorded in [PROJECT-ENTRY.md](PROJECT-ENTRY.md).
+
 ## Plain repositories (not run through Jacquard)
 
 Everything above assumes the pipeline: with Jacquard the page's spine is the pipeline (time). A project that was
@@ -751,7 +784,7 @@ No build step, no npm. Optional CDN scripts (pinned `marked` + `DOMPurify` from 
 page never waits for them) render markdown nicely; offline, files are shown as plain text and everything else works.
 
 **Windows desktop launcher.** `start-grex.ps1` starts the server quietly on port 8805 with testing feedback
-enabled and opens the demo's 3D map in your default browser. It reuses an already running Grex server.
+enabled and opens the project chooser in your default browser. It reuses an already running Grex server.
 The installed **Grex** desktop shortcut runs this script; startup logs are in `%TEMP%\Grex`.
 
 **Testing feedback.** Start the viewer with `python itinerary/serve.py --port 8805 --testing` to enable the

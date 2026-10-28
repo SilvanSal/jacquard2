@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $port = 8805
 $baseUrl = "http://127.0.0.1:$port"
-$url = "$baseUrl/itinerary/?state=demo/state.json&view=graph&dim=3d"
+$url = "$baseUrl/itinerary/home.html"
 $logFolder = Join-Path ([IO.Path]::GetTempPath()) 'Grex'
 
 function Test-GrexReady {

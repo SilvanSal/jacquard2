@@ -1,0 +1,142 @@
+"""Selected-project isolation, deterministic opening, and local request boundaries."""
+import functools
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from http.server import ThreadingHTTPServer
+
+import projects
+import serve
+
+
+class ProjectEntryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.a = self.base / "Software with spaces"
+        self.b = self.base / "Other software"
+        for folder in (self.a, self.b):
+            folder.mkdir()
+        (self.a / "model.py").write_text('raise RuntimeError("MUST NOT EXECUTE")\nclass Item: pass\n', encoding="utf-8")
+        (self.b / "model.py").write_text('class Invoice: pass\n', encoding="utf-8")
+        (self.a / ".env").write_text("SECRET=do-not-serve", encoding="utf-8")
+        (self.a / "index.html").write_text('<script>mustNotExecute()</script>', encoding="utf-8")
+        self.old = serve.PROJECTS, serve.TARGETS, serve.STATE_FILES, serve.TOKEN, dict(serve._last)
+        serve.PROJECTS = projects.Store(self.base / "cache")
+        serve.TARGETS = {"itinerary/state.json": serve.ROOT}
+        serve.STATE_FILES = {}
+        serve.TOKEN = "project-test-token"
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(serve.Handler, directory=str(serve.ROOT)))
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def tearDown(self):
+        self.server.shutdown(); self.server.server_close(); self.thread.join()
+        serve.PROJECTS, serve.TARGETS, serve.STATE_FILES, serve.TOKEN, previous = self.old
+        serve._last.clear(); serve._last.update(previous)
+        self.temp.cleanup()
+
+    def post(self, body, token="project-test-token", origin=None):
+        headers = {"Content-Type": "application/json", "X-Itinerary-Token": token}
+        if origin:
+            headers["Origin"] = origin
+        req = Request(self.url + "/__projects", json.dumps(body).encode(), headers)
+        try:
+            with urlopen(req, timeout=20) as response:
+                return response.status, json.load(response)
+        except HTTPError as error:
+            return error.code, json.load(error)
+
+    def test_open_is_read_only_and_caches_analysis_outside_selected_folder(self):
+        original = sorted(p.relative_to(self.a).as_posix() for p in self.a.rglob("*"))
+        code, result = self.post({"operation": "open", "path": str(self.a)})
+        self.assertEqual(code, 200, result)
+        with urlopen(self.url + "/itinerary/" + result["state"]) as response:
+            state = json.load(response)
+        self.assertEqual(state["mode"], "plain")
+        self.assertEqual(state["root"], f"/__project_files/{result['project']['id']}/")
+        self.assertEqual(sorted(p.relative_to(self.a).as_posix() for p in self.a.rglob("*")), original)
+        self.assertTrue(serve.PROJECTS.state_path(result["project"]).is_file())
+        self.assertEqual(state["structure"]["stats"]["files"], 2)
+
+    def test_two_projects_have_independent_source_routes_and_targets(self):
+        _, a = self.post({"operation": "open", "path": str(self.a)})
+        _, b = self.post({"operation": "open", "path": str(self.b)})
+        for result, expected in ((a, "Item"), (b, "Invoice")):
+            prefix = f"/__project_files/{result['project']['id']}/"
+            with urlopen(self.url + prefix + "model.py") as response:
+                self.assertIn(expected, response.read().decode())
+            for path in (".env", "../Other%20software/model.py", "/etc/passwd"):
+                with self.assertRaises(HTTPError):
+                    urlopen(self.url + prefix + path)
+        self.assertNotEqual(a["state"], b["state"])
+        with urlopen(self.url + f"/__project_files/{a['project']['id']}/index.html") as response:
+            self.assertEqual(response.headers.get_content_type(), "text/plain")
+            self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+
+    def test_registry_survives_restart_and_reopening_does_not_duplicate_recent(self):
+        self.post({"operation": "open", "path": str(self.a)})
+        self.post({"operation": "open", "path": str(self.a)})
+        fresh = projects.Store(self.base / "cache")
+        self.assertEqual(len(fresh.records()), 1)
+        self.assertEqual(fresh.records()[0]["path"], str(self.a.resolve()))
+
+    def test_paths_tokens_and_origins_are_checked_before_open_or_picker(self):
+        for path in ("relative/folder", str(self.a / "model.py"), str(self.base / "missing"), self.a.anchor):
+            code, _ = self.post({"operation": "open", "path": path})
+            self.assertEqual(code, 400)
+        with patch.object(projects, "pick_folder") as picker:
+            self.assertEqual(self.post({"operation": "pick"}, token="wrong")[0], 403)
+            self.assertEqual(self.post({"operation": "pick"}, origin="https://other.example")[0], 403)
+            picker.assert_not_called()
+
+    def test_reveal_is_confined_to_the_requested_project(self):
+        _, result = self.post({"operation": "open", "path": str(self.a)})
+        def reveal(path):
+            request = Request(self.url + "/__open", json.dumps({"state": result["state"], "path": str(path), "action": "reveal"}).encode(),
+                              {"Content-Type": "application/json", "X-Itinerary-Token": serve.TOKEN})
+            return urlopen(request)
+        with patch.object(serve, "launch") as launch:
+            with reveal(self.a / "model.py") as response:
+                self.assertEqual(response.status, 200)
+            launch.assert_called_once()
+            with self.assertRaises(HTTPError) as error:
+                reveal(self.b / "model.py")
+            self.assertEqual(error.exception.code, 403)
+
+    def test_new_workspace_has_no_completed_stages_and_never_overwrites_existing_folder(self):
+        target = self.base / "New project"
+        code, result = self.post({"operation": "create", "path": str(target), "idea": "A calendar for our workshop."})
+        self.assertEqual(code, 200, result)
+        self.assertEqual((target / "input/idea.md").read_text(encoding="utf-8").strip(), "A calendar for our workshop.")
+        self.assertIn("00-START-HERE.md", (target / "CLAUDE.md").read_text(encoding="utf-8"))
+        with urlopen(self.url + "/itinerary/" + result["state"]) as response:
+            state = json.load(response)
+        self.assertEqual(state["mode"], "jacquard")
+        self.assertFalse(any(s.get("status") == "done" for s in state["stages"].values()))
+        self.assertFalse(any(s.get("status") in ("current", "blocked") for s in state["stages"].values()))
+        self.assertIsNone(state["current"]["stage"])
+        self.assertFalse((target / "specs/constitution.md").exists())
+        code, _ = self.post({"operation": "create", "path": str(target), "idea": "Replace it"})
+        self.assertEqual(code, 400)
+        self.assertIn("calendar", (target / "input/idea.md").read_text(encoding="utf-8"))
+
+    def test_ai_check_reports_auth_and_handoff_separately_without_starting_work(self):
+        _, result = self.post({"operation": "open", "path": str(self.a)})
+        with patch.object(serve.loop_runner, "auth", return_value=("claude", {})) as auth, patch.object(Path, "home", return_value=self.base / "isolated user"):
+            code, status = self.post({"operation": "ai-status", "state": result["state"]})
+            self.assertEqual(code, 200)
+            self.assertIn("subscription login verified", status["message"])
+            self.assertFalse(status["inbox_hook"])
+            auth.assert_called_once_with(self.a)
+        self.assertFalse((self.a / "specs").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

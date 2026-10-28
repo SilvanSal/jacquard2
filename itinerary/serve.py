@@ -79,6 +79,7 @@ import intent
 import problems
 import research_checks
 import feedback
+import projects
 import loop_checks
 import loop_runner
 
@@ -108,12 +109,30 @@ COMMENTS_ROOT_OVERRIDE: Path | None = None # --comments-root DIR (tests): isolat
 STATE_FILES: dict[str, Path] = {}          # --demo-root DIR (tests): a state key built from / into a project copy
 FEEDBACK_ROOT = HERE / "feedback"         # central viewer feedback, including testing the demo
 TESTING = False                            # --testing: the page shows the testing-feedback panel; /__feedback accepts
+PROJECTS = None                            # local registry; selected roots are never a process-global active project
+_picker_lock = threading.Lock()
 GRANOLA_ROOT = Path(os.environ.get("ITINERARY_GRANOLA_ROOT") or str(ROOT.parent.parent / "GRANOLA_VIBECODED"))
 MAX_CHANGE_TARGET_ID = 2000
 
 
 def state_file(rel: str) -> Path:
     return STATE_FILES.get(rel, ROOT / rel)
+
+
+def project_store():
+    global PROJECTS
+    if PROJECTS is None:
+        PROJECTS = projects.Store(projects.default_store())
+    return PROJECTS
+
+
+def register_target(record):
+    store = project_store()
+    key = store.state_key(record)
+    with _lock:
+        TARGETS[key] = Path(record["path"])
+        STATE_FILES[key] = store.state_path(record)
+    return key
 
 
 def platform_name() -> str:
@@ -160,7 +179,12 @@ def regenerate(rel: str):
             return
         _last[rel] = time.time()
         try:
-            bs.build(repo, state_file(rel))
+            data = bs.build(repo, state_file(rel))
+            if rel.startswith("itinerary/projects/"):
+                project_id = rel.split("/")[2]
+                data["root"] = f"/__project_files/{project_id}/"
+                data["project_path"] = str(repo)
+                bs.write_atomic(state_file(rel), data)
         except Exception as e:  # never break serving; the old state.json stays
             sys.stderr.write(f"itinerary: state rebuild failed: {e!r}\n")
             return False
@@ -231,18 +255,29 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         rel = self._rel()
+        if rel in ("itinerary/", "itinerary/index.html") and not urlsplit(self.path).query:
+            self.send_response(302)
+            self.send_header("Location", "/itinerary/home.html")
+            self.end_headers()
+            return
+        if rel.startswith("__project_files/"):
+            self._project_file(rel)
+            return
         if rel == "__config":
             self._config()
             return
         if rel in ("", "index.html"):
             self.send_response(302)
-            self.send_header("Location", "/itinerary/")
+            self.send_header("Location", "/itinerary/home.html")
             self.end_headers()
             return
         if self._hidden(rel) or ".." in rel.split("/"):
             self.send_error(404, "Not served (hidden path)")
             return
         if rel in TARGETS:
+            if not TARGETS[rel].is_dir():
+                self.send_error(404, "The project folder is no longer available")
+                return
             regenerate(rel)
             if rel in STATE_FILES:          # a test copy: its state lives outside the served folder
                 try:
@@ -284,18 +319,48 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(403, {"ok": False, "error": "local pages only"})
             return
         self._json(200, {"token": TOKEN, "platform": platform_name(), "actions": ["reveal", "open"],
-                         "folders": True, "editor": bool(shutil.which("code")), "testing": TESTING})
+                         "folders": True, "editor": bool(shutil.which("code")), "testing": TESTING,
+                         "projects": True})
 
-    def _resolve(self, raw: str) -> Path | None:
+    def _project_file(self, rel):
+        if not self._local_host():
+            self.send_error(403)
+            return
+        parts = rel.split("/", 2)
+        if len(parts) != 3:
+            self.send_error(404)
+            return
+        key = f"itinerary/projects/{parts[1]}/state.json"
+        root = TARGETS.get(key)
+        path = parts[2]
+        target = actions.confine(root, path) if root and not self._hidden(path) else None
+        if target is None or not target.is_file():
+            self.send_error(404)
+            return
+        try:
+            body = target.read_bytes()
+        except OSError:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        # Project source is data, never active same-origin HTML or JavaScript.
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _resolve(self, raw: str, project_root=None) -> Path | None:
         """An existing, non-hidden file or folder inside the project folder (not the folder itself) — else None."""
         if not isinstance(raw, str) or not raw or "\x00" in raw or len(raw) > 1024:
             return None
+        base = Path(project_root or ROOT).resolve()
         cand = Path(raw)
         if not cand.is_absolute():
-            cand = ROOT / raw.lstrip("/\\")
+            cand = base / raw.lstrip("/\\")
         try:
             target = cand.resolve(strict=True)
-            rel = target.relative_to(ROOT.resolve()).as_posix()
+            rel = target.relative_to(base).as_posix()
         except (OSError, ValueError, RuntimeError):
             return None
         if rel in ("", ".") or not (target.is_file() or target.is_dir()) or self._hidden(rel):
@@ -352,6 +417,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         route = self._rel()
+        if route == "__projects":
+            self._projects()
+            return
         if route == "__action":
             self._action()
             return
@@ -386,7 +454,11 @@ class Handler(SimpleHTTPRequestHandler):
         if action not in ("reveal", "open"):
             self._json(400, {"ok": False, "error": "unknown action"})
             return
-        target = self._resolve(req.get("path"))
+        key = self._state_key(req.get("state"))
+        if key is None:
+            self._json(400, {"ok": False, "error": "unknown project"})
+            return
+        target = self._resolve(req.get("path"), TARGETS[key])
         if target is None:
             self._json(403, {"ok": False, "error": "not a file or folder inside this project"})
             return
@@ -396,6 +468,62 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(500, {"ok": False, "error": f"could not start the {'file manager' if action == 'reveal' else 'app'} ({e.__class__.__name__})"})
             return
         self._json(200, {"ok": True, "action": action, "kind": "folder" if target.is_dir() else "file"})
+
+    def _projects(self):
+        req = self._guarded_json(MAX_ACTION_BODY)
+        if req is None:
+            return
+        if not isinstance(req, dict):
+            self._json(400, {"ok": False, "error": "expected an object"})
+            return
+        store = project_store()
+        try:
+            op = req.get("operation")
+            if op == "ai-status":
+                key = self._state_key(req.get("state"))
+                if key is None:
+                    raise projects.ProjectError("Unknown project.")
+                root = TARGETS[key]
+                hook = False
+                for settings in (root / ".claude/settings.json", root / ".claude/settings.local.json",
+                                 Path.home() / ".claude/settings.json"):
+                    try:
+                        hook = hook or "itinerary-inbox" in json.dumps(json.loads(settings.read_text(encoding="utf-8")).get("hooks", {}))
+                    except (OSError, ValueError, AttributeError):
+                        pass
+                try:
+                    loop_runner.auth(root)
+                    login = "Claude Code subscription login verified."
+                except changes.ChangeError as exc:
+                    login = str(exc)
+                self._json(200, {"ok": True, "inbox_hook": hook, "message": login + " " + (
+                    "An inbox hook is configured. Requests are consumed on your next message in that project's Claude Code session; this check does not establish a live connection."
+                    if hook else "No Grex inbox hook was found. Copy the reviewed investigation request into Claude, or configure the inbox hook. Local analysis needs no AI login or API key.")})
+                return
+            if op == "list":
+                records = [{**r, "available": Path(r["path"]).is_dir()} for r in store.records()]
+                self._json(200, {"ok": True, "projects": records})
+                return
+            if op == "pick":
+                if not _picker_lock.acquire(blocking=False):
+                    raise projects.ProjectError("A folder picker is already open.")
+                try:
+                    path = projects.pick_folder()
+                finally:
+                    _picker_lock.release()
+                self._json(200, {"ok": True, "path": path, "cancelled": path is None})
+                return
+            if op not in ("open", "create"):
+                raise projects.ProjectError("Unknown project operation.")
+            record = store.create(req.get("path"), req.get("idea"), ROOT) if op == "create" else store.register(req.get("path"))
+            key = register_target(record)
+            _last.pop(key, None)
+            if regenerate(key) is False:
+                raise projects.ProjectError("The local scan failed. Check that the folder is readable.")
+            self._json(200, {"ok": True, "project": record, "state": key.removeprefix("itinerary/"),
+                             "url": "/itinerary/?state=" + key.removeprefix("itinerary/") + "&view=graph" + ("" if op == "create" else "&map=code")})
+        except (projects.ProjectError, OSError) as exc:
+            self._json(400, {"ok": False, "error": str(exc)})
 
     def _feedback(self):
         if not TESTING:
@@ -1170,8 +1298,13 @@ def main() -> int:
     ap.add_argument("--feedback-root", default=None, help="save testing feedback in this folder (default itinerary/feedback)")
     ap.add_argument("--granola-root", default=None, help="reuse this Granola project's offline Parakeet transcription setup")
     ap.add_argument("--testing", action="store_true", help="show the testing-feedback panel")
+    ap.add_argument("--project-store", default=None, help="local project registry and analysis cache directory")
     args = ap.parse_args()
-    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE, FEEDBACK_ROOT, GRANOLA_ROOT, TESTING
+    global INBOX_OVERRIDE, COMMENTS_ROOT_OVERRIDE, FEEDBACK_ROOT, GRANOLA_ROOT, TESTING, PROJECTS
+    PROJECTS = projects.Store(Path(args.project_store) if args.project_store else projects.default_store())
+    for record in PROJECTS.records():
+        if Path(record["path"]).is_dir():
+            register_target(record)
     TESTING = args.testing
     if args.feedback_root:
         FEEDBACK_ROOT = Path(args.feedback_root).resolve()
@@ -1195,6 +1328,8 @@ def main() -> int:
         print(f"itinerary: cannot listen on port {args.port} ({e}). Already running? Try --port 8766.", file=sys.stderr)
         return 1
     for rel in TARGETS:
+        if rel.startswith("itinerary/projects/"):
+            continue  # Recent projects are indexed on demand, not all at startup.
         if rel == "itinerary/state.json" or (ROOT / rel).parent.is_dir():
             regenerate(rel)
             _last.pop(rel, None)

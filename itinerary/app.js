@@ -170,6 +170,7 @@
   // No pipeline to show: the header has no phase bar, the list shows the project's regions (top-level folders) and
   // a region's page its files with their imports and calls (state.json `structure`, MODEL.md).
   const plainMode = () => !!(STATE && STATE.mode === 'plain');
+  const softwareMode = () => plainMode() || (GRAPH ? GRAPH.mapKind === 'code' : params.get('map') === 'code');
   let SX = null;           // structure index, rebuilt when the state changes
   function structIndex() {
     if (SX && SX.state === STATE) return SX;
@@ -272,6 +273,18 @@
 
   // ───────── boot / polling ─────────
   async function boot() {
+    if (window.ItineraryProjects) window.ItineraryProjects.init({state:()=>STATE, stateParam:()=>STATE_URL, config:()=>CONFIG,
+      software:softwareMode,
+      switchView(kind) {
+        if (!STATE || (kind==='workflow' && plainMode())) return;
+        window.ItineraryProblems?.close();
+        stack=[]; CELLS=[]; autoSel=false;
+        if (!graphMode()) setMode('graph');
+        if (!GRAPH) renderGraph();
+        GRAPH?.closeLens({silent:true}); GRAPH?.closeCell({instant:true,focus:false}); GRAPH?.closeRegion({instant:true,focus:false});
+        GRAPH?.setMap(kind==='software'?'code':'pipeline',{instant:true});
+        renderAll(); navSoon();
+      }});
     try {
       const r = await fetch('stages.json', { cache: 'no-store' });
       CAT = await r.json();
@@ -314,7 +327,7 @@
       config: () => CONFIG, reloadConfig: loadConfig, selection: () => window.ItineraryActions ? [...window.ItineraryActions.ids] : [],
       navigation: () => JSON.parse(JSON.stringify(stack))});
     const qs = params.get('stage'), qp = params.get('piece'), qph = params.get('phase'), ql = params.get('lens'), qr = params.get('region');
-    if (qr && plainMode() && structIndex().region.has(qr) && !graphMode()) { stack = [{ sel: { type: 'region', id: qr } }]; autoSel = false; }
+    if (qr && softwareMode() && structIndex().region.has(qr) && !graphMode()) { stack = [{ sel: { type: 'region', id: qr } }]; autoSel = false; }
     else if (qr && graphMode() && (plainMode() || params.get('map') === 'code') && structIndex().region.has(qr)) pendingMapOpen = { type: 'region', id: qr };
     else if (ql && /^[\w./ -]+$/.test(ql) && !ql.split('/').includes('..')) {
       // ?lens=<project path>: the Document lens on that file (on the map, or in the list view's pane)
@@ -350,7 +363,7 @@
 
   async function localAction(action, path, btn, okMsg) {
     if (!CONFIG) return;
-    const body = { action, path };
+    const body = { action, path, state: STATE_URL };
     if (params.get('editor') === 'code') body.editor = 'code';     // opt-in: open in VS Code instead of the default app
     let msg;
     try {
@@ -451,11 +464,11 @@
     app.dataset.mode = graphMode() ? 'graph' : 'list';
     app.dataset.view = viewName();
     // plain mode: the code map (graph.js buildStructure); the placeholder only says why when there is no structure
-    const noMap = plainMode() && !structIndex().regions.length;
+    const noMap = softwareMode() && !structIndex().regions.length;
     $('graph').hidden = !graphMode() || noMap;
     if ($('plain-map')) $('plain-map').hidden = !(graphMode() && noMap);
     $('steps').hidden = graphMode();
-    $('steps').setAttribute('aria-label', plainMode() ? 'Regions' : 'Phases');
+    $('steps').setAttribute('aria-label', softwareMode() ? 'Regions' : 'Phases');
     $('master-foot').hidden = graphMode();
     // the graph keeps its zoom / pan under the panel; tell it how much of it the panel covers
     if (GRAPH && graphMode() && was !== app.dataset.view) {
@@ -491,7 +504,7 @@
   let pendingMapOpen = null;   // a ?phase= / ?stage= link into the graph: opened on the map once it is drawn
   function renderGraph() {
     if (!graphMode() || !M) return;      // not before the view model exists (statuses would be wrong, and cached)
-    if (plainMode() && !structIndex().regions.length) { renderPlainMap(); return; }
+    if (softwareMode() && !structIndex().regions.length) { renderPlainMap(); return; }
     if (!GRAPH) GRAPH = window.ItineraryGraph.create($('graph'), graphApi);
     // (redrawn at most every 10 min while nothing changes, so a long wait trembles harder as it goes on)
     const key = stateKey + '|' + (CAT ? CAT.version : '') + '|' + Math.floor(Date.now() / 600000);
@@ -698,7 +711,7 @@
       if (n.kind === 'region') return `Region ${n.label}: ${plural(n.count, 'file')}${n.landmark ? `, ${plural(n.links, 'connection')} with this region` : ''}.${when ? ' ' + cap(when) + '.' : ''} Opens the region.`;
       return `File ${n.path}.${when ? ' ' + cap(when) + '.' : ''} ${structLang(n.path) ? 'Opens its imports and calls.' : 'Opens its connections.'}`;
     },
-    mapChange: (k) => { if (window.ItineraryChanges) window.ItineraryChanges.mapChanged(k); navSoon(); },
+    mapChange: (k) => { if (window.ItineraryChanges) window.ItineraryChanges.mapChanged(k); renderHeader(); navSoon(); },
     pieceState: (id) => { const s = pieceStatusOf(id); return s === 'blocked' ? 'waiting' : s === 'current' ? 'current' : s === 'done' ? 'done' : 'future'; },
     aria: (n) => {
       if (n.kind === 'stage') return `${n.stage.title}: ${graphStatus(n)}. Phase ${CAT.phases.indexOf(n.phase) + 1}, ${n.phase.title}. Opens the step.`;
@@ -901,7 +914,7 @@
     }
   }
   function currentSel() {
-    if (plainMode()) {
+    if (softwareMode()) {
       // the region that changed last (what the list would show first if it were sorted by time)
       const r = structIndex().regions.slice().sort((a, b) => String((b.el.time || {}).finished || '').localeCompare(String((a.el.time || {}).finished || '')))[0];
       return r ? { type: 'region', id: r.key } : null;
@@ -919,7 +932,7 @@
     const p = new URLSearchParams(location.search);
     p.delete('stage'); p.delete('piece'); p.delete('phase'); p.delete('region');
     // the code map on a Jacquard project (graph.js reads ?map=code when it starts)
-    if (GRAPH && graphMode() && !plainMode() && GRAPH.mapKind === 'code') p.set('map', 'code'); else if (GRAPH || plainMode()) p.delete('map');
+    if (softwareMode() && !plainMode()) p.set('map', 'code'); else if (GRAPH || plainMode()) p.delete('map');
     const t = stack.find((e) => e.sel) && [...stack].reverse().find((e) => e.sel && !e.file);
     const c = graphMode() && CELLS[CELLS.length - 1];
     if (t && !(autoSel && stack.length === 1)) p.set(['piece', 'phase', 'region'].includes(t.sel.type) ? t.sel.type : 'stage', t.sel.id);
@@ -1186,6 +1199,7 @@
   // phase answers "what exactly, right now" (piece, step, who, how long). So the line names no piece or step.
   function statusLine() {
     if (!STATE) return { text: 'Not started yet — the phases light up once the project starts.' };
+    if (STATE.mode_reason?.startsWith('new Jacquard workspace') && STATE.current?.source==='workspace') return {where:'Workspace ready',rest:'Start Jacquard in Claude Code',live:false};
     // plain mode: no phases to count; what the files say instead
     if (plainMode()) { const last = STATE.structure && STATE.structure.last_change; return { where: 'plain repository', ago: valid(last) ? last : null }; }
     const c = STATE.current;
@@ -1225,7 +1239,9 @@
         <div class="hero-name"><h1 class="wordmark"><button type="button" class="wordmark-home" data-crumb="0" aria-label="grex — back to the project overview" title="Back to the project overview"><span lang="la">grex</span></button><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub">${esc(name)}</p></div>
         <div class="hero-side"><span class="pb-slot"></span>${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
-    if (STATE && !plainMode()) html += progressBar('');
+    html += '<div class="project-tools-slot"></div>';
+    const softwareView = softwareMode();
+    if (STATE && !plainMode() && !softwareView) html += progressBar('');
     // (the map's layout switch, key and appearance live in the map's own "Map view" menu — graph.js)
     const where = whereHtml();
     html += `<div class="where">${where}</div>`;
@@ -1244,6 +1260,7 @@
     } else html += notes.join('');
     $('hero').innerHTML = html;
     if (window.ItineraryProblems) window.ItineraryProblems.mount($('hero').querySelector('.pb-slot'));
+    if (window.ItineraryProjects) window.ItineraryProjects.mount($('hero').querySelector('.project-tools-slot'));
     $('hero').querySelector(':scope > .where')._html = where;
     drawSpans();
     fitTrails();
@@ -1827,8 +1844,8 @@
     if (!CAT) return;
     if (!M) M = buildModel();
     const skip = document.querySelector('.skip');
-    if (skip) skip.textContent = plainMode() ? 'Skip to the regions' : 'Skip to the phases';
-    if (plainMode()) { renderRegions(); return; }
+    if (skip) skip.textContent = softwareMode() ? 'Skip to the regions' : 'Skip to the phases';
+    if (softwareMode()) { renderRegions(); return; }
     let h = '<ol class="phases">';
     for (const p of M.phases) {
       const st = p.view;
@@ -1863,7 +1880,7 @@
     const sc = scroller();
     const keep = opts.scroll == null ? sc.scrollTop : opts.scroll;
     if (!t) {
-      el.innerHTML = isWide() ? `<div class="detail-empty"><p>${plainMode() ? 'Choose a region on the left to see its files.' : 'Choose a step on the left to see what happened there.'}</p></div>` : '';
+      el.innerHTML = isWide() ? `<div class="detail-empty"><p>${softwareMode() ? 'Choose a region on the left to see its files.' : 'Choose a step on the left to see what happened there.'}</p></div>` : '';
       return;
     }
     if (LENS_PANE && !t.lens) { LENS_PANE.destroy(); LENS_PANE = null; }
@@ -1888,7 +1905,7 @@
     const label = prev ? prev.label : graphMode() ? 'Map' : !isWide() ? 'Overview' : null;
     if (!label) return '';
     // narrow: the header (and its phase bar and trail) is hidden while a detail is open, so they come along here
-    const bar = !isWide() && !graphMode() && STATE && M && !plainMode() ? progressBar('d') : '';
+    const bar = !isWide() && !graphMode() && STATE && M && !softwareMode() ? progressBar('d') : '';
     const trail = L.length ? trailHtml(L) : '';
     return `<div class="detail-bar"><div class="detail-bar-row"><button type="button" class="back" data-back aria-label="Back to ${esc(label)}">${ICON.back}<span>${esc(label)}</span></button>${!isWide() && !graphMode() ? `<span class="bar-project">${esc(projectName())}</span>` : ''}</div>${bar}<div class="where">${trail}</div></div>`;
   }
@@ -2210,7 +2227,7 @@
       Object.values((STATE && STATE.stages) || {}).forEach((e) => (e.files || []).forEach((f) => FILES.map.set(f.path, f)));
       ((STATE && STATE.other_files) || []).forEach((f) => FILES.map.set(f.path, f));
       // plain mode: the structure's files (their last change, their absolute path)
-      if (plainMode()) structIndex().byId.forEach((e) => { if (e.kind === 'file' && !FILES.map.has(e.path)) FILES.map.set(e.path, { path: e.path, abs: e.abs, time: e.time && e.time.finished }); });
+      if (softwareMode()) structIndex().byId.forEach((e) => { if (e.kind === 'file' && !FILES.map.has(e.path)) FILES.map.set(e.path, { path: e.path, abs: e.abs, time: e.time && e.time.finished }); });
     }
     return FILES.map.get(path) || { path };
   }
@@ -2456,7 +2473,7 @@
     const fi = v.base === 'pipeline' ? {} : fileInfo(v.path);
     // a code file (connections.json `languages`): read as source, with line numbers
     const lang = v.base === 'pipeline' ? null : (((STATE && STATE.connections && STATE.connections.files) || {})[v.path] || {}).lang
-      || (plainMode() ? structLang(v.path) : null) || null;
+      || (softwareMode() ? structLang(v.path) : null) || null;
     const kind = v.base === 'pipeline' ? 'Pipeline instructions' : lang ? `Code · ${lang}` : /\.md$/i.test(v.path) ? 'Document' : /\.json$/i.test(v.path) ? 'Data file' : 'Text file';
     const updated = fi.time ? `Last changed ${fmtDay(fi.time)}` : '';
     el.innerHTML = detailBar() + `<article class="detail-inner reader">

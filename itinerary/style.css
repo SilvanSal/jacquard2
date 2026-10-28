@@ -1,3 +1,48 @@
+/* Project entry and shared navigation. */
+.project-home { overflow-y: auto; height: auto; min-height: 100dvh; }
+.project-welcome { max-width: 660px; margin: 9vh auto; padding: 24px; }
+.project-welcome h1 { font-size: 34px; letter-spacing: -.04em; }
+.project-welcome h1 span { font-size: 23px; font-weight: 400; color: var(--muted); }
+.project-welcome h2 { font-size: 25px; margin-top: 42px; }
+.project-welcome p { line-height: 1.6; color: var(--muted); }
+:is(.project-welcome,.project-dialog,.project-nav) :is(button,input,a) { font: inherit; }
+:is(.project-welcome,.project-dialog,.project-nav) button { cursor: pointer; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 7px; padding: 8px 12px; }
+:is(.project-welcome,.project-dialog,.project-nav) button:disabled { opacity: .45; cursor: default; }
+:is(.project-welcome,.project-dialog,.project-nav) :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:is(.project-welcome,.project-dialog) .project-primary { background: var(--text); color: var(--surface); }
+.project-path-entry { margin-top: 18px; color: var(--muted); }
+.project-path-entry summary { cursor: pointer; }
+.project-path-entry label { display: block; margin-top: 14px; }
+.project-path-row { display: flex; gap: 8px; margin-top: 6px; }
+.project-path-row input { min-width: 0; flex: 1; border: 1px solid var(--border-strong); border-radius: 7px; padding: 10px; background: var(--surface); color: var(--text); }
+.project-local-note { font-size: 13px; }
+.project-recent { display: flex; flex-direction: column; text-align: left; width: 100%; gap: 4px; margin-bottom: 8px; }
+.project-recent span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.project-demo { display: inline-block; margin-top: 28px; color: var(--muted); }
+.project-new { margin: 26px 0; }
+.project-new summary { cursor: pointer; font-weight: 600; }
+.project-new label { display: block; margin: 15px 0 6px; }
+.project-new :is(input,textarea) { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; }
+.project-new p { font-size: 13px; }
+.project-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 8px; font-size: 12px; }
+.project-nav a { color: var(--muted); text-decoration: none; margin-right: 6px; }
+.project-view-tabs { display: flex; gap: 2px; padding: 2px; background: var(--surface-2); border-radius: 8px; }
+.project-view-tabs button { border: 0; padding: 5px 10px; background: transparent; }
+.project-view-tabs button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+.project-nav > button { padding: 6px 10px; }
+.project-nav .project-analysis-info { margin-left: auto; color: var(--muted); border: 0; font-size: 11px; }
+.project-dialog { width: min(640px,calc(100vw - 32px)); max-height: calc(100dvh - 48px); box-sizing: border-box; padding: 22px; border: 1px solid var(--border-strong); border-radius: 14px; color: var(--text); background: var(--surface); box-shadow: 0 12px 50px #0003; }
+.project-dialog::backdrop { background: #0004; }
+.project-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.project-dialog h2 { margin: 0; font-size: 22px; }
+.project-dialog p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.project-dialog h3 { font-size: 14px; margin-top: 22px; }
+.project-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+.project-dialog small { color: var(--muted); }
+.project-dialog :is(code,pre) { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.project-dialog li { margin: 12px 0; font-size: 13px; line-height: 1.6; }
+.project-diagram { display: flex; flex-direction: column; text-align: left; width: 100%; gap: 5px; margin-bottom: 7px; }
+.project-diagram span { color: var(--muted); font-size: 12px; }
 /* Quick testing feedback: small closed surface, local context and capture on demand. */
 .fb-widget { position: fixed; right: 16px; bottom: calc(16px + var(--tray-h, 0px)); z-index: 25; font-size: 13px; }
 .fb-widget [hidden] { display: none !important; }

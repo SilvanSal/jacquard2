@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Open software · grex</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+  <script defer src="projects-ui.js"></script>
+</head>
+<body class="project-home">
+  <main id="project-home" class="project-welcome">
+    <h1>grex <span>/ɡrɛks/ n.</span></h1>
+    <h2>What are you working on?</h2>
+    <p>Open your software to explore its structure, understand a behaviour, or follow its Jacquard workflow.</p>
+    <form id="project-open-form">
+      <button type="button" id="project-pick" class="project-primary">Choose software folder…</button>
+      <details class="project-path-entry"><summary>Or enter a folder path</summary>
+        <label for="project-path">Software folder</label>
+        <div class="project-path-row"><input id="project-path" name="path" autocomplete="off" placeholder="C:\Projects\my-app"><button type="submit">Open</button></div>
+      </details>
+    </form>
+    <p class="project-local-note">The initial scan runs locally. No API key, AI call, or execution of your software.</p>
+    <p id="project-status" role="status" aria-live="polite"></p>
+    <details class="project-new"><summary>Start a new project with Jacquard…</summary>
+      <form id="project-create-form">
+        <label for="project-new-path">New project folder</label>
+        <input id="project-new-path" autocomplete="off" placeholder="C:\Projects\my-new-app" required>
+        <label for="project-idea">What do you want to build?</label>
+        <textarea id="project-idea" rows="3" maxlength="16000" required></textarea>
+        <p>Creates a new folder with your idea and Jacquard setup instructions. No AI runs until you start your Claude Code session; its normal questions and approvals still apply.</p>
+        <button type="submit">Create and open workspace</button>
+      </form>
+    </details>
+    <section id="project-recents" hidden><h3>Recent projects</h3><div id="project-recent-list"></div></section>
+    <a class="project-demo" href="/itinerary/?state=demo/state.json&view=graph">Explore the example project ›</a>
+  </main>
+</body>
+</html>

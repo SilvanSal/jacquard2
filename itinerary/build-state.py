@@ -1297,6 +1297,7 @@ class Builder:
                     waiting_for += f" (open: {resume['unanswered']})"
 
         # 4. per-stage status + decisions
+        workspace_ready = self.mode["reason"].startswith("new Jacquard workspace") and not running and not cont_stage
         cur_idx = self.order.index(current)
         in_loop = current in loop_ids
         stages_out = {}
@@ -1322,6 +1323,8 @@ class Builder:
                 status = "done" if d else "pending"
             if status == "current" and waiting_for:
                 status = "blocked"
+            if workspace_ready:
+                status = "pending"
             entry = {"status": status, "inferred": bool(inferred and status == "done"),
                      "files": ev[sid]["files"], "checklist": ev[sid]["checklist"],
                      "decisions": [], "facts": [], "warnings": []}
@@ -1363,6 +1366,8 @@ class Builder:
         current_out = {"stage": current, "source": source, "slice": cur_slice if (in_loop or current in loop_ids) else None,
                        "frontier": frontier, "waiting_for": waiting_for, "waiting_since": waiting_since, "note": note,
                        "session_log_last": self.session_log_last(feature)}
+        if workspace_ready:
+            current_out.update(stage=None, source="workspace", note="Workspace ready. Start Jacquard in Claude Code; no stage has run yet.")
         try:       # the model (itinerary/MODEL.md); like every extractor, it must never stop the page from updating
             model = ModelBuilder(self, stages_out, slices_out, out_runs, current_out, conn, other_files, feature,
                                  next((s for s in slices_out if s["id"] == cur_slice), None)).build()
@@ -2491,6 +2496,12 @@ def detect_mode(root: Path, catalogue: dict | None = None) -> dict:
             hit = None
         if hit is not None:
             return {"mode": "jacquard", "reason": f"{hit.relative_to(root).as_posix()} exists (the result of “{title}”)"}
+    try:
+        workspace = json.loads((root / "specs/grex-workspace.json").read_text(encoding="utf-8"))
+        if workspace.get("version") == 1 and workspace.get("kind") == "jacquard-new-project":
+            return {"mode": "jacquard", "reason": "new Jacquard workspace; stage completion still comes only from stage artifacts"}
+    except (OSError, ValueError, AttributeError):
+        pass
     return {"mode": "plain", "reason": "no pipeline records (no stage results such as specs/constitution.md, "
                                       "no specs/.pipeline-state/continue.md)"}
 
