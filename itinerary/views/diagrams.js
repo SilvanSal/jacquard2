@@ -335,8 +335,10 @@
       const items = list.map(u => ({u, d: Math.max(c - half, Math.min(c + half, neighbourC(u.e, u.end)))})).sort((p, q) => p.d - q.d);
       const k = items.length, sep = k > 1 ? Math.min(P.portSep, 2 * half / (k - 1)) : 0;
       const p = isotonic(items.map(i => i.d), Array(Math.max(0, k - 1)).fill(sep), items.map(() => 1));
-      let shift = 0; if (p[0] < c - half) shift = c - half - p[0]; if (p[k - 1] + shift > c + half) shift = c + half - p[k - 1];
-      items.forEach((it, i) => { it.u.e[it.u.end] = p[i] + shift; });
+      // Bound the isotonic solution in separation-adjusted coordinates. A single
+      // translation cannot fit a solution whose span exceeds the node's side.
+      const low = c - half, high = c + half - Math.max(0, k - 1) * sep;
+      items.forEach((it, i) => { it.u.e[it.u.end] = Math.max(low, Math.min(high, p[i] - i * sep)) + i * sep; });
     }
     // dummies within a few px of the port run straight from it (no tiny jogs); stop at the first one that is further away
     const canMove = (x, to) => {
@@ -456,6 +458,21 @@
     }
     const lanes = laneCount ? model.lanes.map((lane, k) => ({...lane, c0: laneX[k], c1: laneX[k] + laneW[k]})) : [];
     const total = {c: maxC + shiftC + P.margin, l: maxL + P.margin};
+    // A declaration-only class view often has no inheritance links. Lay these
+    // independent boxes on a compact shelf grid instead of one unreadable row.
+    if (!E.length && N.length > 2 && !laneCount) {
+      const columns = Math.min(3, Math.ceil(Math.sqrt(N.length)));
+      const widths = Array.from({length:columns}, (_,c)=>Math.max(...N.filter((_,i)=>i%columns===c).map(n=>n.box.w)));
+      let y=P.margin;
+      for(let start=0;start<N.length;start+=columns) {
+        let x=P.margin;
+        const row=N.slice(start,start+columns);
+        row.forEach((n,c)=>{n.box={...n.box,x,y};x+=widths[c]+P.nodeGap;});
+        y+=Math.max(...row.map(n=>n.box.h))+P.nodeGap;
+      }
+      const width=widths.reduce((a,b)=>a+b,0)+(columns-1)*P.nodeGap+2*P.margin;
+      return {nodes:N,edges:E,lanes,width,height:y-P.nodeGap+P.margin,down,failedSide};
+    }
     return {nodes: N, edges: E, lanes, width: down ? total.c : total.l, height: down ? total.l : total.c, down, failedSide};
   }
 

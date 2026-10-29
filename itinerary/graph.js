@@ -2610,7 +2610,10 @@
     function highlight(id) {
       if (!id) { routeNotice.hidden = true; routeClient.cancel(); pendingRoute = null; }
       const nb0 = id && G && G.adj.get(id);
-      const n = nb0 && G.byId.get(id);
+      const candidate = nb0 && G.byId.get(id);
+      // The opened folder's heading is a navigation landmark, not a file with
+      // an empty neighbourhood. Focusing it must not fade every source file.
+      const n = candidate?.kind === 'rtitle' ? null : candidate;
       hlOwner = n ? (n.kind === 'stage' ? n.sid : n.owner) : null;
       // pointing: the node, what it is related to and its own file tree (the rest dims); a cell: its neighbourhood
       const rel = n && !svg.classList.contains('is-cellmode') ? related(n) : null;
@@ -3818,7 +3821,7 @@
     }
 
     function ensureVisible(n) {
-      if (!n) return;
+      if (!n || n.kind === 'rtitle') return;
       const p = screenOf(n), m = 50;
       if (p.x < m || p.x > visW() - m - 110 || p.y < m || p.y > H - PADB - m) animateTo(contain(centreOn(n, Math.max(view.k, 0.85), 40, 20)), 300);
     }

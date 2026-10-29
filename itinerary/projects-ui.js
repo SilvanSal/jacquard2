@@ -99,7 +99,8 @@
     library.innerHTML=`<header><h2>Diagrams</h2><button type="button" data-close aria-label="Close diagrams">×</button></header>
       <p>Local code views update automatically. Questions and planned designs sit alongside them. Each view carries its sources.</p>
       <div class="project-library-tools"><span>Questions & stage views</span><span class="pb-slot"></span></div>
-      <div class="project-diagram-list">${groups.filter(p=>(p.views || []).length).map(p=>`<section><h3>${esc(p.title)}</h3>${p.views.map(v=>`<button type="button" class="project-diagram" data-collection="${esc(p.id)}" data-kind="${p.collectionKind}" data-view="${esc(v.id)}"><strong>${esc(v.title || v.question || v.view_id)}</strong><span>${esc(v.notation_name || v.notation)} · ${evidenceLabel(v)}</span></button>`).join('')}</section>`).join('') || '<p>No saved diagrams yet. The Software map already shows locally extracted structure. Ask about a specific behaviour to compose an explanatory diagram.</p>'}</div>
+      <div class="project-diagram-list">${groups.filter(p=>(p.views || []).length).map(p=>`<section><h3>${esc(p.title)}</h3>${p.views.map(v=>`<button type="button" class="project-diagram" data-collection="${esc(p.id)}" data-kind="${p.collectionKind}" data-view="${esc(v.id)}"><strong>${esc(v.title || v.question || v.view_id)}</strong><span>${esc(v.notation_name || v.notation)} · ${evidenceLabel(v)}</span></button>`).join('')}</section>`).join('') || '<p>No saved diagrams yet. The Software map already shows locally extracted structure. Ask about a specific behaviour to compose an explanatory diagram.</p>'}
+      <details class="project-diagram-coverage"><summary>Activity, sequence and execution logs</summary><p>UML activity and sequence, state machines and BPMN can be drawn from a reviewed behaviour investigation. Select a behaviour using “Explain a behaviour…” below. File dependencies alone do not describe its control flow.</p><p>Execution-log import is not implemented yet. The Jacquard workflow shows recorded development stages, not your application’s runtime activity.</p></details></div>
       <footer><button type="button" data-investigate class="project-primary">Explain a behaviour…</button><small>Uses Claude · review the request before sending</small></footer>`;
     library.querySelector('[data-close]').onclick=()=>library.close();
     window.ItineraryProblems.mount(library.querySelector('.pb-slot'));
@@ -141,6 +142,14 @@
     help.querySelector('[data-copy]').onclick=async()=>{try{await navigator.clipboard.writeText(prompt);help.querySelector('[data-status]').textContent='Copied. Paste it into Claude Code in your project folder.';}catch{help.querySelector('[data-status]').textContent='Select and copy the instruction above.';}};
     help.showModal();
   }
+  function showWorkflowInfo() {
+    help ||= dialog('Jacquard workflow');
+    help.setAttribute('aria-label','Jacquard workflow');
+    help.innerHTML=`<header><h2>Jacquard workflow</h2><button type="button" data-close aria-label="Close workflow information">×</button></header><p>This software folder has no Jacquard stage records. There is no recorded build workflow to display yet.</p><p>This view follows research, architecture, specifications and implementation as Jacquard builds a project. It is separate from your software’s own business processes and runtime logs.</p><p>To understand an existing behaviour, open Diagrams and choose “Explain a behaviour…”. To begin a new build, start a Jacquard project from Home.</p><footer><button type="button" data-diagrams>Explore diagrams</button><a href="/itinerary/home.html">Home · choose or create a project</a></footer>`;
+    help.querySelector('[data-close]').onclick=()=>help.close();
+    help.querySelector('[data-diagrams]').onclick=()=>{help.close();showLibrary();};
+    help.showModal();help.querySelector('[data-close]').focus();
+  }
   window.ItineraryProjects={
     init(value){api=value;},
     get libraryOpen(){return !!library?.open;},
@@ -148,10 +157,15 @@
       if(!api || !slot)return;
       const workflow=api.state()?.mode!=='plain';
       const active=window.ItineraryProblems?.where();
-      slot.innerHTML=`<nav class="project-nav" aria-label="Project views"><div class="project-view-tabs vtoggle" role="group" aria-label="Workspace"><button type="button" class="vt" data-software aria-pressed="${api.software()}">Software</button><button type="button" class="vt" data-workflow aria-pressed="${!api.software()}" ${workflow?'':'disabled'} title="${workflow?'Jacquard stages and recorded work':'This project has no Jacquard workflow records'}">Workflow</button></div><button type="button" class="project-nav-action" data-diagrams>Diagrams <span class="project-count">${collections().reduce((n,p)=>n+(p.views || []).length,0)}</span></button><button type="button" class="project-analysis-info" data-info aria-label="Local analysis and AI" title="What runs locally, and what uses Claude"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg><span class="project-info-label">Analysis & AI</span></button>${active?'<div class="project-context"><span class="pb-slot"></span></div>':''}</nav>`;
+      slot.innerHTML=`<nav class="project-nav" aria-label="Project views"><div class="project-view-tabs vtoggle" role="group" aria-label="Workspace"><button type="button" class="vt" data-software aria-pressed="${api.software()}">Software</button><button type="button" class="vt" data-workflow aria-pressed="${!api.software()}" title="${workflow?'Jacquard stages and recorded work':'About Jacquard workflow · no stage records in this folder'}">Workflow</button></div><button type="button" class="project-nav-action" data-diagrams>Diagrams <span class="project-count">${collections().reduce((n,p)=>n+(p.views || []).length,0)}</span></button><a class="project-nav-action" href="/itinerary/home.html">Home</a><button type="button" class="project-analysis-info" data-info aria-label="Local analysis and AI" title="What runs locally, and what uses Claude"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg><span class="project-info-label">Analysis & AI</span></button>${active?'<div class="project-context"><span class="pb-slot"></span></div>':''}</nav>`;
       slot.querySelector('[data-software]').onclick=()=>api.switchView('software');
-      slot.querySelector('[data-workflow]').onclick=()=>api.switchView('workflow');
+      slot.querySelector('[data-workflow]').onclick=()=>workflow?api.switchView('workflow'):showWorkflowInfo();
       slot.querySelector('[data-diagrams]').onclick=showLibrary;slot.querySelector('[data-info]').onclick=showHelp;
+      if(api.software() && api.graphMode() && !active?.view) {
+        const note=document.createElement('p');note.className='project-map-note';
+        note.textContent='File connections · dots are files, lines are detected dependencies. Select a file to inspect its neighbours; use List to browse by name.';
+        slot.append(note);
+      }
       if(api.state()?.mode_reason?.startsWith('new Jacquard workspace')) {
         const start=document.createElement('button');start.type='button';start.className='project-start';start.textContent='Start Jacquard…';start.onclick=showStart;
         slot.querySelector('nav').append(start);

@@ -288,11 +288,19 @@
     const seg = (id, label, extra = '') => `<button type="button" class="pv-seg${extra}" data-pv="${esc(id)}" aria-pressed="${(viewId || '') === id}">${label}</button>`;
     let h = `<span class="pv-pin" aria-hidden="true">Views</span><div class="pv-segs" role="group" aria-label="Show">`;
     h += seg('', 'Map');
+    const classPages = p.automatic ? vs.filter(v=>v.notation==='uml.class') : [];
+    const activeClass = classPages.find(v=>v.id===viewId);
     for (const v of vs) {
+      if (classPages.length>1 && v.notation==='uml.class') {
+        if (v!==classPages[0]) continue;
+        h += seg(activeClass?.id || v.id, 'UML classes');
+        continue;
+      }
       const label = `<span class="pv-seg-t">${esc(v.title || v.question || v.view_id)}</span>${v.notation_name ? `<span class="pv-seg-n"> · ${esc(v.notation_name)}</span>` : ''}${v.valid ? '' : '<span class="pv-seg-bad"> · invalid</span>'}`;
       h += seg(v.id, label, v.valid ? '' : ' is-invalid');
     }
     h += '</div>';
+    if(activeClass && classPages.length>1) h += `<select class="pv-page-select" aria-label="Class diagram page">${classPages.map(v=>`<option value="${esc(v.id)}"${v.id===viewId?' selected':''}>${esc(v.title)}</option>`).join('')}</select>`;
     if (!vs.length) {
       h += isStageDesign(p) ? '<span class="pv-none">No views in this design.</span>' : (p.investigation || pending[p.id])
         ? '<span class="pv-wait"><span class="pv-dot" aria-hidden="true"></span>Views being prepared…</span>'
@@ -563,7 +571,9 @@
       const padding = getComputedStyle(box);
       const fit = Math.min((box.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight) - 8) / w,
         (box.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom) - 8) / h);
-      k = z === 'auto' ? Math.min(1, Math.max(current()?.automatic ? 0.1 : 0.7, fit)) : Math.max(0.3, Math.min(3, fit));
+      const view = views(current()).find(v=>v.id===id);
+      const minimum = current()?.automatic ? (view?.notation==='uml.class' ? 0.85 : 0.1) : 0.7;
+      k = z === 'auto' ? Math.min(1, Math.max(minimum, fit)) : Math.max(0.3, Math.min(3, fit));
       if (!isFinite(k) || k <= 0) k = 1;
     }
     zoom[id] = z === 'auto' ? undefined : z;
@@ -701,6 +711,7 @@
     el.row = document.getElementById('problem-row');
     el.sheet = document.getElementById('pv-sheet');
     el.row.addEventListener('click', onRowClick);
+    el.row.addEventListener('change', event=>{if(event.target.matches('.pv-page-select'))showView(event.target.value);});
     el.sheet.addEventListener('click', onSheetClick);
     el.sheet.addEventListener('change', onResearchChecksChange);
     document.addEventListener('keydown', onDiagramKey, true);

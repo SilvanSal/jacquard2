@@ -274,7 +274,7 @@
   // ───────── boot / polling ─────────
   async function boot() {
     if (window.ItineraryProjects) window.ItineraryProjects.init({state:()=>STATE, stateParam:()=>STATE_URL, config:()=>CONFIG,
-      software:softwareMode, refreshHeader:renderHeader,
+      software:softwareMode, graphMode, refreshHeader:renderHeader,
       switchView(kind) {
         if (!STATE || (kind==='workflow' && plainMode())) return;
         window.ItineraryProblems?.close();
@@ -482,6 +482,8 @@
 
   function setMode(m) {
     if (m === MODE || (m === 'graph' && !window.ItineraryGraph)) return;
+    const selectedRegion = softwareMode() ? (MODE==='graph' ? GRAPH?.region : viewedSel()?.type==='region' ? viewedSel().id : null) : null;
+    if(selectedRegion) navReady=false; // changing representation must not step back over the folder's history entry
     // the map's cell and lens close with it (they are levels of the map)
     if (GRAPH && MODE === 'graph') { GRAPH.closeLens({ silent: true }); GRAPH.closeCell({ instant: true, focus: false }); GRAPH.closeRegion({ instant: true, focus: false }); }
     MODE = m;
@@ -489,6 +491,10 @@
     try { localStorage.setItem(VIEW_KEY, m); } catch (e) { /* not remembered: fine */ }
     // leaving or entering the graph closes whatever detail was open (the list picks its own on wide screens)
     stack = []; autoSel = false;
+    if(selectedRegion) {
+      if(m==='graph') pendingMapOpen={type:'region',id:selectedRegion};
+      else stack=[{sel:{type:'region',id:selectedRegion}}];
+    }
     const p = new URLSearchParams(location.search);
     if (m === 'graph') p.set('view', 'graph'); else p.delete('view');
     const q = p.toString().replace(/%2F/gi, '/');
@@ -496,6 +502,7 @@
     ensureSelection();
     syncUrl();
     renderAll({ restore: true });
+    if(selectedRegion) navInit();
     const b = document.querySelector(`[data-viewmode="${m}"]`);
     if (b) b.focus({ preventScroll: true });
   }
@@ -753,7 +760,7 @@
     cellFocus: (f) => {
       CELLS = !f ? [] : !f.stage ? [f] : CELLS[0] && !CELLS[0].stage && CELLS[0].phase === f.phase ? [CELLS[0], f] : [f];
       setFx(f);
-      if (f && window.ItineraryProblems && window.ItineraryProblems.hideView) window.ItineraryProblems.hideView();
+      if (f && !navBoot && window.ItineraryProblems && window.ItineraryProblems.hideView) window.ItineraryProblems.hideView();
       navSoon();
     },
     navChange: () => navSoon(),

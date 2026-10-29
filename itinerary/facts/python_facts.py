@@ -15,6 +15,52 @@ _STATE_NAME = re.compile(r"(?:^|_)(?:status|state|phase|lifecycle)(?:$|_)", re.I
 _ROUTE_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "route"}
 
 
+def _class_members(node: ast.ClassDef, rel: str, lines: list[str]) -> dict:
+    """Declared members only: no execution, inferred types or inherited copies."""
+    attributes, operations = {}, []
+    def evidence(item):
+        return [{"path": rel, "line": item.lineno, "snippet": _snippet(lines, item.lineno)}]
+    def field(item, target, instance=False):
+        if isinstance(target, ast.Name) and not instance:
+            name = target.id
+        elif instance and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) and target.value.id == instance:
+            name = target.attr
+        else:
+            return
+        member = {"name": name, "evidence": evidence(item)}
+        if isinstance(item, ast.AnnAssign):
+            member["type"] = ast.unparse(item.annotation)
+        if name not in attributes or "type" in member:
+            attributes[name] = member
+    def assignments(items, receiver):
+        for item in items:
+            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            if isinstance(item, (ast.Assign, ast.AnnAssign)):
+                for target in item.targets if isinstance(item, ast.Assign) else [item.target]:
+                    field(item, target, receiver)
+            assignments(ast.iter_child_nodes(item), receiver)
+    for item in node.body:
+        if isinstance(item, (ast.Assign, ast.AnnAssign)):
+            for target in item.targets if isinstance(item, ast.Assign) else [item.target]:
+                field(item, target)
+        elif isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            decorators = {_dotted(d) for d in item.decorator_list}
+            if decorators & {"property", "functools.cached_property", "cached_property"}:
+                attributes[item.name] = {"name": item.name, "evidence": evidence(item),
+                    **({"type": ast.unparse(item.returns)} if item.returns else {})}
+            elif not any(d.endswith((".setter", ".deleter")) for d in decorators):
+                params = ast.unparse(item.args)
+                if "staticmethod" not in decorators:
+                    params = re.sub(r"^(?:self|cls)(?:\s*,\s*|$)", "", params)
+                operations.append({"name": item.name, "params": params, "evidence": evidence(item),
+                    **({"returns": ast.unparse(item.returns)} if item.returns else {})})
+            positional = item.args.posonlyargs + item.args.args
+            if positional and not decorators & {"staticmethod", "classmethod"}:
+                assignments(item.body, positional[0].arg)
+    return {"attributes": list(attributes.values()), "operations": operations}
+
+
 def _stable_id(kind: str, path: str, line: int, column: int, name: str) -> str:
     key = f"{kind}\0{path}\0{line}\0{column}\0{name}".encode("utf-8")
     return f"py-{kind}-{hashlib.sha256(key).hexdigest()[:12]}"
@@ -399,7 +445,8 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
                               "kind": kind, "path": rel, "line": node.lineno, "name": node.name,
                               "qualified_name": qualified, "snippet": _snippet(lines, node.lineno),
                               **({"bases": [_dotted(b) for b in node.bases],
-                                  "resolved_bases": [resolve_call(_dotted(b), mod, None, None, set(), set()) for b in node.bases]} if kind == "class" else {})})
+                                  "resolved_bases": [resolve_call(_dotted(b), mod, None, None, set(), set()) for b in node.bases],
+                                  **_class_members(node, rel, lines)} if kind == "class" else {})})
                 is_enum = kind == "class" and any(
                     _dotted(base).split(".")[-1] in {"Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
                     for base in node.bases

@@ -3,6 +3,22 @@
 Implemented 2026-10-28 after the product review exposed the missing path from the desktop shortcut to real software.
 Follow-up work the same day fixes nested Python imports, adds automatic code diagrams, and aligns the new controls with the existing UI.
 
+## Browser review · 29 October 2026
+
+The user review exposed failures that the earlier renderer geometry checks missed:
+
+- Dense dependency fan-out could put ports outside their source/target boxes. The isotonic port allocator now constrains positions in separation-adjusted coordinates. A new regression checks that both ends of every dense dependency route touch the appropriate box border.
+- Restoring a `region` underneath a deep-linked `pview` called the ordinary cell-focus callback and closed the diagram. Initial navigation restoration now preserves the diagram; subsequent deliberate map navigation still closes it.
+- Focusing a region heading faded all files and could move the camera to the heading. Headings now preserve the whole-map emphasis and fit. List/Graph switches retain an explicitly selected software region.
+- The homepage was unreachable because the previously managed server had stopped. It was restarted with the existing hidden background launch mechanism; a Home link now makes project entry explicit inside the viewer.
+- Workflow was an unexplained disabled control. On folders without Jacquard records it now opens an explanation with links to diagrams and project entry. It does not invent completed development stages or confuse them with application execution.
+- Python UML projections now include directly declared class fields, instance assignments, properties and methods, with per-member source citations. Annotation types are displayed as written; unknown types stay unspecified. Nested helpers, assignments on other receivers and synthesized/inherited methods are not presented as declared members.
+- All indexed classes are reachable on numbered pages of up to 8, with application classes before tests. Each class shows at most 12 fields and 12 methods, with omissions disclosed. Pages share one compact UML selector. Disconnected boxes use a shelf grid, and initial zoom keeps member text readable; Fit remains available.
+
+The inspected `phase3_compliance_execution` folder has 92 indexed Python class declarations. The earlier 8-name diagram was an incomplete projection, not evidence that the source had no members.
+
+**Still a product gap:** the default force-layout network explains file connectivity only. It is not a business architecture map, control-flow diagram or execution log. Fixing fading and framing does not solve semantic comprehension of a 215-file folder. The next substantial map improvement should introduce navigable package/subfolder structure and purpose-focused views, rather than add more undifferentiated dots. Activity/sequence/state/BPMN renderers already exist, but automatic behaviour extraction/investigation and runtime-log ingestion need explicit source/trace contracts. The diagram library now states these availability boundaries. Do not describe runtime logging as implemented, or describe static imports as observed execution.
+
 ## User path
 
 1. Open Grex: choose a software folder, reopen a recent folder, start a new Jacquard workspace, or explicitly explore the demo.

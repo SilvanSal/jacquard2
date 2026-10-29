@@ -56,7 +56,7 @@ def collect(root, structure, catalog):
         if not nodes:
             return
         spec = {"view_id": key, "title": title, "question": explanation or title,
-                "notation": notation, "why_this_notation": "Direct local projection of source declarations; no inferred runtime behaviour.",
+                "notation": notation, "why_this_notation": {"code.dependencies": "Each box is a source file or folder. A → B means A imports, calls or references B; this is not an execution timeline.", "uml.class": "UML classes with declared fields, properties, methods and resolved inheritance. Types appear only when annotated in source.", "er.diagram": "Tables, columns and primary keys explicitly declared in SQL."}[notation],
                 "elements": nodes, "edges": edges,
                 "excluded": ([{"what": f"{omitted} other items", "why": "Kept small for readability. Use the Software map and other region views to explore the rest."}] if omitted else []),
                 "uncertainties": [{"what": "Runtime behaviour and dynamic dependencies", "why": "Static extraction does not run the application or establish which path executes."}]}
@@ -64,7 +64,7 @@ def collect(root, structure, catalog):
             spec["uncertainties"].append({"what": "Analysis coverage", "why": "The index has explicit extraction or evidence limits; some items or evidence are not included."})
         errors = viewspec.validate_document(spec, catalog)
         group["views"].append({"id": f"view:{group['id']}/{key}", "view_id": key, "title": title,
-            "question": spec["question"], "notation": notation, "notation_name": {"code.dependencies": "code dependencies", "uml.class": "class", "er.diagram": "ER"}[notation],
+            "question": spec["question"], "notation": notation, "notation_name": {"code.dependencies": "File dependencies", "uml.class": "UML class diagram", "er.diagram": "ER diagram"}[notation],
             "automatic": True, "valid": not errors, "errors": errors, "error_count": len(errors),
             "file": "local analysis", "line": 1, "spec": spec})
 
@@ -109,16 +109,23 @@ def collect(root, structure, catalog):
         if links:
             dependencies(group, "dependencies", "Source dependencies", selected_files, links)
         classes = [f for f in class_facts if "file:"+f["path"] in selected_files]
-        chosen = sorted(classes, key=lambda f: (-int(files["file:"+f["path"]].get("centrality",0)), f["path"], f["line"]))[:8]
-        by_name = {f["qualified_name"]: f for f in chosen}
-        nodes = [{"id": f["id"],"kind":"class","label":f["name"],"model_ref":"file:"+f["path"],"evidence":[f["id"]]} for f in chosen]
-        edges = []
-        for f in chosen:
-            for parent in f.get("resolved_bases", []):
-                if parent in by_name:
-                    edges.append({"id":"base-"+_key(f["id"]+parent),"kind":"generalization","from":f["id"],"to":by_name[parent]["id"],"evidence":[f["id"]]})
-        add(group,"classes","Class declarations","uml.class",nodes,edges,len(classes)-len(chosen),
-            "Which classes and statically resolved inheritance declarations are present in this folder?")
+        ordered = sorted(classes, key=lambda f: ("tests" in Path(f["path"]).parts or Path(f["path"]).name.startswith("test_"), f["path"], f["line"]))
+        for offset in range(0, len(ordered), 8):
+            chosen = ordered[offset:offset+8]
+            by_name = {f["qualified_name"]: f for f in chosen}
+            nodes = [{"id": f["id"],"kind":"class","label":f["name"],"model_ref":"file:"+f["path"],"evidence":[f["id"]],
+                      "attributes": f.get("attributes", [])[:12], "operations": f.get("operations", [])[:12]} for f in chosen]
+            edges = []
+            for f in chosen:
+                for parent in f.get("resolved_bases", []):
+                    if parent in by_name:
+                        edges.append({"id":"base-"+_key(f["id"]+parent),"kind":"generalization","from":f["id"],"to":by_name[parent]["id"],"evidence":[f["id"]]})
+            member_omissions = sum(max(0,len(f.get(k,[]))-12) for f in chosen for k in ("attributes","operations"))
+            suffix = f" · {offset+1}–{offset+len(chosen)} of {len(ordered)}" if len(ordered)>8 else ""
+            add(group,"classes" if not offset else "classes-"+str(offset//8+1),"Classes & members"+suffix,"uml.class",nodes,edges,len(classes)-len(chosen)+member_omissions,
+                f"Classes & members{suffix} · {label}")
+            if len(ordered)>8:
+                group["views"][-1]["spec"]["excluded"].append({"what": "Other classes and inheritance outside this page", "why": "Open the other numbered UML class diagrams in this collection. Each page shows up to 8 classes; up to 12 fields and 12 methods per class."})
         tables = [f for f in facts if f.get("kind")=="table" and "file:"+f["path"] in selected_files]
         chosen_tables = sorted(tables,key=lambda f:(f["path"],f["name"]))[:8]
         nodes=[]

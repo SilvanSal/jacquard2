@@ -34,6 +34,37 @@ class PythonFactsTests(unittest.TestCase):
         self.assertEqual(first["facts"], sorted(first["facts"], key=lambda f: (f["path"], f["line"], f["kind"], f["id"])))
         self.assertTrue(all(f["id"].startswith("py-") for f in first["facts"]))
 
+    def test_class_members_include_fields_properties_and_methods_without_nested_leaks(self):
+        self.put("model.py", """class Item:
+    count: int
+    category = 'item'
+    def __init__(self, name: str):
+        self.name: str = name
+        self.cache = {}
+        other.foreign = 1
+        def helper():
+            self.hidden = True
+    @property
+    def title(self) -> str:
+        return self.name
+    @title.setter
+    def title(self, value):
+        self.name = value
+    @staticmethod
+    def create(value: str) -> 'Item': pass
+    def run(self, active: bool = True) -> bool: pass
+""")
+        item = next(f for f in extract(self.root)["facts"] if f["kind"] == "class")
+        attributes = {a["name"]: a for a in item["attributes"]}
+        self.assertEqual(set(attributes), {"count", "category", "name", "cache", "title"})
+        self.assertEqual(attributes["count"]["type"], "int")
+        self.assertEqual(attributes["title"]["type"], "str")
+        self.assertNotIn("type", attributes["cache"])
+        operations = {o["name"]: o for o in item["operations"]}
+        self.assertEqual(set(operations), {"__init__", "create", "run"})
+        self.assertEqual(operations["run"]["params"], "active: bool=True")
+        self.assertTrue(all(m["evidence"][0]["path"] == "model.py" for m in item["attributes"]+item["operations"]))
+
     def test_nested_projects_resolve_package_imports_within_their_own_root(self):
         for project in ("first", "second"):
             self.put(f"{project}/pyproject.toml", "[project]\nname = 'example'\n")

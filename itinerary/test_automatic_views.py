@@ -62,6 +62,18 @@ class AutomaticViewsTests(unittest.TestCase):
     def test_empty_project_does_not_invent_a_diagram(self):
         self.assertEqual(self.build()['automatic_views'],[])
 
+    def test_every_class_has_a_page_and_members_keep_their_own_evidence(self):
+        self.put('model.py','\n'.join(f'class Item{i}:\n    value: int\n    def run(self, count: int) -> bool: pass\n' for i in range(17)))
+        views=[v for g in self.build()['automatic_views'] for v in g['views'] if v['notation']=='uml.class']
+        self.assertEqual(len(views),3)
+        self.assertTrue(all(v['valid'] for v in views), [(v['title'],v['errors']) for v in views])
+        classes=[n for v in views for n in v['spec']['elements']]
+        self.assertEqual(len({n['id'] for n in classes}),17)
+        self.assertEqual(classes[0]['attributes'][0]['type'],'int')
+        self.assertEqual(classes[0]['operations'][0]['name'],'run')
+        self.assertEqual(classes[0]['operations'][0]['returns'],'bool')
+        self.assertEqual(classes[0]['attributes'][0]['evidence'][0]['line'],2)
+
 
 if __name__=='__main__':
     unittest.main()

@@ -60,6 +60,19 @@ function checkRoutesAvoidNodes(r, view, name) {
   }
 }
 
+test('dependency lines stay attached to box borders with dense fan-in and fan-out', () => {
+  const elements=Array.from({length:10},(_,i)=>node('n'+i,'file'));
+  const pairs=[[0,2],[0,3],[0,4],[0,8],[0,9],[1,2],[1,3],[1,4],[1,8],[1,9],[2,5],[2,8],[2,9],[3,5],[3,8],[3,9],[4,6],[4,8],[4,9],[5,8],[5,9],[6,8],[6,9]];
+  const edges=pairs.map(([a,b],i)=>({id:'e'+i,kind:'imports',from:'n'+a,to:'n'+b,evidence:ev,label:'imports'}));
+  const r=render({notation:'code.dependencies',question:'Dependencies',elements,edges});
+  const border=(p,b)=>((Math.abs(p[0]-b.x)<.1 || Math.abs(p[0]-b.x-b.width)<.1) && p[1]>=b.y-.1 && p[1]<=b.y+b.height+.1) || ((Math.abs(p[1]-b.y)<.1 || Math.abs(p[1]-b.y-b.height)<.1) && p[0]>=b.x-.1 && p[0]<=b.x+b.width+.1);
+  for(const route of r.routes) {
+    const edge=edges.find(e=>e.id===route.id);
+    assert.ok(border(route.points[0],r.boxes.find(b=>b.id===edge.from)),edge.id+' source attached');
+    assert.ok(border(route.points.at(-1),r.boxes.find(b=>b.id===edge.to)),edge.id+' target attached');
+  }
+});
+
 const REAL = ['examples/items-table.json', 'examples/pantry-item-class.json', 'examples/best-before-lineage.json', 'examples/construct-item-activity.json'];
 const FIXTURES = ['fixtures/er-notation.json', 'fixtures/class-notation.json', 'fixtures/activity-notation.json'];
 const ALL = [];
