@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -100,21 +101,39 @@ class Store:
         return f"itinerary/projects/{record['id']}/state.json"
 
 
-def pick_folder() -> str | None:
+def pick_folder(initial: str | None = None) -> str | None:
     """Explicit user-invoked native picker, in a separate UI process."""
     if sys.platform != "win32":
         raise ProjectError("Enter the folder path below. The native picker currently supports Windows.")
-    script = """[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms
-$picker = New-Object System.Windows.Forms.FolderBrowserDialog
-$picker.Description = 'Choose the software folder to open in Grex'
-$picker.ShowNewFolderButton = $false
-try { if ($picker.ShowDialog() -eq 'OK') { [Console]::Write($picker.SelectedPath) } }
-finally { $picker.Dispose() }
+    bundled = Path(sys.executable).resolve().parents[1] / "native/powershell/pwsh.exe"
+    runtime = str(bundled) if bundled.is_file() else shutil.which("pwsh.exe")
+    if not runtime:
+        raise ProjectError("The modern folder chooser needs PowerShell 7. Enter or paste the folder path instead.")
+    env = os.environ.copy()
+    env.pop("GREX_PICKER_INITIAL", None)
+    if isinstance(initial, str) and len(initial) < 2048:
+        candidate = Path(initial).expanduser()
+        if candidate.is_absolute() and candidate.is_dir():
+            env["GREX_PICKER_INITIAL"] = str(candidate.resolve())
+    script = """$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName PresentationFramework
+$picker = [Microsoft.Win32.OpenFolderDialog]::new()
+$picker.Title = 'Choose software folder · Grex'
+$picker.Multiselect = $false
+$picker.ClientGuid = [Guid]'d6b7164b-bf41-46e8-998a-46623a3f63a0'
+if ($env:GREX_PICKER_INITIAL) { $picker.InitialDirectory = $env:GREX_PICKER_INITIAL }
+if ($picker.ShowDialog()) { [Console]::Write($picker.FolderName) }
 """
     try:
-        result = subprocess.run(["powershell.exe", "-NoProfile", "-STA", "-Command", script],
-                                capture_output=True, timeout=180, creationflags=subprocess.CREATE_NO_WINDOW)
+        # The desktop launcher hides its console. Override its inherited show state
+        # for the common dialog; CREATE_NO_WINDOW still suppresses a console window.
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 1  # SW_SHOWNORMAL
+        result = subprocess.run([runtime, "-NoProfile", "-STA", "-Command", script],
+                                capture_output=True, timeout=180, creationflags=subprocess.CREATE_NO_WINDOW,
+                                startupinfo=startup, env=env)
     except (OSError, subprocess.TimeoutExpired):
         raise ProjectError("The folder picker could not open. Enter the folder path instead.") from None
     if result.returncode:

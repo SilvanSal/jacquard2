@@ -1,0 +1,60 @@
+/* Project entry and the shared, indeterminate local-analysis indicator. */
+.project-entry { width: min(100%, 960px); box-sizing: border-box; margin-block: clamp(24px, 5vh, 56px); padding: 24px 28px; }
+.project-entry-header { margin-bottom: 28px; }
+.project-entry .project-entry-header h2 { margin: 26px 0 6px; font-size: clamp(23px, 2.7vw, 30px); }
+.project-entry-header > p { margin: 0; font-size: 14px; }
+.project-entry-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
+.project-entry-grid:not(:has(#project-recents:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
+.project-entry-panel { min-width: 0; padding: 24px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+.project-entry-caption { min-height: 22px; display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.project-entry .project-entry-panel h3 { margin: 16px 0 6px; color: var(--text); font-size: 18px; font-weight: 550; letter-spacing: -.02em; }
+.project-entry-panel > p { margin: 0 0 22px; font-size: 13px; }
+.project-entry-panel .project-primary { min-height: 40px; padding-inline: 16px; }
+.project-entry .project-local-note { max-width: 36em; margin-top: 20px; font-size: 11px; }
+.project-entry-recents #project-recent-list { max-height: 224px; overflow-y: auto; overscroll-behavior: contain; }
+.project-entry .project-recent { padding: 12px 2px; }
+.project-entry .project-recent:last-child { border-bottom: 0; }
+.project-entry-new { margin: 18px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
+.project-entry-new > summary { width: 100%; box-sizing: border-box; padding: 18px 24px; }
+.project-entry-new > summary > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 16px; }
+.project-entry-new > summary strong { font-size: 13px; font-weight: 550; color: var(--text); }
+.project-entry-new > summary span span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.project-entry-new > form { padding: 0 24px 24px; max-width: 640px; }
+.project-entry-new[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+.project-entry #project-status { margin: 14px 2px; font-size: 12px; overflow-wrap: anywhere; }
+.project-entry-footer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 20px 2px 0; font-size: 11px; color: var(--muted); }
+.project-entry-footer .project-demo { margin: 0; font-size: 11px; }
+.project-entry [hidden], .project-loading[hidden] { display: none !important; }
+
+.project-loading { display: flex; align-items: center; gap: 14px; margin-block: 16px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-md, 8px); color: var(--text); background: var(--surface); }
+#project-boot-loading { position: fixed; top: 28%; left: 50%; transform: translateX(-50%); width: min(460px,calc(100vw - 60px)); box-sizing: border-box; z-index: 20; }
+.project-loading[hidden] .project-loading-voxel { animation-play-state: paused; }
+.project-loading-figure { flex: none; width: 88px; height: 72px; overflow: visible; }
+.project-loading-copy { min-width: 0; }
+.project-loading-title { margin: 0; color: var(--text); font-size: 13px; font-weight: 550; line-height: 1.5; }
+.project-loading-detail { margin: 3px 0 0; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.project-loading-voxel { transform-box: fill-box; transform-origin: center; animation: grex-sponge-reform 3.6s cubic-bezier(.45, 0, .2, 1) infinite; animation-delay: var(--sponge-delay); }
+.project-loading-top { fill: color-mix(in srgb, var(--text) 23%, var(--surface)); stroke: var(--surface); stroke-width: .55; }
+.project-loading-left { fill: color-mix(in srgb, var(--text) 43%, var(--surface)); stroke: var(--surface); stroke-width: .55; }
+.project-loading-right { fill: color-mix(in srgb, var(--text) 63%, var(--surface)); stroke: var(--surface); stroke-width: .55; }
+@keyframes grex-sponge-reform {
+  0%, 12%, 88%, 100% { transform: translate(0, 0) scale(1); opacity: 1; }
+  43%, 54% { transform: translate(var(--sponge-x), var(--sponge-y)) scale(.24); opacity: .22; }
+}
+@media (prefers-reduced-motion: reduce) { .project-loading-voxel { animation: none; } }
+@media (max-width: 700px) {
+  .project-entry { padding: 20px; margin-block: 16px; }
+  .project-entry-grid { grid-template-columns: minmax(0, 1fr); }
+  .project-entry-panel { padding: 20px; }
+  .project-entry-recents #project-recent-list { max-height: 190px; }
+  .project-entry-new > summary { padding: 18px 20px; }
+  .project-entry-new > form { padding: 0 20px 20px; }
+}
+@media (max-width: 380px) {
+  .project-entry { padding-inline: 14px; }
+  .project-entry-panel { padding: 16px; }
+  .project-loading { gap: 8px; padding: 8px; }
+  .project-loading-figure { width: 66px; height: 58px; }
+  .project-entry .project-path-row { flex-wrap: wrap; }
+  .project-entry .project-path-row input { flex-basis: 100%; }
+}

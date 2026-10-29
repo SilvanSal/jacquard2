@@ -177,6 +177,11 @@ def collect(root, structure, catalog):
         group = collection(region, label + " · local")
         group["region"] = region.removeprefix("region:")
         selected_files = {eid: files[eid] for eid in ids}
+        group["file_count"] = len(selected_files)
+        # Keep standalone functions discoverable without pretending they are class methods.
+        group["functions"] = [{key: f[key] for key in ("id", "name", "qualified_name", "path", "line", "snippet") if key in f}
+                              for f in facts if f.get("kind") == "function" and "file:"+f["path"] in selected_files]
+        group["functions"].sort(key=lambda f: (f["path"], f["line"]))
         links = [r for r in relations if r["from"] in selected_files and r["to"] in selected_files]
         if links:
             dependencies(group, "dependencies", "Source dependencies", selected_files, links)
@@ -193,6 +198,7 @@ def collect(root, structure, catalog):
                 f"{title} · {label}")
             spec=group["views"][-1]["spec"]
             spec["why_this_notation"] += f" {len(classes)} indexed classes in this folder; this page shows {len(nodes)} classes and {len(edges)} relationships."
+            spec["why_this_notation"] += " Methods appear below fields; properties appear as fields. Classes without declared methods have an empty methods compartment. Standalone functions are available in Diagrams → Browse functions & methods."
             if not edges:
                 spec["why_this_notation"] += " No resolved inheritance, annotated type use or class construction connects these declarations."
             if len(pages)>1:
@@ -215,4 +221,4 @@ def collect(root, structure, catalog):
         # Column evidence is nested in attributes.
         referenced.update(e for v in group["views"] for item in v["spec"]["elements"] for a in item.get("attributes",[]) for e in a.get("evidence",[]) if isinstance(e,str))
         group["facts"]={key:value for key,value in group["facts"].items() if key in referenced}
-    return [group for group in output if group["views"]]
+    return [group for group in output if group["views"] or group.get("functions")]

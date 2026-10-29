@@ -32,6 +32,7 @@
   let sheetResize = null;
   let renderedViewId = null;
   const scopeOpen = {};
+  const memberDisplay = {};
   const researchCheckRequests = new Map();
   const el = {};
 
@@ -337,7 +338,10 @@
       return;
     }
     if (app) app.setAttribute('data-pview', '');
-    const key = JSON.stringify([v.id, v.spec || v.errors, p.facts && Object.keys(p.facts).length, p.research_checks]);
+    const classView = p.automatic && v.notation === 'uml.class';
+    const memberCount = classView ? v.spec?.elements.reduce((sum,n)=>sum+(n.attributes?.length || 0)+(n.operations?.length || 0),0) : 0;
+    const showMembers = memberDisplay[v.id] ?? memberCount <= 24;
+    const key = JSON.stringify([v.id, v.spec || v.errors, p.facts && Object.keys(p.facts).length, p.research_checks, showMembers]);
     el.sheet.hidden = false;
     if (key === sheetKey && !opts.force) return;
     const previousScope = el.sheet.querySelector('.pv-scope');
@@ -350,9 +354,10 @@
     picked = null;
     const perspective = v.spec && v.spec.perspective;
     const perspectiveLabel = perspective === 'planned' ? 'Planned design' : perspective === 'implemented' ? 'Implementation view' : perspective === 'research' ? 'Recorded research' : '';
+    const description = p.automatic ? (classView ? 'Triangle: inheritance · dashed arrow: a resolved class dependency · select a class for its members and source.' : v.notation==='code.dependencies' ? 'A → B: A imports, calls or references B. Select a box or arrow for source evidence.' : 'Locally indexed declarations · select an item for source evidence.') : v.spec?.why_this_notation;
     const head = `<header class="pv-head"><button type="button" class="pv-close" data-pv-close aria-label="Close diagram">← Back to map</button><div class="pv-head-t"><h2 class="pv-q" tabindex="-1">${esc(v.question || v.title || v.view_id || 'View')}</h2>
-        <p class="pv-why">${perspectiveLabel ? `<span class="pv-chip pv-perspective">${perspectiveLabel}</span>` : ''}${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${v.spec && v.spec.why_this_notation ? esc(v.spec.why_this_notation) : ''}</p></div>
-        ${v.valid ? `<div class="pv-zoom" role="group" aria-label="Zoom"><button type="button" class="pv-z" data-pz="-" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="pv-z pv-zfit" data-pz="fit" title="Fit the view to the sheet">Fit</button><button type="button" class="pv-z" data-pz="+" aria-label="Zoom in" title="Zoom in">+</button></div>` : ''}</header>`;
+        <p class="pv-why">${perspectiveLabel ? `<span class="pv-chip pv-perspective">${perspectiveLabel}</span>` : ''}${v.notation ? `<span class="pv-chip">${esc(v.notation_name || v.notation)}</span>` : ''}${esc(description || '')}</p></div>
+        ${v.valid ? `<div class="pv-zoom" role="group" aria-label="Diagram controls">${classView?`<button type="button" class="pv-z pv-members" data-pv-members aria-pressed="${showMembers}" title="Show or hide fields and methods">Members ${showMembers?'on':'off'}</button>`:''}<button type="button" class="pv-z" data-pz="-" aria-label="Zoom out" title="Zoom out">−</button><button type="button" class="pv-z pv-zfit" data-pz="fit" title="Fit the view to the sheet">Fit</button><button type="button" class="pv-z" data-pz="+" aria-label="Zoom in" title="Zoom in">+</button></div>` : ''}</header>`;
     if (!v.valid) {
       el.sheet.innerHTML = `${head}<div class="pv-body pv-invalid"><p class="pv-err-h">This view spec is not valid, so it is not drawn.</p>
         <p class="pv-err-sub">${esc(v.file)} · checked with <code>views/viewspec.py</code>${v.error_count > (v.errors || []).length ? ` · first ${(v.errors || []).length} of ${v.error_count} problems` : ''}</p>
@@ -370,10 +375,12 @@
     try {
       if (!window.ItineraryViews) throw Error('The view renderer (views/render.js) is not loaded.');
       const facts = Object.values(p.facts || {});
-      result = window.ItineraryViews.render(v.spec, {
+      const shownSpec = classView && !showMembers ? {...v.spec,elements:v.spec.elements.map(n=>({...n,attributes:[],operations:[]}))} : v.spec;
+      const originalItem=item=>v.spec.elements.find(n=>n.id===item.id) || item;
+      result = window.ItineraryViews.render(shownSpec, {
         facts,
-        onInspect: (item, text) => { if (!picked) showEvidence(item, text, false); },
-        onSelect: (item) => { pick(item); },
+        onInspect: (item, text) => { if (!picked) showEvidence(originalItem(item), text, false); },
+        onSelect: (item) => { pick(originalItem(item)); },
       });
       const itemsById = new Map([...(v.spec.elements || []), ...(v.spec.edges || [])].map(item => [item.id, item]));
       const knownIds = modelIds();
@@ -385,6 +392,7 @@
       draw.dataset.w = result.width; draw.dataset.h = result.height;
       if (typeof result.verify === 'function') { const m = result.verify(); if (m && m.length) result.diagnostics = (result.diagnostics || []).concat(m); }
       if (result.inferredNote) { const n = document.createElement('p'); n.className = 'pv-note'; n.textContent = result.inferredNote; el.sheet.querySelector('.pv-foot').prepend(n); }
+      if(classView && !showMembers){const n=document.createElement('p');n.className='pv-note';n.textContent=`Relationships first · ${memberCount} fields and methods are collapsed. Select a class to inspect them, or turn Members on.`;el.sheet.querySelector('.pv-foot').prepend(n);}
       // remember which renderer item a click came from (the renderer reports items, we mark the picked one)
       result.svg.addEventListener('click', (ev) => { const g = ev.target.closest('[data-view-item]'); markPicked(g); });
       result.svg.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') markPicked(ev.target.closest('[data-view-item]')); });
@@ -425,7 +433,7 @@
       ['Open questions', spec.uncertainties || []],
       ['Worth checking next', (comp && comp.likely_missing) || []],
     ];
-    let h = '';
+    let h = p.automatic && spec.why_this_notation ? `<strong>How to read this view</strong><p>${esc(spec.why_this_notation)}</p>` : '';
     if (isResearchChecksView(p, v) && p.research_checks && p.research_checks.available === true) {
       const request = researchCheckRequests.get(researchChecksKey(p));
       const enabled = request && request.pending ? request.enabled : p.research_checks.enabled === true;
@@ -513,9 +521,10 @@
     if (!box || !item) return;
     const ev = evidenceOf(item);
     const assessment = window.ItineraryResearch && window.ItineraryResearch.assessmentText(item);
-    const body = text || ev.map((x) => (x.unresolved ? `Unresolved fact reference: ${x.unresolved}` : `${x.path}:${x.line}${x.snippet ? '\n' + x.snippet : ''}`)).join('\n\n')
+    const members=(item.attributes || []).map(a=>`${a.name}${a.type?': '+a.type:''}`).concat((item.operations || []).map(m=>`${m.name}(${Array.isArray(m.params)?m.params.join(', '):m.params || ''})${m.returns?' → '+m.returns:''}`));
+    const body = (text || ev.map((x) => (x.unresolved ? `Unresolved fact reference: ${x.unresolved}` : `${x.path}:${x.line}${x.snippet ? '\n' + x.snippet : ''}`)).join('\n\n')
       + (item.inferred ? `\n\nInterpretation (${item.confidence}): ${item.reason}` : item.reason ? `\n\nComparison note: ${item.reason}` : '')
-      + (assessment ? '\n\n' + assessment : '');
+      + (assessment ? '\n\n' + assessment : '')) + (members.length?'\n\nDeclared members\n'+members.join('\n'):'');
     box.hidden = false;
     box.querySelector('.pv-ev-n').textContent = item.label || item.id;
     box.querySelector('.pv-ev-b').textContent = body || 'No evidence recorded.';
@@ -535,6 +544,10 @@
   }
   function onSheetClick(e) {
     if (e.target.closest('[data-pv-close]')) { leaveDiagram(); return; }
+    if(e.target.closest('[data-pv-members]')){
+      const button=e.target.closest('[data-pv-members]');memberDisplay[viewId]=button.getAttribute('aria-pressed')!=='true';
+      delete zoom[viewId];renderSheet({force:true});el.sheet.querySelector('[data-pv-members]')?.focus({preventScroll:true});return;
+    }
     const z = e.target.closest('[data-pz]');
     if (z) { const v = viewId; const cur = currentZoom(); const s = z.dataset.pz; applyZoom(v, s === 'fit' ? null : Math.max(0.3, Math.min(3, cur * (s === '+' ? 1.25 : 0.8)))); return; }
     const open = e.target.closest('[data-pv-open]');

@@ -273,8 +273,9 @@
 
   // ───────── boot / polling ─────────
   async function boot() {
+    window.ItineraryLoading?.set(true,'Loading the local source index and diagrams…',$('project-boot-loading'));
     if (window.ItineraryProjects) window.ItineraryProjects.init({state:()=>STATE, stateParam:()=>STATE_URL, config:()=>CONFIG,
-      software:softwareMode, graphMode, refreshHeader:renderHeader,
+      software:softwareMode, graphMode, refreshHeader:renderHeader, readFile:(path,line)=>readAt(path,{line}),
       switchView(kind) {
         if (!STATE || (kind==='workflow' && plainMode())) return;
         window.ItineraryProblems?.close();
@@ -293,6 +294,7 @@
         ? 'This page has to be opened through its small local server. In the project folder run <code>python itinerary/serve.py</code> and open <code>http://localhost:8765/itinerary/</code> (or ask Claude in the chat to open Grex).'
         : 'Could not load <code>stages.json</code>.');
       $('project-sub').textContent = 'Progress page unavailable';
+      window.ItineraryLoading?.set(false,'',$('project-boot-loading'));
       return;
     }
     // the page manages scroll positions itself (list position, each detail level)
@@ -322,6 +324,7 @@
       navChange: () => navSoon(), changed: () => { if (window.ItineraryActions && window.ItineraryActions.renderTray) window.ItineraryActions.renderTray(); },
       readFile: readAt, basket: () => (window.ItineraryActions ? window.ItineraryActions.ids : []) });
     await Promise.all([poll(), loadConfig()]);
+    window.ItineraryLoading?.set(false,'',$('project-boot-loading'));
     // the testing-feedback panel (feedback-ui.js): only when the page server runs with --testing, else nothing at all
     if (window.ItineraryFeedback) window.ItineraryFeedback.init({state: () => STATE, stateParam: () => STATE_URL,
       config: () => CONFIG, reloadConfig: loadConfig, selection: () => window.ItineraryActions ? [...window.ItineraryActions.ids] : [],
@@ -346,7 +349,8 @@
     if (window.ItineraryChanges) window.ItineraryChanges.update();
     navInit();
     window.addEventListener('resize', fitTrails);
-    setInterval(poll, POLL_MS);
+    setInterval(()=>{if(!document.hidden)poll();}, POLL_MS);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
     setInterval(tick, 10000);
   }
 
@@ -401,7 +405,13 @@
     toastTimer = setTimeout(expire, duration);
   }
 
-  async function poll() {
+  let pollPending = null;
+  function poll() {
+    // A slow scan must not queue another request every three seconds.
+    if (!pollPending) pollPending = pollState().finally(()=>{pollPending=null;});
+    return pollPending;
+  }
+  async function pollState() {
     let text = null, status = 0;
     try {
       const r = await fetch(STATE_URL + (STATE_URL.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
@@ -1243,7 +1253,7 @@
     document.title = `${name} · grex`;
     // the viewer's name as a headword; the project is the line under it
     let html = `<div class="hero-top">
-        <div class="hero-name"><h1 class="wordmark"><button type="button" class="wordmark-home" data-crumb="0" aria-label="grex — back to the project overview" title="Back to the project overview"><span lang="la">grex</span></button><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub"><a class="project-open-link" href="/itinerary/home.html" aria-label="Switch project: ${esc(name)}" title="Choose a different software folder"><span class="project-open-name">${esc(name)}</span><span aria-hidden="true">⌄</span></a></p></div>
+        <div class="hero-name"><h1 class="wordmark"><button type="button" class="wordmark-home" data-crumb="0" aria-label="grex — back to the project overview" title="Back to the project overview"><span lang="la">grex</span></button><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1><p class="hero-feature" id="project-sub"><button type="button" class="project-open-link" data-project-switch aria-label="Switch project: ${esc(name)}" title="Switch project" aria-haspopup="dialog"><span class="project-open-name">${esc(name)}</span><span aria-hidden="true">⌄</span></button></p></div>
         <div class="hero-side">${viewToggle()}${$('live').outerHTML}</div>
       </div>`;
     html += '<div class="project-tools-slot"></div>';

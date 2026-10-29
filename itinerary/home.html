@@ -7,24 +7,41 @@
   <title>Open software · grex</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="project-entry.css">
   <script src="theme.js"></script>
+  <script defer src="project-loading.js"></script>
   <script defer src="projects-ui.js"></script>
 </head>
 <body class="project-home">
-  <main id="project-home" class="project-welcome">
-    <h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1>
-    <h2>What are you working on?</h2>
-    <p>Understand your software, or follow what you’re building.</p>
-    <form id="project-open-form">
-      <button type="button" id="project-pick" class="project-primary">Choose software folder…</button>
-      <details class="project-path-entry"><summary>Or enter a folder path</summary>
-        <label for="project-path">Software folder</label>
-        <div class="project-path-row"><input id="project-path" name="path" autocomplete="off" placeholder="C:\Projects\my-app"><button type="submit">Open</button></div>
-      </details>
-    </form>
-    <p class="project-local-note">The initial scan runs locally. No API key, AI call, or execution of your software.</p>
+  <main id="project-home" class="project-welcome project-entry">
+    <header class="project-entry-header">
+      <h1 class="wordmark"><span lang="la">grex</span><span class="ipa" aria-hidden="true">/ɡrɛks/</span><span class="pos" aria-hidden="true">n.</span></h1>
+      <h2>What are you working on?</h2>
+      <p>Understand your software, or follow what you’re building.</p>
+    </header>
+    <div class="project-entry-grid">
+      <section class="project-entry-panel project-entry-open" aria-labelledby="project-open-heading">
+        <div class="project-entry-caption"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M3 8h18"/></svg><span>Your software</span></div>
+        <h3 id="project-open-heading">Open a project</h3>
+        <p>Explore its structure, dependencies and source.</p>
+        <form id="project-open-form">
+          <button type="button" id="project-pick" class="project-primary">Choose software folder…</button>
+          <details class="project-path-entry"><summary>Or enter a folder path</summary>
+            <label for="project-path">Software folder</label>
+            <div class="project-path-row"><input id="project-path" name="path" autocomplete="off" placeholder="C:\Projects\my-app"><button type="submit">Open</button></div>
+          </details>
+        </form>
+        <p class="project-local-note">Analysis runs locally. No API key, AI call, or execution of your software.</p>
+      </section>
+      <section id="project-recents" class="project-entry-panel project-entry-recents" aria-labelledby="project-recents-heading" hidden>
+        <div class="project-entry-caption">Pick up where you left off</div>
+        <h3 id="project-recents-heading">Recent projects</h3>
+        <div id="project-recent-list"></div>
+      </section>
+    </div>
+    <div data-project-loading hidden></div>
     <p id="project-status" role="status" aria-live="polite"></p>
-    <details class="project-new"><summary>Start a new project with Jacquard…</summary>
+    <details class="project-new project-entry-new"><summary><span><strong>Start something new</strong><span>Build a project with Jacquard</span></span></summary>
       <form id="project-create-form">
         <label for="project-new-path">New project folder</label>
         <input id="project-new-path" autocomplete="off" placeholder="C:\Projects\my-new-app" required>
@@ -34,8 +51,7 @@
         <button type="submit">Create and open workspace</button>
       </form>
     </details>
-    <section id="project-recents" hidden><h3>Recent projects</h3><div id="project-recent-list"></div></section>
-    <a class="project-demo" href="/itinerary/?state=demo/state.json&view=graph">Explore the example project ›</a>
+    <footer class="project-entry-footer"><span>Just looking around?</span><a class="project-demo" href="/itinerary/?state=demo/state.json&view=graph">Explore the example project ›</a></footer>
   </main>
 </body>
 </html>

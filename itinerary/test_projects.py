@@ -1,10 +1,12 @@
 """Selected-project isolation, deterministic opening, and local request boundaries."""
 import functools
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -96,6 +98,33 @@ class ProjectEntryTests(unittest.TestCase):
             self.assertEqual(self.post({"operation": "pick"}, origin="https://other.example")[0], 403)
             picker.assert_not_called()
 
+    def test_picker_returns_selection_or_cancellation_without_opening_or_registering_a_project(self):
+        for selection in (None, str(self.b)):
+            with self.subTest(selection=selection), patch.object(projects, "pick_folder", return_value=selection) as picker:
+                code, result = self.post({"operation": "pick", "initial": str(self.a)})
+                self.assertEqual(code, 200, result)
+                self.assertEqual(result["path"], selection)
+                self.assertEqual(result["cancelled"], selection is None)
+                picker.assert_called_once_with(str(self.a))
+                self.assertFalse(serve._picker_lock.locked(), "the next picker must work after cancellation or selection")
+        self.assertEqual(serve.PROJECTS.records(), [], "selection alone must not start a scan or register a project")
+
+    def test_picker_failure_releases_lock_and_an_already_open_picker_cannot_be_duplicated(self):
+        with patch.object(projects, "pick_folder", side_effect=projects.ProjectError("Picker unavailable")):
+            code, result = self.post({"operation": "pick"})
+            self.assertEqual(code, 400)
+            self.assertEqual(result["error"], "Picker unavailable")
+        self.assertFalse(serve._picker_lock.locked())
+        self.assertTrue(serve._picker_lock.acquire(blocking=False))
+        try:
+            with patch.object(projects, "pick_folder") as picker:
+                code, result = self.post({"operation": "pick"})
+                self.assertEqual(code, 400)
+                self.assertIn("already open", result["error"])
+                picker.assert_not_called()
+        finally:
+            serve._picker_lock.release()
+
     def test_reveal_is_confined_to_the_requested_project(self):
         _, result = self.post({"operation": "open", "path": str(self.a)})
         def reveal(path):
@@ -154,6 +183,43 @@ class ProjectEntryTests(unittest.TestCase):
         self.assertIn(f'--allow-model "{model.resolve().as_posix()}"',context)
         self.assertNotIn('--allow-ids',context)
         self.assertFalse((self.a/'specs/.pipeline-state/inbox.jsonl').exists(),'preview must not queue agent work')
+
+
+@unittest.skipUnless(projects.sys.platform == "win32", "native picker launches only on Windows")
+class NativePickerTests(unittest.TestCase):
+    def test_modern_picker_passes_initial_path_as_data_and_decodes_unicode_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            initial = Path(directory) / "literal $(value) 'quoted'"
+            initial.mkdir()
+            selected = str(Path(directory) / "München software")
+            completed = SimpleNamespace(returncode=0, stdout=("\ufeff" + selected).encode("utf-8"))
+            with patch.object(projects.subprocess, "run", return_value=completed) as run:
+                self.assertEqual(projects.pick_folder(str(initial)), selected)
+            command = run.call_args.args[0]
+            options = run.call_args.kwargs
+            self.assertIn("-STA", command)
+            script = command[-1]
+            self.assertIn("Microsoft.Win32.OpenFolderDialog", script)
+            self.assertNotIn("FolderBrowserDialog", script)
+            self.assertNotIn(str(initial), script, "user paths must never become PowerShell source")
+            self.assertEqual(options["env"]["GREX_PICKER_INITIAL"], str(initial.resolve()))
+            self.assertTrue(options["creationflags"] & subprocess.CREATE_NO_WINDOW)
+
+    def test_cancelled_picker_ignores_missing_or_inherited_initial_directory(self):
+        completed = SimpleNamespace(returncode=0, stdout=b"")
+        with patch.dict(projects.os.environ, {"GREX_PICKER_INITIAL": "inherited-untrusted-path"}), \
+             patch.object(projects.subprocess, "run", return_value=completed) as run:
+            self.assertIsNone(projects.pick_folder("relative/not-a-folder"))
+        self.assertNotIn("GREX_PICKER_INITIAL", run.call_args.kwargs["env"])
+
+    def test_native_picker_errors_offer_the_path_entry_fallback(self):
+        for failure in (SimpleNamespace(returncode=1, stdout=b""), OSError("cannot launch"),
+                        subprocess.TimeoutExpired("picker", 180)):
+            with self.subTest(failure=type(failure).__name__):
+                options = {"side_effect": failure} if isinstance(failure, Exception) else {"return_value": failure}
+                with patch.object(projects.subprocess, "run", **options):
+                    with self.assertRaisesRegex(projects.ProjectError, "Enter the folder path instead"):
+                        projects.pick_folder()
 
 
 if __name__ == "__main__":

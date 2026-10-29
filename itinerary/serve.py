@@ -508,7 +508,7 @@ class Handler(SimpleHTTPRequestHandler):
                 if not _picker_lock.acquire(blocking=False):
                     raise projects.ProjectError("A folder picker is already open.")
                 try:
-                    path = projects.pick_folder()
+                    path = projects.pick_folder(req.get("initial"))
                 finally:
                     _picker_lock.release()
                 self._json(200, {"ok": True, "path": path, "cancelled": path is None})

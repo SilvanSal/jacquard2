@@ -22,7 +22,7 @@
 .project-welcome .project-local-note { font-size: 12px; margin: 12px 0 0; }
 .project-welcome #project-status:empty { display: none; }
 .project-welcome h3 { font-size: 12px; font-weight: 550; color: var(--muted); margin: 26px 0 6px; }
-.project-welcome .project-recent { display: grid; grid-template-columns: minmax(0, 1fr) auto; text-align: left; width: 100%; gap: 3px 16px; margin: 0; padding: 12px 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+:is(.project-welcome,.project-dialog) .project-recent { display: grid; grid-template-columns: minmax(0, 1fr) auto; text-align: left; width: 100%; gap: 3px 16px; margin: 0; padding: 12px 4px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
 .project-recent strong { font-size: 13px; font-weight: 550; }
 .project-recent span { grid-column: 1; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; text-transform: none; }
 .project-recent::after { content: '›'; grid-column: 2; grid-row: 1 / 3; align-self: center; color: var(--faint); font-size: 18px; }
@@ -32,7 +32,7 @@
 .project-new label { display: block; margin: 15px 0 6px; }
 .project-new :is(input,textarea) { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; }
 .project-new p { font-size: 12px; }
-.project-open-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--muted); text-decoration: none; border-radius: 3px; }
+.project-open-link { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--muted); text-decoration: none; border-radius: 3px; font: inherit; text-align: left; background: transparent; border: 0; padding: 0; cursor: pointer; }
 .project-open-link:hover { color: var(--text); }
 .project-open-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 6px; font-size: 12.5px; }
@@ -49,6 +49,14 @@
 .project-nav .project-start { flex-basis: 100%; width: fit-content; padding: 4px 0; font-size: 12px; color: var(--accent); }
 .project-dialog { width: min(600px,calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text); background: var(--surface); font-size: 13px; line-height: 1.5; box-shadow: 0 18px 48px -20px rgba(16,24,40,.38); }
 .project-dialog::backdrop { background: rgba(16,24,40,.22); }
+.project-switch-list { max-height: 38dvh; overflow-y: auto; margin-bottom: 16px; }
+.project-recent[aria-current="true"] strong { color: var(--text); }
+.project-recent[aria-current="true"]::after { content: '✓'; font-size: 13px; }
+.project-dialog.project-functions[open] { display: flex; flex-direction: column; }
+.project-functions > :not(.project-function-list) { flex: none; }
+.project-search { width: 100%; min-width: 0; box-sizing: border-box; margin-top: 6px; padding: 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); }
+.project-function-list { overflow-y: auto; min-height: 0; }
+.project-function code { grid-column: 1; color: var(--text-2); font-size: 11px; }
 .project-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .project-dialog header h2 { min-width: 0; margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.015em; }
 .project-dialog header button { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; color: var(--muted); font-size: 20px; line-height: 1; text-align: center; }
@@ -61,6 +69,13 @@
 .project-library[open] { display: flex; flex-direction: column; overflow: visible; }
 .project-library > :not(.project-diagram-list) { flex: none; }
 .project-library-tools { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+.project-dialog .project-index-coverage { margin: 0 0 8px; padding: 8px 10px; border-left: 2px solid var(--border-strong); font-size: 11px; }
+.project-folder-label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 11px; }
+.project-folder-select { width: 100%; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; }
+.project-dialog .project-folder-note { margin: 8px 0 2px; font-size: 11px; overflow-wrap: anywhere; }
+.project-saved-views { margin: 18px 0 10px; border-top: 1px solid var(--border); padding-top: 14px; }
+.project-saved-views > summary { cursor: pointer; font-weight: 550; }
+.project-saved-views .project-library-tools { margin-top: 12px; }
 .project-library-tools .pb-ctl { position: static; }
 .project-library .pb-menu { left: 0; right: auto; width: min(340px,100%); max-height: min(48dvh,340px); }
 .project-diagram-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
@@ -1800,6 +1815,7 @@ html:has(.app) .ab-composer .ab-md { background: #fafbfc; }
 .pv-z + .pv-z { border-left: 1px solid #e6e8eb; }
 .pv-z:hover { background: #f1f2f4; color: var(--text); }
 .pv-zfit { font-size: 12px; min-width: 48px; font-variant-numeric: tabular-nums; }
+.pv-members { font-size: 11px; font-weight: 500; white-space: nowrap; }
 .pv-body { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .pv-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 16px 12px; }
 .pv-draw svg { display: block; margin: 0 auto; background: #ffffff; }

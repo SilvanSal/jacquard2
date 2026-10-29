@@ -75,6 +75,44 @@ class AutomaticViewsTests(unittest.TestCase):
         self.assertEqual(classes[0]['operations'][0]['returns'],'bool')
         self.assertEqual(classes[0]['attributes'][0]['evidence'][0]['line'],2)
 
+    def test_function_only_folder_keeps_a_source_index_without_inventing_a_class_diagram(self):
+        self.put('helpers.py', 'def compute(value):\n    return value + 1\n')
+        state = self.build()
+        indexed = [g for g in state['automatic_views'] if g.get('functions')]
+        self.assertEqual(len(indexed), 1)
+        self.assertEqual(indexed[0]['views'], [], 'standalone functions are not UML class operations')
+        function = indexed[0]['functions'][0]
+        self.assertEqual(function['name'], 'compute')
+        self.assertEqual(function['path'], 'helpers.py')
+        self.assertEqual(function['line'], 1)
+        self.assertEqual(function['snippet'], 'def compute(value):')
+        self.assertTrue(function['qualified_name'].endswith('.compute'))
+        self.assertTrue(function['id'])
+
+    def test_standalone_functions_are_discoverable_but_class_operations_remain_accurate(self):
+        self.put('results.py', '''from dataclasses import dataclass
+@dataclass
+class Result:
+    value: int
+    @property
+    def doubled(self) -> int:
+        return self.value * 2
+    def as_row(self) -> tuple[int]:
+        return (self.value,)
+def calculate(value: int) -> Result:
+    return Result(value)
+''')
+        state = self.build()
+        functions = [f for g in state['automatic_views'] for f in g.get('functions', [])]
+        self.assertEqual({f['name'] for f in functions}, {'doubled', 'as_row', 'calculate'})
+        self.assertTrue(all(set(f) == {'id', 'name', 'qualified_name', 'path', 'line', 'snippet'} for f in functions))
+        view = next(v['spec'] for g in state['automatic_views'] for v in g['views'] if v['notation'] == 'uml.class')
+        result = next(n for n in view['elements'] if n['label'] == 'Result')
+        self.assertEqual([op['name'] for op in result['operations']], ['as_row'])
+        self.assertIn('doubled', {a['name'] for a in result['attributes']})
+        self.assertIn('Standalone functions', view['why_this_notation'])
+        self.assertIn('properties appear as fields', view['why_this_notation'])
+
     def test_class_type_and_constructor_links_resolve_aliases_and_forward_refs(self):
         self.put('pkg/__init__.py','')
         self.put('pkg/model.py','class Item: pass\nclass Base: pass\n')
