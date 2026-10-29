@@ -801,7 +801,7 @@ page never waits for them) render markdown nicely; offline, files are shown as p
 
 **Windows desktop launcher.** `start-grex.ps1` starts the server quietly on port 8805 with testing feedback
 enabled and opens the project chooser in your default browser. It reuses an already running Grex server.
-The installed **Grex** desktop shortcut runs this script; startup logs are in `%TEMP%\Grex`.
+The installed **Grex** desktop shortcut runs this script and uses `grex.ico`, converted from the supplied sponge illustration; startup logs are in `%TEMP%\Grex`.
 
 **Testing feedback.** Start the viewer with `python itinerary/serve.py --port 8805 --testing` to enable the
 compact bottom-right feedback window. Type or record; transcribed text appears in the same editable field.
