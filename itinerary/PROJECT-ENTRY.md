@@ -5,6 +5,8 @@ Follow-up work the same day fixes nested Python imports, adds automatic code dia
 
 ## Browser review · 29 October 2026
 
+The subsequent whole-app QA and UML relationship correction are recorded in `QA-2026-10-29.md`. Automatic UML now resolves type use and class construction/member calls, groups pages around relationships, and repeats boundary nodes so links are not lost at page breaks. The report also records and tests the external-project agent-tool path fix and separates provider/microphone checks from the completed local tests.
+
 The user review exposed failures that the earlier renderer geometry checks missed:
 
 - Dense dependency fan-out could put ports outside their source/target boxes. The isotonic port allocator now constrains positions in separation-adjusted coordinates. A new regression checks that both ends of every dense dependency route touch the appropriate box border.

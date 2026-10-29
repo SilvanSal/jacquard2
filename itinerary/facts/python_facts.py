@@ -15,7 +15,30 @@ _STATE_NAME = re.compile(r"(?:^|_)(?:status|state|phase|lifecycle)(?:$|_)", re.I
 _ROUTE_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "route"}
 
 
-def _class_members(node: ast.ClassDef, rel: str, lines: list[str]) -> dict:
+def _annotation_targets(node, resolve, depth=0):
+    """Resolve annotation names, including quoted forward refs; never evaluate them."""
+    if node is None or depth > 4:
+        return []
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, str):
+            try:
+                return _annotation_targets(ast.parse(node.value, mode="eval").body, resolve, depth+1)
+            except (SyntaxError, ValueError, RecursionError):
+                pass
+        return []
+    if isinstance(node, (ast.Name, ast.Attribute)):
+        target = resolve(_dotted(node))
+        return [target] if target else []
+    if isinstance(node, ast.Subscript):
+        name = _dotted(node.value).rsplit(".",1)[-1]
+        if name == "Literal":
+            return []
+        part = node.slice.elts[0] if name == "Annotated" and isinstance(node.slice, ast.Tuple) else node.slice
+        return sorted(set(_annotation_targets(node.value, resolve, depth)+_annotation_targets(part, resolve, depth)))
+    return sorted({target for child in ast.iter_child_nodes(node) for target in _annotation_targets(child, resolve, depth)})
+
+
+def _class_members(node: ast.ClassDef, rel: str, lines: list[str], resolve) -> dict:
     """Declared members only: no execution, inferred types or inherited copies."""
     attributes, operations = {}, []
     def evidence(item):
@@ -30,6 +53,7 @@ def _class_members(node: ast.ClassDef, rel: str, lines: list[str]) -> dict:
         member = {"name": name, "evidence": evidence(item)}
         if isinstance(item, ast.AnnAssign):
             member["type"] = ast.unparse(item.annotation)
+            member["type_targets"] = _annotation_targets(item.annotation, resolve)
         if name not in attributes or "type" in member:
             attributes[name] = member
     def assignments(items, receiver):
@@ -48,12 +72,16 @@ def _class_members(node: ast.ClassDef, rel: str, lines: list[str]) -> dict:
             decorators = {_dotted(d) for d in item.decorator_list}
             if decorators & {"property", "functools.cached_property", "cached_property"}:
                 attributes[item.name] = {"name": item.name, "evidence": evidence(item),
-                    **({"type": ast.unparse(item.returns)} if item.returns else {})}
+                    **({"type": ast.unparse(item.returns), "type_targets": _annotation_targets(item.returns, resolve)} if item.returns else {})}
             elif not any(d.endswith((".setter", ".deleter")) for d in decorators):
                 params = ast.unparse(item.args)
                 if "staticmethod" not in decorators:
                     params = re.sub(r"^(?:self|cls)(?:\s*,\s*|$)", "", params)
+                annotations = [a.annotation for a in item.args.posonlyargs+item.args.args+item.args.kwonlyargs]
+                annotations += [a.annotation for a in (item.args.vararg,item.args.kwarg) if a]
+                annotations.append(item.returns)
                 operations.append({"name": item.name, "params": params, "evidence": evidence(item),
+                    "type_targets": sorted({target for a in annotations for target in _annotation_targets(a,resolve)}),
                     **({"returns": ast.unparse(item.returns)} if item.returns else {})})
             positional = item.args.posonlyargs + item.args.args
             if positional and not decorators & {"staticmethod", "classmethod"}:
@@ -446,7 +474,7 @@ def extract(root: str | Path, paths: Iterable[str | Path] | None = None) -> dict
                               "qualified_name": qualified, "snippet": _snippet(lines, node.lineno),
                               **({"bases": [_dotted(b) for b in node.bases],
                                   "resolved_bases": [resolve_call(_dotted(b), mod, None, None, set(), set()) for b in node.bases],
-                                  **_class_members(node, rel, lines)} if kind == "class" else {})})
+                                  **_class_members(node, rel, lines, lambda name: resolve_call(name, mod, None, qualified, set(), set()))} if kind == "class" else {})})
                 is_enum = kind == "class" and any(
                     _dotted(base).split(".")[-1] in {"Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
                     for base in node.bases

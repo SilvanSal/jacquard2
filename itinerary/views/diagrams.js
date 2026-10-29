@@ -168,6 +168,10 @@
     const live = E.filter(e => !e.self);
     const outEdges = new Map(N.map(n => [n.id, []])), indeg = new Map(N.map(n => [n.id, 0]));
     for (const e of live) { outEdges.get(e.a).push(e); indeg.set(e.b, indeg.get(e.b) + 1); }
+    if(model.expandPorts) for(const n of N) {
+      const ports=Math.max(outEdges.get(n.id).length,indeg.get(n.id));
+      n.cs=Math.max(n.cs,(ports-1)*P.portSep+24);
+    }
     for (const n of N) if (n.bar) n.cs = Math.max(64, 20 * Math.max(live.filter(e => e.a === n.id).length, live.filter(e => e.b === n.id).length, 1) + 28);
     // 1. cycle breaking: depth-first from the nodes without incoming edges, in input order
     const mark = new Map();
@@ -555,6 +559,7 @@
     }
     if (view.notation === 'uml.class' || view.notation === 'code.dependencies') {
       model.align = 'start';
+      model.expandPorts = true;
       for (const e of view.elements) {
         const stereo = view.notation === 'code.dependencies' ? e.kind : e.kind === 'interface' ? '«' + 'interface' + '»' : e.kind === 'enumeration' ? '«' + 'enumeration' + '»' : (e.stereotype ? '«' + e.stereotype + '»' : '');
         const title = wrapped(e.label, 24);
@@ -568,10 +573,12 @@
         const literal = m => typeof m === 'string' ? {text: m} : {text: textOf(m && m.name), item: m && m.evidence ? m : null, name: m && m.name};
         const attrs = e.kind === 'enumeration' ? (e.literals || []).map(literal) : (e.attributes || []).map(m => member(m, false));
         const ops = e.kind === 'enumeration' ? [] : (e.operations || []).map(m => member(m, true));
+        for(const m of [...attrs,...ops]) m.lines=wrapped(m.text,60);
         const showMembers = attrs.length || ops.length;
         const head = (stereo ? 16 : 0) + title.length * 17 + 14 + tagRoom(e);
-        const attrH = showMembers && !(e.kind === 'interface' && !attrs.length) ? Math.max(attrs.length * 17 + 12, 20) : 0, opH = showMembers && e.kind !== 'enumeration' ? Math.max(ops.length * 17 + 12, 20) : 0;
-        const w = Math.max(150, lw(title, 13) + 30, stereo ? tw(stereo, 11) + 30 : 0, ...[...attrs, ...ops].map(m => tw(m.text, 12) + 26));
+        const rows=list=>list.reduce((n,m)=>n+m.lines.length,0);
+        const attrH = showMembers && !(e.kind === 'interface' && !attrs.length) ? Math.max(rows(attrs) * 17 + 12, 20) : 0, opH = showMembers && e.kind !== 'enumeration' ? Math.max(rows(ops) * 17 + 12, 20) : 0;
+        const w = Math.max(150, lw(title, 13) + 30, stereo ? tw(stereo, 11) + 30 : 0, ...[...attrs, ...ops].map(m => lw(m.lines, 12) + 26));
         model.nodes.push({id: e.id, item: e, kind: e.kind, shape: 'rect', w, h: head + attrH + opH, stereo, title, attrs, ops, head, attrH, opH});
       }
       for (const e of view.edges) {
@@ -672,7 +679,8 @@
       ? {stub: 36, track: 12, nodeGap: 56, nodeDummyGap: 30, dummyGap: 18, portSep: 22, margin: 32, laneMin: 0, lanePad: 0, laneHead: 0}
       : {stub: 28, track: 12, nodeGap: 46, nodeDummyGap: 26, dummyGap: 18, portSep: 18, margin: 32, laneMin: 200, lanePad: 28, laneHead: model.direction === 'right' ? 130 : 38};
     let chosen = null;
-    for (let attempt = 0; attempt < 4; attempt++) {  // wider ports and gaps until every label has clear space
+    const attempts = ['uml.class','code.dependencies'].includes(view.notation) ? 12 : 4;
+    for (let attempt = 0; attempt < attempts; attempt++) {  // wider ports and gaps until every label has clear space
       const P = {...base, stub: base.stub + attempt * 12, nodeGap: base.nodeGap + attempt * 18, portSep: base.portSep + attempt * 14};
       const noSide = new Set();
       let lay = compute(model, P, noSide);
@@ -853,10 +861,13 @@
       if (mk) tag(g, b.x + b.w - 8, b.y + n.head - 5, 'end');
       const members = (list, top, height) => {
         g.append(el('line', {x1: b.x, x2: b.x + b.w, y1: top, y2: top, stroke: c, 'stroke-width': 1.2}));
+        let offset=0;
         list.forEach((m, i) => {
           const text = m.text; const target = m.item ? itemGroup({id: item.id + '::' + (m.name || i), label: item.label + '.' + (m.name || text), evidence: m.item.evidence, inferred: m.item.inferred, reason: m.item.reason, confidence: m.item.confidence}, nodeLayer) : g;
-          if (m.item) target.append(el('rect', {x: b.x + 1, y: top + 4 + i * 17, width: b.w - 2, height: 17, fill: 'white', 'fill-opacity': 0.001}));
-          put(target, [text], b.x + 12, top + 17 + i * 17, {anchor: 'start', size: 12, color: c, plain: !!m.item});
+          const rowHeight=m.lines.length*17;
+          if (m.item) target.append(el('rect', {x: b.x + 1, y: top + 4 + offset, width: b.w - 2, height: rowHeight, fill: 'white', 'fill-opacity': 0.001}));
+          put(target, m.lines, b.x + 12, top + 17 + offset, {anchor: 'start', size: 12, color: c, plain: !!m.item,lh:17});
+          offset+=rowHeight;
         });
       };
       if (n.attrH) members(n.attrs, b.y + n.head, n.attrH);

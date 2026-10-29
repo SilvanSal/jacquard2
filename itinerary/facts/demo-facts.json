@@ -142,7 +142,60 @@
       "name": "PantryItem",
       "qualified_name": "pantry.models.PantryItem",
       "snippet": "class PantryItem:",
-      "bases": []
+      "bases": [],
+      "resolved_bases": [],
+      "attributes": [
+        {
+          "name": "name",
+          "evidence": [
+            {
+              "path": "src/pantry/models.py",
+              "line": 8,
+              "snippet": "name: str"
+            }
+          ],
+          "type": "str",
+          "type_targets": []
+        },
+        {
+          "name": "quantity",
+          "evidence": [
+            {
+              "path": "src/pantry/models.py",
+              "line": 9,
+              "snippet": "quantity: int"
+            }
+          ],
+          "type": "int",
+          "type_targets": []
+        },
+        {
+          "name": "best_before",
+          "evidence": [
+            {
+              "path": "src/pantry/models.py",
+              "line": 10,
+              "snippet": "best_before: date  # required; E-01.1 rejects an item without one"
+            }
+          ],
+          "type": "date",
+          "type_targets": []
+        }
+      ],
+      "operations": [
+        {
+          "name": "__post_init__",
+          "params": "",
+          "evidence": [
+            {
+              "path": "src/pantry/models.py",
+              "line": 12,
+              "snippet": "def __post_init__(self):"
+            }
+          ],
+          "type_targets": []
+        }
+      ]
     },
     {
       "id": "py-function-104c6d6b6e94",

@@ -323,6 +323,15 @@ class InvestigatePreambleTests(unittest.TestCase):
         self.assertNotIn("python_facts.py", text)
         self.assertNotIn("<code folders>", text)
 
+    def test_external_project_uses_installed_tools_and_cached_model_from_its_own_directory(self):
+        cached_model=self.root.parent/'grex cache'/'state.json'
+        text=problems.investigate_preamble(self.problem,self.root,self.root,self.state,model_path=cached_model)
+        tools=problems.HERE.resolve().as_posix()
+        self.assertIn(f'"{tools}/facts/extract.py"',text)
+        self.assertIn(f'`{tools}/prompts/view-composer.md`',text)
+        self.assertIn(f'--allow-model "{cached_model.resolve().as_posix()}"',text)
+        self.assertNotIn('--allow-ids',text)
+
     def test_preamble_validator_command_accepts_a_basket_naming_neighbours(self):
         import subprocess
         import sys

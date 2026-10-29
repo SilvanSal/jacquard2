@@ -137,6 +137,24 @@ class ProjectEntryTests(unittest.TestCase):
             auth.assert_called_once_with(self.a)
         self.assertFalse((self.a / "specs").exists())
 
+    def test_investigation_preview_uses_tools_and_cached_model_resolvable_from_selected_project(self):
+        _, opened=self.post({"operation":"open","path":str(self.a)})
+        def request(route,body):
+            req=Request(self.url+route,json.dumps(body).encode(),{"Content-Type":"application/json","X-Itinerary-Token":serve.TOKEN})
+            with urlopen(req,timeout=20) as response:
+                return json.load(response)
+        problem=request('/__problems',{'operation':'create','state':opened['state'],'title':'QA type links','elements':[]})['problem']
+        preview=request('/__action',{'verb':'investigate','problem':problem['id'],'state':opened['state'],'preview':True})
+        context=preview['context_md']
+        tools=serve.HERE.resolve().as_posix()
+        self.assertIn(f'"{tools}/facts/extract.py" "."',context)
+        self.assertIn(f'`{tools}/prompts/view-composer.md`',context)
+        model=serve.PROJECTS.state_path(opened['project'])
+        self.assertTrue(model.is_file())
+        self.assertIn(f'--allow-model "{model.resolve().as_posix()}"',context)
+        self.assertNotIn('--allow-ids',context)
+        self.assertFalse((self.a/'specs/.pipeline-state/inbox.jsonl').exists(),'preview must not queue agent work')
+
 
 if __name__ == "__main__":
     unittest.main()

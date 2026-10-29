@@ -678,7 +678,7 @@ class Handler(SimpleHTTPRequestHandler):
             return
         project = TARGETS[key]
         if problem is not None:
-            preamble = problems.investigate_preamble(problem, project, ROOT, state)
+            preamble = problems.investigate_preamble(problem, project, project, state, model_path=state_file(key))
         inbox = INBOX_OVERRIDE or actions.inbox_path(project)
         # Detect changes during composition as well as changes since the person's preview.
         fingerprint = source_fingerprint(state, project, els)
@@ -1078,9 +1078,9 @@ class Handler(SimpleHTTPRequestHandler):
         def prepare():
             if verb == "scout":
                 changes.check_can_scout(change)
-                preamble = changes.scout_preamble(change, project, ROOT, state)
+                preamble = changes.scout_preamble(change, project, project, state)
             else:
-                preamble = changes.loop_preamble(change, project, ROOT, state, known)
+                preamble = changes.loop_preamble(change, project, project, state, known)
             model = actions.Model(state)
             els = [p for p in change.get("pointers") or [] if p in model.by_id]
             fp = hashlib.sha256((source_fingerprint(state, project, els) + changes.record_fingerprint(project, change["id"]))

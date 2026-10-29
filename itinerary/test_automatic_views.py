@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import serve
+from automatic_views import class_pages, class_relationships
 
 
 class AutomaticViewsTests(unittest.TestCase):
@@ -73,6 +74,60 @@ class AutomaticViewsTests(unittest.TestCase):
         self.assertEqual(classes[0]['operations'][0]['name'],'run')
         self.assertEqual(classes[0]['operations'][0]['returns'],'bool')
         self.assertEqual(classes[0]['attributes'][0]['evidence'][0]['line'],2)
+
+    def test_class_type_and_constructor_links_resolve_aliases_and_forward_refs(self):
+        self.put('pkg/__init__.py','')
+        self.put('pkg/model.py','class Item: pass\nclass Base: pass\n')
+        self.put('pkg/service.py', '''from pkg.model import Item as Product, Base
+from typing import Annotated, Literal
+class Service(Base):
+    items: list['Product']
+    metadata: Annotated[Product, 'Base']
+    label: Literal['Base']
+    unknown: 'Missing'
+    def run(self, arg: Product) -> 'Product':
+        return Product()
+''')
+        state=self.build()
+        views=[v for g in state['automatic_views'] for v in g['views'] if v['notation']=='uml.class']
+        self.assertTrue(all(v['valid'] for v in views), [(v['title'],v['errors']) for v in views])
+        edges={e['id']:e for v in views for e in v['spec']['edges']}.values()
+        self.assertEqual({e['kind'] for e in edges},{'generalization','dependency'})
+        self.assertEqual(sum(e['kind']=='dependency' for e in edges),1,'Literal and Annotated metadata must not create type dependencies')
+        dependency=next(e for e in edges if e['kind']=='dependency')
+        all_evidence=str(dependency['evidence'])
+        self.assertIn('items',all_evidence)
+        self.assertNotIn('label: Literal',all_evidence)
+        self.assertNotIn('unknown',all_evidence)
+        self.assertTrue(any(isinstance(e,str) and e.startswith('py-call-') for e in dependency['evidence']))
+        item=next(n for v in views for n in v['spec']['elements'] if n['label']=='Item')
+        self.assertEqual(dependency['to'],item['id'])
+
+    def test_relationship_pages_cover_every_edge_even_across_old_filename_boundaries(self):
+        self.put('model.py','\n'.join(f'class Item{i}:\n    next: "Item{(i+1)%20}"\n' for i in range(20)))
+        from facts.python_facts import extract
+        classes,edges=class_relationships(extract(self.root)['facts'])
+        pages=class_pages(list(classes.values()),classes,edges)
+        self.assertEqual(len(edges),20)
+        self.assertEqual({e['id'] for _,es in pages for e in es},{e['id'] for e in edges})
+        self.assertEqual({c['id'] for cs,_ in pages for c in cs},{c['id'] for c in classes.values()})
+        self.assertTrue(all(len(cs)<=8 for cs,_ in pages))
+        self.assertGreater(sum(len(cs) for cs,_ in pages),20,'boundary classes repeat to preserve links')
+
+    def test_resolved_static_method_calls_link_the_owning_classes(self):
+        self.put('model.py','''class Validator:
+    @staticmethod
+    def check(value): return value
+class Service:
+    def run(self):
+        return Validator.check(1)
+''')
+        views=[v for g in self.build()['automatic_views'] for v in g['views'] if v['notation']=='uml.class']
+        edges={e['id']:e for v in views for e in v['spec']['edges']}
+        self.assertEqual(len(edges),1)
+        edge=next(iter(edges.values()))
+        self.assertEqual(edge['kind'],'dependency')
+        self.assertEqual(edge['label'],'calls check')
 
 
 if __name__=='__main__':

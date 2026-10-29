@@ -10,6 +10,77 @@ def _key(value):
     return hashlib.sha256(value.encode()).hexdigest()[:12]
 
 
+def class_relationships(facts):
+    """Only resolved declarations and calls; type use does not imply ownership."""
+    classes = {f["qualified_name"]: f for f in facts if f.get("kind")=="class" and f.get("qualified_name")}
+    records = {}
+    def link(source, target, kind, label, evidence):
+        if target not in classes:
+            return
+        key=(source,target,kind)
+        record=records.setdefault(key,{"id":"class-edge-"+_key("|".join(key)),"kind":kind,
+            "from":classes[source]["id"],"to":classes[target]["id"],"evidence":[],"uses":[]})
+        for item in evidence:
+            if item not in record["evidence"]:
+                record["evidence"].append(item)
+        if label and label not in record["uses"]:
+            record["uses"].append(label)
+    for name, fact in classes.items():
+        for parent in fact.get("resolved_bases",[]):
+            link(name,parent,"generalization","",[fact["id"]])
+        for key, prefix in (("attributes","field "),("operations","method ")):
+            for member in fact.get(key,[]):
+                for target in member.get("type_targets",[]):
+                    link(name,target,"dependency",prefix+member["name"],member["evidence"])
+    names=sorted(classes,key=lambda n:(-len(n),n))
+    for fact in facts:
+        if fact.get("kind")!="call" or not fact.get("target"):
+            continue
+        source=next((n for n in names if fact.get("caller","").startswith(n+".")),None)
+        if source and fact["target"] in classes:
+            link(source,fact["target"],"dependency","constructs",[fact["id"]])
+        elif source:
+            owner=next((n for n in names if fact["target"].startswith(n+".")),None)
+            if owner and owner!=source:
+                link(source,owner,"dependency","calls "+fact["target"].rsplit(".",1)[-1],[fact["id"]])
+    for record in records.values():
+        uses=record.pop("uses")
+        if uses:
+            record["label"]=" · ".join(uses[:2])+(f" (+{len(uses)-2})" if len(uses)>2 else "")
+    return classes, sorted(records.values(),key=lambda r:r["id"])
+
+
+def class_pages(primary, classes, edges, limit=8):
+    """Cover every regional relationship, repeating boundary nodes as context."""
+    primary_ids={f["id"] for f in primary}
+    by_id={f["id"]:f for f in classes.values()}
+    relevant=[e for e in edges if e["from"] in primary_ids]
+    pending=list(relevant)
+    pages=[]
+    seen=set()
+    rank={f["id"]:i for i,f in enumerate(primary)}
+    def order(eid):
+        return (rank.get(eid,len(rank)),by_id[eid]["path"],by_id[eid]["line"])
+    while pending:
+        degree=Counter(eid for e in pending for eid in (e["from"],e["to"]))
+        seed=min(degree,key=lambda eid:(-degree[eid],order(eid)))
+        ids={seed}
+        while True:
+            candidates=[e for e in pending if (e["from"] in ids or e["to"] in ids) and len(ids|{e["from"],e["to"]})<=limit]
+            if not candidates:
+                break
+            edge=min(candidates,key=lambda e:(-int(e["from"] in ids and e["to"] in ids),order(e["from"]),order(e["to"]),e["id"]))
+            ids.update((edge["from"],edge["to"]))
+            pending.remove(edge)
+        shown=[e for e in relevant if e["from"] in ids and e["to"] in ids]
+        pages.append(([by_id[eid] for eid in sorted(ids,key=order)],shown))
+        seen.update(ids)
+    unconnected=[f for f in primary if f["id"] not in seen]
+    for start in range(0,len(unconnected),limit):
+        pages.append((unconnected[start:start+limit],[]))
+    return pages
+
+
 def collect(root, structure, catalog):
     root = Path(root)
     facts = catalog.get("facts", [])
@@ -56,7 +127,7 @@ def collect(root, structure, catalog):
         if not nodes:
             return
         spec = {"view_id": key, "title": title, "question": explanation or title,
-                "notation": notation, "why_this_notation": {"code.dependencies": "Each box is a source file or folder. A → B means A imports, calls or references B; this is not an execution timeline.", "uml.class": "UML classes with declared fields, properties, methods and resolved inheritance. Types appear only when annotated in source.", "er.diagram": "Tables, columns and primary keys explicitly declared in SQL."}[notation],
+                "notation": notation, "why_this_notation": {"code.dependencies": "Each box is a source file or folder. A → B means A imports, calls or references B; this is not an execution timeline.", "uml.class": "Hollow triangle: inherits from. Dashed arrow: uses a declared type, constructs a class or calls a resolved class member. No ownership or lifetime is inferred. Related classes repeat across pages so links remain visible.", "er.diagram": "Tables, columns and primary keys explicitly declared in SQL."}[notation],
                 "elements": nodes, "edges": edges,
                 "excluded": ([{"what": f"{omitted} other items", "why": "Kept small for readability. Use the Software map and other region views to explore the rest."}] if omitted else []),
                 "uncertainties": [{"what": "Runtime behaviour and dynamic dependencies", "why": "Static extraction does not run the application or establish which path executes."}]}
@@ -100,6 +171,7 @@ def collect(root, structure, catalog):
             record["evidence"].extend(r["evidence"][:1])
     dependencies(overview, "folders", "Folder dependencies", regions, list(aggregate.values()), folder=True)
     class_facts = [f for f in facts if f.get("kind") == "class" and f.get("qualified_name")]
+    all_classes, all_class_edges = class_relationships(facts)
     for region, ids in sorted(by_region.items()):
         label = regions.get(region, {}).get("label") or region.removeprefix("region:")
         group = collection(region, label + " · local")
@@ -110,22 +182,21 @@ def collect(root, structure, catalog):
             dependencies(group, "dependencies", "Source dependencies", selected_files, links)
         classes = [f for f in class_facts if "file:"+f["path"] in selected_files]
         ordered = sorted(classes, key=lambda f: ("tests" in Path(f["path"]).parts or Path(f["path"]).name.startswith("test_"), f["path"], f["line"]))
-        for offset in range(0, len(ordered), 8):
-            chosen = ordered[offset:offset+8]
-            by_name = {f["qualified_name"]: f for f in chosen}
+        pages=class_pages(ordered,all_classes,all_class_edges)
+        for page, (chosen,edges) in enumerate(pages):
             nodes = [{"id": f["id"],"kind":"class","label":f["name"],"model_ref":"file:"+f["path"],"evidence":[f["id"]],
                       "attributes": f.get("attributes", [])[:12], "operations": f.get("operations", [])[:12]} for f in chosen]
-            edges = []
-            for f in chosen:
-                for parent in f.get("resolved_bases", []):
-                    if parent in by_name:
-                        edges.append({"id":"base-"+_key(f["id"]+parent),"kind":"generalization","from":f["id"],"to":by_name[parent]["id"],"evidence":[f["id"]]})
             member_omissions = sum(max(0,len(f.get(k,[]))-12) for f in chosen for k in ("attributes","operations"))
-            suffix = f" · {offset+1}–{offset+len(chosen)} of {len(ordered)}" if len(ordered)>8 else ""
-            add(group,"classes" if not offset else "classes-"+str(offset//8+1),"Classes & members"+suffix,"uml.class",nodes,edges,len(classes)-len(chosen)+member_omissions,
-                f"Classes & members{suffix} · {label}")
-            if len(ordered)>8:
-                group["views"][-1]["spec"]["excluded"].append({"what": "Other classes and inheritance outside this page", "why": "Open the other numbered UML class diagrams in this collection. Each page shows up to 8 classes; up to 12 fields and 12 methods per class."})
+            suffix = f" · {page+1} of {len(pages)}" if len(pages)>1 else ""
+            title=("Class relationships" if edges else "Class declarations")+suffix
+            add(group,"classes" if not page else "classes-"+str(page+1),title,"uml.class",nodes,edges,max(0,len(classes)-len(chosen))+member_omissions,
+                f"{title} · {label}")
+            spec=group["views"][-1]["spec"]
+            spec["why_this_notation"] += f" {len(classes)} indexed classes in this folder; this page shows {len(nodes)} classes and {len(edges)} relationships."
+            if not edges:
+                spec["why_this_notation"] += " No resolved inheritance, annotated type use or class construction connects these declarations."
+            if len(pages)>1:
+                spec["excluded"].append({"what": "Other classes and relationships", "why": "Use the class page selector. Related boundary classes repeat on pages to retain every resolved regional relationship; up to 12 fields and 12 methods are shown per class."})
         tables = [f for f in facts if f.get("kind")=="table" and "file:"+f["path"] in selected_files]
         chosen_tables = sorted(tables,key=lambda f:(f["path"],f["name"]))[:8]
         nodes=[]

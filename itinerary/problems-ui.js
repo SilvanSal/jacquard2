@@ -572,7 +572,8 @@
       const fit = Math.min((box.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight) - 8) / w,
         (box.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom) - 8) / h);
       const view = views(current()).find(v=>v.id===id);
-      const minimum = current()?.automatic ? (view?.notation==='uml.class' ? 0.85 : 0.1) : 0.7;
+      const declarationsOnly = view?.notation==='uml.class' && !view.spec?.edges?.length;
+      const minimum = current()?.automatic ? (declarationsOnly ? 0.85 : 0.1) : 0.7;
       k = z === 'auto' ? Math.min(1, Math.max(minimum, fit)) : Math.max(0.3, Math.min(3, fit));
       if (!isFinite(k) || k <= 0) k = 1;
     }

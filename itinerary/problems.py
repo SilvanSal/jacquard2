@@ -521,7 +521,8 @@ def allowed_basket_ids(problem: dict, project_root: Path, state: dict | None = N
     return [i for i in dict.fromkeys(ids) if "," not in i and '"' not in i and not any(c.isspace() for c in i)]
 
 
-def investigate_preamble(problem: dict, project_root: Path, session_root: Path, state: dict | None = None) -> str:
+def investigate_preamble(problem: dict, project_root: Path, session_root: Path, state: dict | None = None,
+                         model_path: Path | None = None) -> str:
     """The fixed, deterministic task for verb `investigate` (the person's problem text follows it).
 
     `state`: the built itinerary state (looked up beside the project when omitted); the validator reads the ids
@@ -532,7 +533,7 @@ def investigate_preamble(problem: dict, project_root: Path, session_root: Path, 
     out_dir = _shown(folder / "views", session_root)
     facts = _shown(folder / "facts.json", session_root)
     title = " ".join(problem["title"].split())
-    state_path = _find_state_path(project_root)
+    state_path = model_path or _find_state_path(project_root)
     selection = [i for i in problem.get("elements", []) if isinstance(i, str)]
     if state_path is not None:
         allow = f'--allow-model "{_shown(state_path, session_root)}"'
